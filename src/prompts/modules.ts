@@ -1,3 +1,4 @@
+import { specialties } from "./specialties";
 import type { Options } from "./profiles";
 import { s, type Section } from "./shared";
 
@@ -6,6 +7,22 @@ function feature(label: string, skill: string, ru: string, en: string) {
 }
 
 export const features = {
+  recipes: feature("Рецепты", "unity-inventory", "Проверь крафт из нескольких стеков и отказ при нехватке места.", "Test crafting across stacks and failure when space is insufficient."),
+  trade: feature("Торговля", "unity-inventory", "Проведи обмен атомарно, проверь баланс и отмену покупки.", "Commit trades atomically and verify balance and cancellation."),
+  combo: feature("Комбо", "unity-combat-system", "Задай окно буфера ввода и проверь сброс цепочки после паузы.", "Define input buffering and test combo reset after a gap."),
+  guard: feature("Блок и парирование", "unity-combat-system", "Проверь границы окна парирования и удар со спины.", "Check parry window boundaries and a hit from behind."),
+  suspension: feature("Подвеска", "unity-vehicle", "Проверь ход колёс и сжатие в покое и на кочках.", "Check wheel travel and compression at rest and over bumps."),
+  chase: feature("Камера погони", "unity-vehicle", "Настрой плавное следование и устранение перекрытий камерой стен.", "Smooth camera follow and prevent wall clipping."),
+  branches: feature("Варианты ответа", "unity-quests", "Проверь доступность ответов при разных флагах задания.", "Test dialogue availability across quest flags."),
+  rewards: feature("Награды", "unity-quests", "Проверь защиту от повторной награды при перезагрузке.", "Test reward deduplication after reload."),
+  memory: feature("Память и GC", "unity-optimization", "Сравни аллокации и удерживаемую память после трёх перезапусков.", "Compare allocations and retained memory after three restarts."),
+  batches: feature("Отрисовка", "unity-optimization", "Измерь batches, SetPass и видимые треугольники на одном ракурсе.", "Measure batches, SetPass and visible triangles at one viewpoint."),
+  pool: feature("Пул эффектов", "unity-vfx", "При возврате сбрасывай частицы, таймеры и подписки.", "Reset particles, timers and subscriptions on return."),
+  trails: feature("Шлейфы", "unity-vfx", "Проверь обрывы следа и очистку при повторном использовании.", "Check trail discontinuities and cleanup on reuse."),
+  furniture: feature("Мебель", "blender-architecture", "Расставь мебель по масштабу, проверь проходы и открывание ящиков.", "Place furniture to scale and check passages and drawer clearance."),
+  daylight: feature("Дневной свет", "blender-architecture", "Проверь направление солнца и детали у ярких окон.", "Verify sun direction and highlight detail near windows."),
+  angles: feature("Серия ракурсов", "blender-product", "Добавь фронтальный, боковой и трёхчетвертной кадры с одинаковой экспозицией.", "Add front, side and three-quarter views at matching exposure."),
+  alpha: feature("Прозрачный фон", "blender-product", "Проверь RGBA на чёрном и белом фоне, исключи ореолы.", "Inspect RGBA on black and white backgrounds for halos."),
   logic: feature("Игровая логика", "unity-script-architecture", "Свяжи действия с реальными игровыми данными, проверь повторное открытие и отсутствие двойных событий.", "Bind actions to real gameplay data, reopen and check for duplicate events."),
   motion: feature("Переходы UI", "unity-animation", "Переходы 120–250 мс, без блокировки ввода. Проверь на паузе.", "Use 120–250 ms transitions, keep input responsive and test while paused."),
   audio: feature("Звук", "unity-audio", "Подключи доступные звуки к событиям через микшер. Проверь синхронизацию и повторные вызовы.", "Route available sounds through the mixer. Check sync and repeated triggers."),
@@ -92,6 +109,12 @@ export const choices: Record<string, [string, string, string][]> = {
   ],
 };
 
+for (const item of specialties) {
+  groups[item.id] = item.modules;
+  core[item.id] = [item.skill];
+  choices[item.id] = item.modes;
+}
+
 export const multiEngine = ["lookdev", "debug", "animation", "audit"];
 const blenderSkills: Partial<Record<Feature, string>> = {
   light: "blender-lighting-lookdev", materials: "blender-pbr-materials", post: "blender-compositing",
@@ -115,10 +138,13 @@ export function selected(id: string, options: Options) {
 }
 
 export function skillsFor(id: string, options: Options) {
-  if (!groups[id]) return [];
-  const blender = multiEngine.includes(id) && options.engine === "blender";
+  const custom = [...options.extraSkills.split(/[,\s]+/), ...options.modules["skills:" + id] ?? []]
+    .filter(name => /^[\w-]+$/.test(name));
+  if (!groups[id]) return [...new Set(custom)];
+  const blender = (multiEngine.includes(id) && options.engine === "blender") ||
+    specialties.some(item => item.id === id && item.area === "blender");
   const auto = multiEngine.includes(id) && options.engine === "auto";
-  const skills = selected(id, options).map(key => blender ? blenderSkills[key] : features[key].skill);
+  const skills: (string | undefined)[] = selected(id, options).map(key => blender ? blenderSkills[key] ?? features[key].skill : features[key].skill);
   if (auto) skills.push("blender-mcp", ...selected(id, options).map(key => blenderSkills[key]));
   if (id === "animation") {
     if (blender || auto) skills.push("blender-animation");
@@ -127,16 +153,23 @@ export function skillsFor(id: string, options: Options) {
   if (id === "pipeline" && ["file", "imported"].includes(options.choices.pipeline)) skills.push("unity-project-structure");
   else skills.push(...core[id] ?? []);
   return [...new Set([blender ? "blender-mcp" : "unity-mcp-orchestrator", ...skills,
-    ...options.extraSkills.split(/[,\s]+/).filter(name => /^[\w-]+$/.test(name))].filter((skill): skill is string => !!skill))];
+    ...custom].filter((skill): skill is string => !!skill))];
 }
 
 export function moduleSections(id: string, options: Options): Section[] {
-  if (!groups[id]) return [];
+  if (!groups[id]) {
+    const extra = skillsFor(id, options).join(", ");
+    return extra ? [s("ДОПОЛНИТЕЛЬНЫЕ СКИЛЛЫ", "EXTRA SKILLS",
+      "Прочитай доступные через python3 mcp.py skill <name>. Если скилл отсутствует, продолжай штатными средствами. " + extra,
+      "Read available entries via python3 mcp.py skill <name>. Fall back to built-in tools for missing skills. " + extra)] : [];
+  }
   const keys = selected(id, options);
   const skills = skillsFor(id, options).join(", ");
   const audit = id === "audit";
   const modes = choices[id];
   const mode = modes?.find(([key]) => key === options.choices[id]) ?? modes?.[0];
+  const uiScope = id === "unity-ui" && options.modules[id]?.length === 0;
+  const fullScreen = id === "unity-ui" && ["logic", "motion", "matrix", "prefab"].every(k => options.modules[id]?.includes(k));
   const editor = multiEngine.includes(id) && options.engine !== "auto" ? options.engine : "";
   const shot = id === "unity-video" ? [(options.duration || 10) + " s", options.fps + " fps", options.resolution].join(" · ") : "";
   const summary = (index: 1 | 2) => [mode?.[index], editor, shot, id === "pipeline" && options.choices.platform].filter(Boolean).join(" · ");
@@ -146,10 +179,10 @@ export function moduleSections(id: string, options: Options): Section[] {
   const lines = (lang: "ru" | "en") => keys.map(k =>
     "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : features[k][lang])).join("\n");
   return [s("МОДУЛИ И СКИЛЛЫ", "MODULES AND SKILLS",
-    (mode || shot ? "Выбранный режим: " : "") + summary(1) + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
-    "\n" + lines("ru") + "\nСверь python3 mcp.py skills, загрузи применимые через python3 mcp.py skill <name>: " + skills +
+    (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
+    "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.1 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
     ". Учитывай редактор и версию. Если скилл или пакет недоступен, используй доступный аналог, отметь ограничения. Не устанавливай пакеты без явного задания.",
-    (mode || shot ? "Selected mode: " : "") + summary(2) + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
-    "\n" + lines("en") + "\nCheck python3 mcp.py skills and load relevant entries via python3 mcp.py skill <name>: " + skills +
+    (mode || shot ? "Selected mode: " : "") + summary(2) + (fullScreen ? "\nBuild a complete screen, wire actions and test the full flow. Reuse an existing screen for updates." : "") + (uiScope ? "\nVisual design only. Preserve existing actions and bindings, do not add gameplay logic." : "") + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
+    "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.1 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
     ". Match editor and version. If unavailable, use an available alternative and report limits. Install packages only if explicitly requested.")];
 }

@@ -24,12 +24,12 @@ export const quickStart = s(
   "ПОДКЛЮЧЕНИЕ И КОМАНДЫ",
   "CONNECT AND COMMANDS",
   r`
-- Набор: mcp-bridge-kit-v6.zip (ссылка ниже). Распакуй, прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: python3 mcp.py connect - <<'LINE_END' / <строка MCP-CONNECT> / LINE_END . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
+- Набор: приложенный mcp-bridge-kit-v6.1.zip или v6 (резервная ссылка ниже). Распакуй, прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
 - Команды: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Unity: если инструмента нет — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' и tools --refresh.
 - Не угадывай имена инструментов: сначала tools и describe. Изменяющие вызовы после таймаута не повторяй слепо — сначала осмотри сцену.`,
   r`
-- Kit: mcp-bridge-kit-v6.zip (link below). Unzip, read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: python3 mcp.py connect - <<'LINE_END' / <MCP-CONNECT line> / LINE_END . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
+- Kit: attached mcp-bridge-kit-v6.1.zip or v6 (fallback link below). Unzip, read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
 - Commands: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Unity: if a tool is missing — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' and tools --refresh.
 - Do not guess tool names: check with tools and describe first. Never blindly retry a mutating call after a timeout — inspect the scene first.`,
@@ -81,27 +81,27 @@ export const connect = (kitUrl: string): Section =>
     "ПОДКЛЮЧЕНИЕ (сделай первым)",
     "CONNECT (do this first)",
     r`
-Набор: приложенный mcp-bridge-kit-v6.zip. Если не приложен — скачай:
-  curl -fL -o ~/mcp-bridge-kit-v6.zip ${kitUrl}
+Набор: сначала ищи приложенный mcp-bridge-kit-v6.1.zip или совместимый v6. Только при отсутствии архива скачай резервную версию:
+  curl -fL -o ~/mcp-bridge-kit-v6.1.zip ${kitUrl}
 Распакуй (в архиве есть корневая папка mcp-bridge-kit-v6) и перейди в рабочую папку:
   unzip -oq <путь к zip> -d ~ && cd ~/mcp-bridge-kit-v6/mcp-bridge
 Если ссылка не открывается или архив битый — не ищи замену в интернете и не жди пользователя: подготовь всё, что можно без набора (разбор, готовые скрипты, пошаговый план), и в отчёте напиши, что нужно приложить zip в следующем чате.
 Прочитай AGENT_BRIEF.md (нужен Python 3.10+), затем подключись строкой из блока CONNECTION LINE:
   python3 mcp.py connect - <<'LINE_END'
   <строка MCP-CONNECT>
-  LINE_END
+LINE_END
 Успех — это HEALTH OK, version 6.x и ненулевое число инструментов нужного редактора.
 Строка подключения — пароль к компьютеру пользователя. Не повторяй её в ответах и не записывай в свои файлы, заметки, отчёты и архивы.`,
     r`
-Kit: the attached mcp-bridge-kit-v6.zip. If it is not attached, download it:
-  curl -fL -o ~/mcp-bridge-kit-v6.zip ${kitUrl}
+Kit: prefer the attached mcp-bridge-kit-v6.1.zip or compatible v6. Only if neither is attached, download the fallback:
+  curl -fL -o ~/mcp-bridge-kit-v6.1.zip ${kitUrl}
 Unzip (the archive has a top-level mcp-bridge-kit-v6 directory) and enter the working folder:
   unzip -oq <path to zip> -d ~ && cd ~/mcp-bridge-kit-v6/mcp-bridge
 If the link fails or the archive is corrupt, do not search the web for a substitute and do not wait for the user: prepare everything possible without the kit (analysis, ready scripts, step plan) and state in the report that the zip must be attached in the next chat.
 Read AGENT_BRIEF.md (Python 3.10+ required), then connect with the line from the CONNECTION LINE block:
   python3 mcp.py connect - <<'LINE_END'
   <MCP-CONNECT line>
-  LINE_END
+LINE_END
 Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
 The connection line is a password to the user's PC. Never repeat it in replies or write it into your files, notes, reports or archives.`,
   );

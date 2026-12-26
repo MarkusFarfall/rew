@@ -2,7 +2,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/lvbweg6z9eplgmxj/mcp-bridge-kit-v6.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/7f98e4a324564d09be8a/mcp-bridge-kit-v6.1.zip";
+
+const KIT_SHA256 = "192ff3c4a0483b07f9bf20198d88cce20d096cdf4126e43efe60e750bbd9e1a7";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -54,6 +56,15 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
   }
   const modules = moduleSections(profile.id, config);
   list.splice(list.findIndex(section => section.title.en.startsWith("OPERATING CONTRACT")) + 1, 0, ...modules);
+  if (kitUrl === DEFAULT_KIT_URL) {
+    const index = list.findIndex(section => section.title.en.startsWith("CONNECT"));
+    if (index >= 0) {
+      const { title, body } = list[index];
+      list[index] = s(title.ru, title.en,
+        "При скачивании с Filebin используй curl -fL и до распаковки сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
+        "For Filebin use curl -fL and verify SHA-256 before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
+    }
+  }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");
   return list.map(({ title, body }) => s(title.ru, title.en,
     body.ru.split("{{OUT}}").join(dir), body.en.split("{{OUT}}").join(dir)));

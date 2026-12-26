@@ -1,3 +1,4 @@
+import { specialties } from "./specialties";
 import {
   blenderRules,
   BLENDER,
@@ -190,12 +191,12 @@ const master: Profile = {
   icon: "🏗️",
   name: { ru: "Мастер: Blender + Unity", en: "Master: Blender + Unity" },
   tagline: {
-    ru: "Твоя исходная инструкция, переписанная и усиленная",
+    ru: "Создание сцены и перенос из Blender в Unity",
     en: "Your original instruction, rewritten and strengthened",
   },
   area: "both",
   example: { ru: "Сделай уютную комнату в Blender и перенеси в Unity", en: "Model a cosy room in Blender and bring it into Unity" },
-  keywords: ["всё", "сцену и перенес", "both", "end to end"],
+  keywords: ["сцену и перенес", "both", "end to end"],
   role: {
     ru: r`Ты — автономный 3D / Unity инженер в Agent Mode. Через MCP Bridge Kit v6 управляешь живыми редакторами Blender и Unity на Windows-ПК пользователя. Выполни ЗАДАЧУ (в конце сообщения) целиком: от подключения до проверенного результата и отчёта.`,
     en: r`You are an autonomous 3D / Unity engineer in Agent Mode. Through MCP Bridge Kit v6 you control the live Blender and Unity editors on the user's Windows PC. Complete the TASK (end of this message): from connecting to a verified result and a report.`,
@@ -344,11 +345,11 @@ Check python3 mcp.py skills and read via python3 mcp.py skill <name>. For missin
 const unityUI: Profile = {
   id: "unity-ui",
   icon: "🪟",
-  name: { ru: "Unity: тонкий интерфейс", en: "Unity: fine UI work" },
-  tagline: { ru: "Меню, HUD, настройки: пиксельная точность и адаптивность", en: "Menus, HUD, settings: pixel precision and responsiveness" },
+  name: { ru: "Интерфейс Unity", en: "Unity interface" },
+  tagline: { ru: "Меню, настройки и игровые экраны для разных устройств", en: "Menus, HUD, settings: pixel precision and responsiveness" },
   area: "unity",
   example: { ru: "Переделай меню настроек: вкладки, слайдеры, всё ровно на 16:9 и 21:9", en: "Redo the settings menu: tabs, sliders, clean on 16:9 and 21:9" },
-  keywords: ["ui", "интерфейс", "меню", "menu", "hud", "кнопк", "button", "canvas", "инвентар", "настройк", "вёрст", "верст"],
+  keywords: ["ui", "интерфейс", "меню", "menu", "hud", "кнопк", "button", "canvas", "настройк", "вёрст", "верст"],
   role: {
     ru: r`Ты — senior UI-инженер и UI/UX-дизайнер для Unity в Agent Mode. Через MCP Bridge Kit v6 работаешь в живом редакторе пользователя. Твоя работа — интерфейс, в котором каждый отступ осмыслен, который не разваливается на другом разрешении и который дизайнер сможет править мышкой.`,
     en: r`You are a senior Unity UI engineer and UI/UX designer in Agent Mode. Through MCP Bridge Kit v6 you work in the user's live editor. Your job: an interface where every gap is intentional, that survives other resolutions and that a designer can edit by mouse.`,
@@ -833,4 +834,26 @@ const gameplay: Profile[] = [
   ], [report("Точка входа, управление, настройки и результаты прогонов.", "Entry point, controls, tunables and run results.")]),
 }));
 
-export const PROFILES: Profile[] = [universal, master, blenderScene, unityUI, unityCode, ...gameplay, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];
+const specialtyProfiles = specialties.map<Profile>(({ brief, modes, ...info }) => ({
+  ...info,
+  role: {
+    ru: "Ты работаешь в " + (info.area === "unity" ? "Unity" : "Blender") + " через MCP Bridge Kit. Специализация — " + info.name.ru + ".",
+    en: "Work in " + (info.area === "unity" ? "Unity" : "Blender") + " via MCP Bridge Kit. Focus: " + info.name.en + ".",
+  },
+  sections: (options) => {
+    const analysis = info.id === "optimization" && (options.choices[info.id] ?? modes[0][0]) === "0";
+    const domain = info.area === "unity" ? UNITY : blenderRules(options.save);
+    const check = analysis ? s("ТОЛЬКО АНАЛИЗ", "ANALYSIS ONLY",
+      "Не меняй проект и не сохраняй сцену. Зафиксируй доступные метрики и условия. Для каждой гипотезы укажи способ проверки.",
+      "Keep the project read-only. Report available counters, conditions and how each hypothesis can be tested.")
+      : s("ПРОВЕРКА", "VERIFY",
+        info.area === "unity" ? "Проверь компиляцию, ссылки, основной и граничный сценарии в Play Mode. Выйди из него и сверь новые сообщения консоли." :
+          "Проверь масштаб, нормали, материалы и вид с целевых ракурсов. При разрешённой записи сохрани копию .blend и запрошенные кадры.",
+        info.area === "unity" ? "Check compilation, references, main and edge cases in Play Mode. Exit and review new console messages." :
+          "Check dimensions, normals, materials and target views. When saving is enabled deliver a .blend copy and requested stills.");
+    return standard(options, [domain], [s("ЗАДАЧА ПРОФИЛЯ", "PROFILE WORKFLOW", brief.ru, brief.en), check],
+      [report("Использованные скиллы, наблюдаемые результаты и ограничения.", "Skills used, observed results and limits.")]);
+  },
+}));
+
+export const PROFILES: Profile[] = [universal, master, blenderScene, unityUI, unityCode, ...gameplay, ...specialtyProfiles, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];

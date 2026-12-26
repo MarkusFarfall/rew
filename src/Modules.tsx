@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { kitSkills } from "./prompts/kitSkills";
 import type { Options } from "./prompts/profiles";
 import { available, choices, features, groups, multiEngine, selected, skillsFor } from "./prompts/modules";
 
@@ -14,7 +16,7 @@ export function Modules({ id, options, set }: Props) {
   const active = selected(id, options);
   const modes = choices[id];
   const choose = (key: string, value: string) => set("choices", { ...options.choices, [key]: value });
-  const skills = skillsFor(id, options);
+
   return (
     <section className="options-box">
       {multiEngine.includes(id) && (
@@ -67,15 +69,39 @@ export function Modules({ id, options, set }: Props) {
         </div>
       </div>
       {id === "unity-video" && !options.save && <p>Для записи файлов включи сохранение на диск.</p>}
-      <details>
-        <summary className="form-label">Скиллы для задачи · {skills.length}</summary>
-        <div className="chips-wrap">
-          {skills.map(name => <code key={name} className="module-chip">{name}</code>)}
-        </div>
-        <label>Дополнительные скиллы для всех модульных профилей
-          <input className={field} value={options.extraSkills} onChange={e => set("extraSkills", e.target.value)} placeholder="Имена через запятую" />
-        </label>
-      </details>
     </section>
+  );
+}
+
+export function SkillPicker({ id, options, set }: Props) {
+  const [query, setQuery] = useState("");
+  const key = "skills:" + id;
+  const manual = options.modules[key] ?? [];
+  const active = skillsFor(id, options);
+  const matches = kitSkills.filter(name => name.includes(query.trim().toLowerCase()));
+  return (
+    <details className="options-box">
+      <summary className="form-label">Скиллы MCP · {kitSkills.length} в наборе · {manual.length} добавлено</summary>
+      <p className="mcp-sub">Выбор действует для текущего профиля. Базовые инструкции подключаются автоматически.</p>
+      {active.length > 0 && <div className="chips-wrap">
+        {active.map(name => manual.includes(name) ?
+          <button key={name} className="module-chip selected" onClick={() => set("modules", {
+            ...options.modules, [key]: manual.filter(skill => skill !== name)
+          })}>{name} ×</button> : <code key={name} className="module-chip">{name}</code>)}
+      </div>}
+      <input type="search" className="field" placeholder="Поиск скилла, например lighting" aria-label="Поиск скилла" value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="chips-wrap skill-list">
+        {matches.map(name => (
+          <button className="module-chip" key={name} disabled={active.includes(name)}
+            onClick={() => set("modules", { ...options.modules, [key]: [...manual, name] })}>
+            {active.includes(name) ? "✓ " : "+ "}{name}
+          </button>
+        ))}
+        {!matches.length && <span className="mcp-sub">В архиве такого скилла нет</span>}
+      </div>
+      <label>Свои скиллы для всех профилей
+        <input className="field" value={options.extraSkills} onChange={e => set("extraSkills", e.target.value)} placeholder="Имена через запятую" />
+      </label>
+    </details>
   );
 }
