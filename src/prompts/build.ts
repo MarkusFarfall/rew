@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/0d3affc663394e699c9e/mcp-agent-v9.2.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/cb0180e4b7f5488cb497/mcp-agent-v10.0.zip";
 
-export const KIT_SHA256 = "d85da3ecb709e26ae1ff9e130b78c832a0bf0ae9ac4d7f3f7668028f9355944a";
+export const KIT_SHA256 = "44786ae270e4ee6699ee23baba40296ae3231dfd4a6783ca8afc269a44099eeb";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -76,13 +76,13 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     if (index >= 0) {
       const { title, body } = list[index];
       const memory = config.save
-        ? { ru: "На мосте 7.x / 8.x / 9.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
-            en: "On bridge 7.x / 8.x / 9.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
-        : { ru: "На мосте 7.x / 8.x / 9.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
-            en: "On bridge 7.x / 8.x / 9.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
+        ? { ru: "На мосте 7.x / 8.x / 9.x / 10.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
+        : { ru: "На мосте 7.x / 8.x / 9.x / 10.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v9.2.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v9.2.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v10.0.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v10.0.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

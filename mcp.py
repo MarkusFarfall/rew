@@ -14,8 +14,13 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 9.2, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 10.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
+  session handoff                review messages and activity without a new run
+  unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
+  unity run FILE.cs | unity wait-ready [SECONDS] | unity check
+  blender run FILE.py [--prompt TEXT] | blender audit | project inspect
+  sources NAME.zip FILE...       preserve explicitly selected generated scripts
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
   scene                          Blender scene + Unity editor state
@@ -209,7 +214,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "9.2"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "10.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -330,10 +335,27 @@ class Workspace:
         return self.client("blender").rpc("tools/call", {"name": "execute_blender_code", "arguments": args})
 
 
+def tool_failed(res):
+    payload = res.get("structuredContent")
+    if res.get("isError") or (isinstance(payload,dict) and payload.get("success") is False):
+        return True
+    for part in res.get("content") or []:
+        if not isinstance(part,dict): continue
+        value = str(part.get("text","")).lstrip()
+        if value.startswith(("Error executing code:", "Communication error with Blender:", "Traceback (most recent call last):")):
+            return True
+        if value.startswith("{"):
+            try:
+                obj=json.loads(value)
+                if isinstance(obj,dict) and obj.get("success") is False: return True
+            except ValueError: pass
+    return False
+
+
 def show(res: dict) -> bool:
     """Prints an MCP result, saves images to looks/. Returns False on tool errors."""
     payload = res.get("structuredContent")
-    failed = bool(res.get("isError")) or (isinstance(payload, dict) and payload.get("success") is False)
+    failed = tool_failed(res)
     if failed:
         print("[tool failed]")
     items = res.get("content") or res.get("contents") or []
@@ -424,8 +446,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"[6789](?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x, 7.x or 9.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10)(?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 10.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -558,6 +580,13 @@ def run(cmd: str, args: list[str]) -> None:
     ws = Workspace(base, token, scope)
     if run_id:
         for client in ws.clients.values():client.run_id=run_id
+
+    if cmd in ("unity","blender","project","sources"):
+        import workflow, exchange, work
+        return workflow.run(ws,scope,cmd,args,show,tool_failed,
+            lambda path: exchange.resilient_transfer(base,token,["put",str(path)],NoRedirect),
+            lambda: work.request(base,token,dict(op="folder"),NoRedirect),
+            lambda remote,path: exchange.resilient_transfer(base,token,["get",remote,path],NoRedirect))
 
     if cmd == "doctor":
         verify_connection(base,token)
@@ -744,14 +773,15 @@ def main() -> None:
             args = args[2:] + args[:2]
         try:
             run(args[0], args[1:])
+            sys.stdout.flush()
         finally:
             if RUN_PATH.exists() and args[0]!="connect" and args[:2]!=["session","inbox"]:
                 try:
                     local=load_json(RUN_PATH,{})
                     minutes=int((time.time()-local.get("started",time.time()))/60)
                     age=int((time.time()-local.get("marked",time.time()))/60)
-                    if minutes>=40 or age>=7:
-                        tip="HANDOFF NOW: persist verified files, remaining tasks and blockers" if minutes>=55 else "Stop expanding scope; save and verify now" if minutes>=50 else "Deliver a working baseline and checkpoint" if minutes>=45 else "Checkpoint with session mark and preserve source scripts"
+                    if age>=7:
+                        tip="Checkpoint verified changes and preserve authorized source files. Continue while useful."
                         print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})
@@ -760,6 +790,8 @@ def main() -> None:
                     if items:print("STUDIO: reply with session reply ID TEXT before continuing:",json.dumps(items,ensure_ascii=False),file=sys.stderr)
                 except Exception:
                     pass
+    except BrokenPipeError:
+        sys.stdout = None
     except (BridgeError, OSError, ValueError) as exc:
         sys.exit(f"ERROR: {exc}")
 

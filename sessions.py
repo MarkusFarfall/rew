@@ -19,7 +19,7 @@ CREATE INDEX IF NOT EXISTS by_run ON receipts(run,id);
 CREATE TABLE IF NOT EXISTS diagnostics(receipt INTEGER PRIMARY KEY,http INTEGER,reason TEXT,request_bytes INTEGER);
 UPDATE receipts SET status='unknown' WHERE status='running';
 """
-OPS = {"inbox","post","prepare", "begin", "resume", "summary", "mark", "finish", "block"}
+OPS = {"inbox","post","prepare", "begin", "resume", "summary", "handoff", "mark", "finish", "block"}
 
 
 def require(test, reason):
@@ -71,6 +71,10 @@ def handoff(db,name):
 def dispatch(db, name, q):
     op = q["op"]
     row = latest(db, name)
+    if op == "handoff":
+        result = overview(db, name)
+        result["handoff"] = handoff(db, name)
+        return result
     if op == "summary":
         return overview(db, name)
     spec = q.get("spec")
@@ -213,15 +217,10 @@ def settle(journal, receipt, raw, http, complete, reason=""):
             msg = mcp.parse_body(raw.decode()) or {}
             res = msg.get("result") or {}
             payload = res.get("structuredContent")
-            if (
-                msg.get("error")
-                or res.get("isError")
-                or isinstance(payload, dict)
-                and payload.get("success") is False
-            ):
+            if msg.get("error") or mcp.tool_failed(res):
                 state = "failed"
                 # Classify locally. Never persist raw response, credentials or code.
-                text=str(msg)[:16000]
+                text=str(msg.get("error") or res.get("content") or payload or "")[:16000]
                 match=re.search(r"\b(?:CS\d{4}|[A-Za-z]+(?:Exception|Error))\b",text)
                 reason=("timeout" if re.search("timeout|timed out",text,re.I) else
                         "size_limit" if re.search("too large|too long|50000 characters",text,re.I) else
@@ -254,7 +253,9 @@ def cli(args, path, send, read):
         case ["begin", name, source]:
             q = dict(op="begin", id=name, spec=read(source), run=secrets.token_hex(16))
         case ["resume", name]:
-            q = dict(op="resume", id=name, run=secrets.token_hex(16))
+            q = dict(op="handoff", id=name) if local.get("id")==name and local.get("run") else dict(op="resume", id=name, run=secrets.token_hex(16))
+        case ["handoff"]:
+            q = dict(op="handoff", id=local.get("id"))
         case ["status" | "elapsed" | "requirements" | "artifacts"]:
             q = dict(op="summary", id=local.get("id"))
         case ["mark" | "finish" | "block" as op, source]:
@@ -268,6 +269,8 @@ def cli(args, path, send, read):
             )
     require(q["id"], "no session selected")
     response = send(q)
+    if q["op"]=="handoff":
+        return print(json.dumps(response["handoff"],ensure_ascii=False))
     run = response.pop("run", local.get("run"))
     if q["op"] in ("finish", "block"):
         path.unlink(missing_ok=True)
@@ -279,4 +282,6 @@ def cli(args, path, send, read):
           started=now if fresh else local.get("started",now),
           marked=now if fresh or q["op"]=="mark" else local.get("marked",now))))
         pending.replace(path)
-    print(json.dumps(response, ensure_ascii=False, indent=2))
+    if q["op"] in ("mark","finish","block"):
+        response = dict(id=q["id"], rev=response["rev"], state=response["data"]["state"])
+    print(json.dumps(response, ensure_ascii=False))

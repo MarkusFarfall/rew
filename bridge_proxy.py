@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "9.2"
+BRIDGE_VERSION = "10.0"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -570,11 +570,12 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                     self.send_header(k, v)
             self.end_headers()
             # read1 forwards SSE events as soon as they arrive
+            capture_limit = 2097152 if receipt else 262144
             while chunk := resp.read1(65536):
-                if (trace or receipt) and len(captured) <= 262144:
-                    captured.extend(chunk[:262145-len(captured)])
+                if (trace or receipt) and len(captured) <= capture_limit:
+                    captured.extend(chunk[:capture_limit + 1 - len(captured)])
                 self.wfile.write(chunk)
-            complete = len(captured) <= 262144
+            complete = len(captured) <= capture_limit
             if not complete: cause="large_response"
             log(f"{backend:7} {method:6} -> {resp.status} ({int((time.monotonic() - started) * 1000)} ms)")
         except (BrokenPipeError, ConnectionResetError):
@@ -592,7 +593,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     log("Could not confirm operation receipt")
             if trace:
-                observer.finish(trace, captured, status_code, time.monotonic()-started, complete)
+                observer.finish(trace, captured[:262145], status_code, time.monotonic()-started, complete and len(captured)<=262144)
 
 
 class BridgeServer(http.server.ThreadingHTTPServer):

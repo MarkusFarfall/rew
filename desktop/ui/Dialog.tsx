@@ -30,6 +30,7 @@ type Thread = {
     requirements?: string[];
   };
   diagnostics?: {
+    since?: {mark:boolean;calls:number;failed:number;unknown:number};
     started: number | null;
     calls: {
       id: number;
@@ -63,6 +64,7 @@ function Diagnostics({ task }: { task: Thread }) {
     : 0;
   return (
     <div className="nt-plan">
+      {d?.since && <p><b>{d.since.mark ? "После отметки прогресса" : "С начала сессии"}</b> · вызовов {d.since.calls} · ошибок {d.since.failed} · без подтверждения {d.since.unknown}</p>}
       {d?.started && task.data.state === "active" && (
         <p>
           С начала сессии · {Math.floor((Date.now() - d.started) / 60000)} мин.{" "}
@@ -101,7 +103,7 @@ function Diagnostics({ task }: { task: Thread }) {
             }}
           >
             <b>
-              {new Date(c.started).toLocaleTimeString("ru")} · {c.tool}
+              №{c.id} · {new Date(c.started).toLocaleTimeString("ru")} · {c.tool}
             </b>
             <p>
               {
@@ -114,6 +116,7 @@ function Diagnostics({ task }: { task: Thread }) {
                   } as Record<string, string>
                 )[c.status]
               }{" "}
+              {c.status === "running" && " · " + Math.max(0,Math.floor((Date.now()-c.started)/1000)) + " с с начала запроса"}{" "}
               {c.seconds != null && " · " + c.seconds + " с"}{" "}
               {c.http ? " · HTTP " + c.http : ""}{" "}
               {c.request_bytes != null && " · " + c.request_bytes + " Б"}{" "}
@@ -150,7 +153,7 @@ export function Updates({ running }: { running: boolean }) {
   }, []);
   return typeof v === "string" &&
     v &&
-    v.localeCompare("3.2.0", undefined, { numeric: true }) > 0 ? (
+    v.localeCompare("4.0.0", undefined, { numeric: true }) > 0 ? (
     <p className="warn">
       Доступна Studio {v}{" "}
       {running ? (
@@ -225,7 +228,7 @@ export default function Dialog({
       } catch {
         if (alive)
           fail(
-            "Диалог доступен при подключении к собственному мосту Studio 3.",
+            "Диалог доступен при подключении к собственному мосту Studio 4.",
           );
       } finally {
         reading = false;
@@ -284,7 +287,7 @@ export default function Dialog({
         <div>
           <h2>Начните с новой задачи</h2>
           <p>
-            Включите «Запомнить задачу» и передайте промт агенту с клиентом 9.
+            Включите «Запомнить задачу» и передайте промт агенту с клиентом 10.
             После подключения здесь появятся его сообщения.
           </p>
           <button onClick={start}>Новая задача</button>

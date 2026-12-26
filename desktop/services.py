@@ -104,7 +104,7 @@ def notify():
     """)
 
 def upgrade(version,home,root):
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(3,2,0):
+    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(4,0,0):
         raise ValueError("Нужна новая версия")
     portable=(home/"portable.flag").exists()
     filename="Bridge-Studio-"+version+("-Portable.zip" if portable else "-Setup.exe")
@@ -142,4 +142,8 @@ def diagnostics(path,name,limit=80):
           FROM receipts r JOIN runs s ON r.run=s.id {join}
           WHERE s.task=? ORDER BY r.id DESC LIMIT ?""",(name,limit))]
         latest=db.execute("SELECT max(started) FROM runs WHERE task=?",(name,)).fetchone()[0]
-        return dict(started=latest//1000000 if latest else None,calls=rows)
+        checkpoint=db.execute("SELECT max(ts) FROM revisions WHERE project=? AND json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1)",(name,name)).fetchone()[0]
+        anchor=checkpoint or latest or 0
+        count,errors,unknown=db.execute("""SELECT count(*),sum(r.status='failed'),sum(r.status='unknown')
+          FROM receipts r JOIN runs s ON r.run=s.id WHERE s.task=? AND r.started>?""",(name,anchor)).fetchone()
+        return dict(since=dict(mark=bool(checkpoint),calls=count,failed=errors or 0,unknown=unknown or 0),started=latest//1000000 if latest else None,calls=rows)

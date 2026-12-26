@@ -99,7 +99,7 @@ def verify(home, task, tmp):
                 capture_output=True,
                 timeout=40,
             )
-            assert result.returncode == 0, args[0]
+            assert result.returncode == 0, (args[0],result.stderr.replace(token,"hidden")[:160] if args[0]=="connect" else "command failed")
             return result
 
         cli("connect", "-", stdin="MCP-CONNECT " + status["address"] + "#" + token)
@@ -129,16 +129,14 @@ def verify(home, task, tmp):
         )
         binding = client / ".task-session.json"
         state = json.loads(binding.read_text())
-        for minutes, phrase in [
-            (8, "Checkpoint"),
-            (40, "Checkpoint"),
-            (45, "baseline"),
-            (50, "Stop expanding"),
-            (55, "HANDOFF NOW"),
-        ]:
+        assert json.loads(cli("session", "handoff").stdout) == handoff
+        cli("session", "resume", task)
+        assert ask("load", id=task)["rev"] == rev + 1
+        for minutes in (8, 40, 55, 80):
             state["started"] = state["marked"] = time.time() - minutes * 60
             binding.write_text(json.dumps(state))
-            assert phrase in cli("session", "status").stderr
+            notice = cli("session", "status").stderr
+            assert "Checkpoint" in notice and "HANDOFF NOW" not in notice
         count = sum(x["calls"] for x in handoff["activity_since_checkpoint"])
         print(
             f"Restored temporary rev {rev + 1}, {len(expected)} messages, {count} calls since checkpoint. Report and reminders OK."

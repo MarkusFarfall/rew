@@ -291,8 +291,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "9.2"}
-          <span>v3.2.0</span>
+          MCP Bridge {external ? s.version : "10.0"}
+          <span>v4.0.0</span>
         </div>
       </aside>
       <main>
@@ -493,7 +493,7 @@ function App() {
             source={source}
             unlink={() => link(undefined)}
             connected={ready}
-            canRemember={ready && (!external || !!s.version?.match(/^[89]\./))}
+            canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10)\./))}
             manual={() => setManual(true)}
             archive={() =>
               call("open", { group: "agent" }).catch((e) => say(String(e)))

@@ -1,6 +1,6 @@
 {
   "productName": "Bridge Studio",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "identifier": "com.markusfarfall.bridge-studio",
   "build": { "frontendDist": "web" },
   "app": {

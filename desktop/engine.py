@@ -292,7 +292,7 @@ def stop():
 
 def journal(op, name=None, rev=None):
     if legacy:
-        if not str(state.get("version", "")).startswith(("7.","8.","9.")):
+        if not str(state.get("version", "")).startswith(("7.","8.","9.","10.")):
             raise ValueError(
                 "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
             )
@@ -310,7 +310,7 @@ def journal(op, name=None, rev=None):
 def shared():
     if not legacy:
         return b.EXCHANGE
-    if not str(state.get("version", "")).startswith(("7.","8.","9.")):
+    if not str(state.get("version", "")).startswith(("7.","8.","9.","10.")):
         raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
     path = Path(journal("folder"))
     if (
@@ -506,7 +506,7 @@ def command(q):
     if action == "dialog":
         import dialog
         if legacy or not DB.exists():
-            raise ValueError("Диалог доступен на собственном мосте Studio 3")
+            raise ValueError("Диалог доступен на собственном мосте Studio 4")
         info=dialog.studio(DB,q)
         info["timeline"]=services.timeline(DB,q["id"])
         info["diagnostics"]=services.diagnostics(DB,q["id"])
@@ -545,7 +545,7 @@ def command(q):
     if action == "task":
         conn=line()
         if q["spec"].get("history"):
-            if legacy and not str(state.get("version","")).startswith(("8.","9.")):
+            if legacy and not str(state.get("version","")).startswith(("8.","9.","10.")):
                 raise ValueError("Для истории запустите Bridge 8")
             work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
         return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))
