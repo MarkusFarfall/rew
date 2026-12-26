@@ -7,10 +7,12 @@ from pathlib import Path
 
 import studio_storage, studio_updates, agent_alerts
 alerts=agent_alerts.Monitor()
-DEFAULT = Path(os.environ["STUDIO_DATA"]).resolve()
+def _plain_path(p):
+    return Path(re.sub(r"^\\\\\?\\", "", str(Path(p).resolve())))
+DEFAULT = _plain_path(os.environ["STUDIO_DATA"])
 POINTER = DEFAULT.parent/"workspace.path"
 ROOT = DEFAULT
-HOME = Path(os.environ["STUDIO_AGENT"]).resolve().parents[2]
+HOME = _plain_path(Path(os.environ["STUDIO_AGENT"]).resolve().parents[2])
 # Prefer a per-user directory beside a fresh, writable per-user install on another disk.
 if (not POINTER.exists() and not DEFAULT.exists() and not (HOME/"portable.flag").exists()
     and not os.getenv("STUDIO_ISOLATED") and HOME.drive.lower()!=DEFAULT.drive.lower()):

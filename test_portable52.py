@@ -8,11 +8,13 @@ import signal_design
 class Portable(unittest.TestCase):
     @unittest.skipUnless(os.name=="nt","PowerShell")
     def test_swap(self):
-        for failure in (False,True):
+        for failure, prefix in ((False, ""), (True, ""), (False, "\\\\?\\")):
             with tempfile.TemporaryDirectory() as tmp:
                 base=Path(tmp)/"Программа [1]"
                 stage=base/".studio-update-test"
                 new=stage/"Bridge Studio"
+                stale=base/".studio-update-stale"
+                stale.mkdir(parents=True)
                 for d in (base,new):
                     (d/"binaries").mkdir(parents=True)
                     for name in ("binaries/test","Bridge Studio.exe","README.md"):
@@ -20,13 +22,15 @@ class Portable(unittest.TestCase):
                 (base/"Workspace").mkdir()
                 (base/"Workspace/db").write_text("user")
                 if failure:(new/"README.md").unlink()
-                env=dict(os.environ,STUDIO_SWAP_TEST="1",STUDIO_ENGINE="9999991",STUDIO_PARENT="9999992",STUDIO_TARGET=str(new/"Bridge Studio.exe"),STUDIO_ROOT=str(base))
+                env=dict(os.environ,STUDIO_SWAP_TEST="1",STUDIO_ENGINE="9999991",STUDIO_PARENT="9999992",STUDIO_TARGET=prefix+str(new/"Bridge Studio.exe"),STUDIO_ROOT=prefix+str(base))
                 run=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",services.SWAP],env=env,capture_output=True,timeout=15)
                 self.assertEqual(run.returncode,int(failure),run.stderr[:300])
                 self.assertEqual((base/"Workspace/db").read_text(),"user")
                 for name in ("binaries/test","Bridge Studio.exe","README.md"):
                     self.assertEqual((base/name).read_text(),"old" if failure else "new")
                 self.assertEqual(stage.exists(),failure)
+                if not failure:
+                    self.assertFalse(stale.exists())
 
     def test_sound(self):
         with tempfile.TemporaryDirectory() as tmp:

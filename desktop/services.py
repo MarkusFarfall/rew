@@ -71,8 +71,9 @@ def powershell(script,**env):
     subprocess.Popen([str(Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),"-NoProfile","-NonInteractive","-Command",script],
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,**env})
 SWAP = r"""$ErrorActionPreference='Stop'
-$root = $env:STUDIO_ROOT
-$source = Split-Path -LiteralPath $env:STUDIO_TARGET
+$root = ($env:STUDIO_ROOT -replace '^\\\\\?\\','')
+$target = ($env:STUDIO_TARGET -replace '^\\\\\?\\','')
+$source = Split-Path -LiteralPath $target
 $stage = Split-Path -LiteralPath $source
 $old = Join-Path $stage 'previous'
 $exe = Join-Path $root 'Bridge Studio.exe'
@@ -84,8 +85,9 @@ foreach($pidToWait in @($env:STUDIO_PARENT,$env:STUDIO_ENGINE)){
   $proc=Get-Process -Id ([int]$pidToWait) -ErrorAction SilentlyContinue
   if($proc -and !$proc.WaitForExit(30000)){exit 3}
 }
+Start-Sleep -Milliseconds 300
 try {
-  New-Item -ItemType Directory -Path $old | Out-Null
+  New-Item -ItemType Directory -Path $old -Force | Out-Null
   foreach($name in $names){
     $from=Join-Path $source $name
     $to=Join-Path $root $name
@@ -108,12 +110,18 @@ try {
   if(!$env:STUDIO_SWAP_TEST){Start-Process -FilePath $exe -WorkingDirectory $root}
   exit 1
 }
-if((Resolve-Path -LiteralPath $stage).Path -eq $stage -and !(Get-Item -LiteralPath $stage -Force).LinkType){
-  Remove-Item -LiteralPath $stage -Recurse -Force
+Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.studio-update-*' -ErrorAction SilentlyContinue | ForEach-Object {
+  if($_.FullName.StartsWith($root + '\.studio-update-', [StringComparison]::OrdinalIgnoreCase) -and !$_.LinkType){
+    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 """
+def _plain(p):
+    return re.sub(r"^\\\\\?\\", "", str(p))
 def launch_update(target,home=None):
+    target = Path(_plain(target))
     if home:
+        home = Path(_plain(home))
         if target.parent.parent.parent!=home or not target.parent.parent.name.startswith(".studio-update-"):
             raise ValueError("Обновление должно находиться в папке Studio")
         return powershell(SWAP,STUDIO_TARGET=str(target),STUDIO_ROOT=str(home),STUDIO_PARENT=str(os.getppid()),STUDIO_ENGINE=str(os.getpid()),STUDIO_SWAP_TEST="")

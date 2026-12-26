@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "bridge-studio"
-version = "5.2.3"
+version = "5.2.4"
 dependencies = [
  "rfd",
  "serde_json",
