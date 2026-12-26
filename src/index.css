@@ -244,3 +244,53 @@ dialog::backdrop { background:#040409ae; backdrop-filter:blur(4px); }
   .brand { gap:4px; }
   .brand-title { font-size:12px; }
 }
+
+.topic-select { width:100%; min-width:0; background:#1b1b24; border:1px solid var(--line); padding:8px; border-radius:8px; font-size:12px }
+.topic-label { color:var(--muted); font-weight:500; line-height:1.5; font-size:11px; margin:15px 10px 6px; letter-spacing:.3px }
+.home { grid-column:2/-1; overflow:auto; min-width:0; padding:0 3px 20px }
+.workspace[data-mobile-tab=home] .home { display:block }
+.welcome { padding:clamp(22px,3vw,52px); position:relative; isolation:isolate; overflow:hidden; background:radial-gradient(ellipse at 86% 0%,#483670,transparent 58%),#181820; border-radius:20px; border:1px solid #373348 }
+.welcome .sculpture { top:22%; right:6%; max-width:225px }
+.welcome h1 { font-size:clamp(32px,4vw,62px); letter-spacing:-.05em; margin:12px 0 }
+.welcome p { color:#bfbbd0; width:70%; line-height:1.55; font-size:14px }
+.composer { margin-top:26px; padding:16px; border:1px solid #514860; background:#101016; border-radius:14px }
+.composer:focus-within { border-color:var(--violet) }
+.composer textarea { background:transparent; color:inherit; border:none; width:100%; font:inherit; min-height:74px; resize:vertical; outline:none }
+.composer div, .home-heading, .themes span, .samples { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+.composer span, .themes small, .samples button { font-size:12px; color:#bfbacd; line-height:1.55 }
+.begin { background:#c5b2ff; color:#1b1031; padding:11px 16px; border-radius:9px; font-weight:600; font-size:14px }
+.samples { justify-content:flex-start; margin-top:15px }
+.samples button { border:1px solid #ffffff24; border-radius:18px; padding:5px 11px; white-space:normal }
+.home-heading { margin:28px 0 16px }
+.home-heading h2 { font-size:19px }
+.themes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+.themes button { background:#191920; border:1px solid var(--line); padding:20px; display:grid; text-align:left; justify-content:stretch; align-content:start; white-space:normal; gap:9px; border-radius:15px }
+.themes span { color:var(--violet); font:12px var(--mono); margin-bottom:12px }
+.themes svg { width:24px; height:24px }
+.themes button:hover,.themes button[aria-pressed=true],.samples button:hover { background:#29223c; border-color:#8066ae }
+@media(max-width:760px){.themes { grid-template-columns:repeat(2,minmax(0,1fr)) } .welcome .sculpture { top:10%; right:-4% } .welcome p { width:100% } .themes button {padding:14px} .samples button {font-size:11px} }
+@media(max-width:480px){.themes {grid-template-columns:1fr} .welcome {padding:16px} .welcome .sculpture {width:24%} .composer {margin-top:14px} .mobile-tab {font-size:10px;min-width:0} }
+
+.home-heading .example-btn[aria-pressed=true] { color:#fff; }
+
+.catalog-row { position:relative }
+.catalog-row .profile-item { padding-right:34px }
+.catalog-row .active-dot { display:none }
+.inspect { width:32px; height:34px; color:#a29cb7; border-radius:8px; flex:none }
+.catalog-row .inspect { position:absolute; right:3px; top:5px }
+.inspect svg { width:15px; height:15px }
+.inspect:hover,.inspect:focus-visible { background:#383049; color:white }
+.sample-dialog { margin:auto; color:#efedf9; overflow:auto }
+.sample-banner { position:relative; isolation:isolate; overflow:hidden; padding:22px 26% 22px 18px; border-radius:14px; margin-top:10px; background:radial-gradient(circle at 85% 50%,#463574,#231e32) }
+.sample-banner .sculpture { width:26%; right:0 }
+.sample-banner h2 { font-size:21px; line-height:1.2 }
+.sample-banner p,.skill-help p { font-size:13px; line-height:1.55; color:#c6c1d5; margin-top:8px }
+.sample-dialog h3 { margin:20px 0 9px; font-size:12px; color:var(--violet) }
+.sample-dialog blockquote { font-size:15px; line-height:1.5; border-left:2px solid var(--violet); padding-left:13px }
+.sample-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:15px; margin-top:22px }
+.skill-entry { display:flex; gap:6px; align-items:start; border-bottom:1px solid var(--line) }
+.skill-list { max-height:320px }
+.skill-help { flex:1; min-width:0; padding:9px 0; font-size:13px }
+.skill-help code { display:block; font:11px var(--mono); color:var(--muted); margin-top:4px; overflow-wrap:anywhere }
+.skill-help[open] summary,.skill-help summary:hover { color:var(--violet) }
+.skill-help p { background:var(--inset); padding:12px; border-radius:9px }

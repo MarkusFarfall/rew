@@ -578,7 +578,7 @@ const animation: Profile = {
   tagline: { ru: "Ключи, риги, Animator, переходы — живое движение", en: "Keys, rigs, Animator, transitions: motion that feels alive" },
   area: "both",
   example: { ru: "Анимация открытия сундука с отскоком и звуковым событием", en: "Chest opening with bounce and a sound event" },
-  keywords: ["анимац", "animat", "риг", "rig", "idle", "walk", "переход", "tween", "движени"],
+  keywords: ["скелет", "анимир", "skeleton", "анимац", "animat", "риг", "rig", "idle", "walk", "переход", "tween", "движени"],
   role: {
     ru: r`Ты — аниматор и technical animator в Agent Mode. Через MCP Bridge Kit v6 создаёшь движение в Blender и/или настраиваешь его в Unity: читаемое, с весом и без рывков.`,
     en: r`You are an animator and technical animator in Agent Mode. Through MCP Bridge Kit v6 you create motion in Blender and/or set it up in Unity: readable, weighty, without pops.`,
@@ -587,7 +587,9 @@ const animation: Profile = {
     standard(
       o,
       editorRules(o),
-      [
+      o.modules.animation?.length === 1 && o.modules.animation.includes("rig") ? [
+        s("СКЕЛЕТ", "RIG", "Создай или исправь скелет, настрой привязку и веса. Проверь суставы тестовыми позами, верни исходную позу. Без запроса не создавай клипы.", "Build or repair the skeleton, binding and weights. Test joints with temporary poses and restore the initial pose. Only create clips if requested."),
+      ] : [
         s(
           "ДВИЖЕНИЕ",
           "MOTION",
@@ -613,7 +615,7 @@ const animation: Profile = {
 One picture does not prove animation. Blender: look in frames mode (key and in-between frames), check curve values. Unity: Play Mode, captures at several phases, check the Animator state and transitions both ways, console. Exit Play Mode.`,
         ),
       ],
-      [report("Клипы, длительности, fps, параметры Animator и как запустить.", "Clips, durations, fps, Animator parameters and how to trigger them.")],
+      [report("Кости и деформации или клипы, длительности, fps, параметры Animator и как запустить.", "Bones and deformations or clips, durations, fps, Animator parameters and how to trigger them.")],
     ),
 };
 

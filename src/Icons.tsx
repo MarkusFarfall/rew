@@ -1,3 +1,4 @@
+import { Scan, Grid2X2, Languages, Mountain, Route, Images, Globe, Users, PenTool, PanelsTopLeft, Cable, UnfoldVertical, Layers3, Gem, Shirt, Slice, Building2, CloudRain, Smile, History, KeyRound, Waves } from "lucide-react";
 import {
   Layers, Save, Download, BookOpen, Search, WandSparkles, Unplug,
   SlidersHorizontal, ChevronDown, Copy, PanelLeft, PanelRight, X,
@@ -16,6 +17,23 @@ export const icons = {
 };
 
 const symbols: Record<string, LucideIcon> = {
+  pixel: Scan,
+  tiles: Grid2X2,
+  locale: Languages,
+  terrain: Mountain,
+  navmesh: Route,
+  atlas: Images,
+  webgame: Globe,
+  coop: Users,
+  ink: PenTool,
+  boards: PanelsTopLeft,
+  cables: Cable,
+  exploded: UnfoldVertical,
+  paper: Layers3,
+  jewels: Gem,
+  clothlab: Shirt,
+  slices: Slice,
+  city: Building2, weather: CloudRain, face: Smile, loop: History, escape: KeyRound, sound: Waves,
   "unity-ui": LayoutDashboard, universal: Compass, master: Boxes, blender: Box,
   "unity-code": Braces, game: Gamepad2, world: Map, character: PersonStanding,
   ai: Bot, inventory: Backpack, "combat-system": Swords, vehicle: Car,

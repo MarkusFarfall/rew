@@ -12,11 +12,26 @@ import { Input } from "@openuidev/react-ui/Input";
 import { TextArea } from "@openuidev/react-ui/TextArea";
 import { ToggleGroup } from "@openuidev/react-ui/ToggleGroup";
 import { ToggleItem } from "@openuidev/react-ui/ToggleItem";
-import { Maximize2, Minimize2, FileText, ArrowUpRight } from "lucide-react";
+import { Eye, House, Maximize2, Minimize2, FileText, ArrowUpRight } from "lucide-react";
+import { examples } from "./examples";
+import { skillsFor, choices } from "./prompts/modules";
 import { Results } from "./Results";
 
-const orderedProfiles = [...PROFILES].sort((a, b) => Number(b.id === "unity-ui") - Number(a.id === "unity-ui"));
-const tabs = { profiles: "Профили", builder: "Конструктор", preview: "Промт" };
+declare const __KIT_DATA__: string;
+const kitData = __KIT_DATA__;
+const latest = new Set(["pixel","tiles","locale","terrain","navmesh","atlas","webgame","coop","ink","boards","cables","exploded","paper","jewels","clothlab","slices"]);
+const topics = [
+  ["2D и иллюстрация", "pixel tiles atlas ink paper"],
+  ["Предметы и конструкция", "cables exploded jewels clothlab slices product"],
+  ["Миры и навигация", "terrain navmesh world city architecture"],
+  ["Персонажи и движение", "animation character face ai"],
+  ["Моделирование и стиль", "blender lookdev pipeline"],
+  ["Свет, звук и кино", "boards weather vfx sound blender-video unity-video"],
+  ["Игровые механики", "coop game inventory combat-system vehicle quests loop escape"],
+  ["Интерфейс и код", "unity-ui unity-code locale webgame debug optimization audit"],
+  ["Общие задачи", "universal master"],
+].map(([name, ids]) => ({ name, items: PROFILES.filter(p => ids.split(" ").includes(p.id)).sort((a,b) => a.name.ru.localeCompare(b.name.ru, "ru")) }));
+const tabs = { home: "Главная", profiles: "Профили", builder: "Конструктор", preview: "Промт" };
 const areas = { all: "Общий", unity: "Unity", blender: "Blender", both: "Оба" };
 
 const load = (key: string, fallback: string) => {
@@ -64,15 +79,19 @@ function download(name: string, text: string) {
 function suggest(task: string): Profile | null {
   const text = task.toLowerCase();
   if (text.trim().length < 3) return null;
+  const example = PROFILES.find(p => [p.example.ru, p.example.en].some(t => t.toLowerCase() === text.trim()));
+  if (example) return example;
   const unity = /unity|юнити/.test(text);
   const blender = /blender|блендер/.test(text);
+  if (!blender && /кодовым? зам|кодов.*замк|combination lock/.test(text)) return PROFILES.find(p => p.id === "escape")!;
+  if (/скелет|skeleton|анимир|анимац.*персонаж|animate.*character/.test(text)) return PROFILES.find(p => p.id === "animation")!;
   let best: Profile | null = null;
   let score = 0;
   for (const p of PROFILES) {
     if (unity && !blender && p.area === "blender") continue;
     if (blender && !unity && p.area === "unity") continue;
-    const hits = p.keywords.filter(k => text.includes(k) && !["unity", "юнити", "blender", "блендер"].includes(k)).length;
-    if (hits > score) {
+    const hits = p.keywords.filter(k => (k.length > 2 ? text.includes(k) : text.split(/[^а-яёa-z]+/).includes(k)) && !["unity", "юнити", "blender", "блендер"].includes(k)).reduce((sum, k) => sum + 1 + Math.min(k.length, 12) / 15, 0);
+    if (hits > score || (hits > 0 && hits === score && latest.has(p.id) && !latest.has(best?.id ?? ""))) {
       best = p;
       score = hits;
     }
@@ -134,7 +153,8 @@ export default function App() {
     kitUrl: DEFAULT_KIT_URL,
   }));
   const [area, setArea] = useState("all");
-  const [tab, setTab] = useState("builder");
+  const [tab, setTab] = useState("home");
+  const [topic, setTopic] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [connectEnabled, setConnectEnabled] = useState(() => load("pf-connect-enabled", connection ? "1" : "0") === "1");
@@ -153,9 +173,9 @@ export default function App() {
 
   const profile = PROFILES.find((p) => p.id === id) ?? PROFILES[0];
   const query = search.trim().toLowerCase();
-  const visible = orderedProfiles.filter(p => {
+  const visible = PROFILES.filter(p => {
     const matchesArea = area === "all" || p.area === area || p.area === "both" || p.area === "all";
-    return matchesArea && [p.name.ru, p.name.en, p.tagline.ru, ...p.keywords]
+    return (!topic || (topic === "latest" && latest.has(p.id)) || topics.some(g => g.name === topic && g.items.includes(p))) && matchesArea && [p.name.ru, p.name.en, p.tagline.ru, p.tagline.en, p.id, ...p.keywords, ...choices[p.id]?.flat() ?? []]
       .some(text => text.toLowerCase().includes(query));
   });
   const input = { profile, lang, options, task, connection: connectEnabled ? connection : "" };
@@ -177,6 +197,14 @@ export default function App() {
   const set = <K extends keyof Options>(k: K, v: Options[K]) => setOptions((o) => ({ ...o, [k]: v }));
 
   const previewRef = useRef<HTMLDivElement>(null);
+  const [sample, setSample] = useState<Profile | null>(null);
+  const sampleDialog = useRef<HTMLDialogElement>(null);
+  const showExample = (p: Profile) => {
+    sampleDialog.current?.querySelectorAll("details").forEach(d => d.open = false);
+    setSample(p);
+    sampleDialog.current?.showModal();
+    if (sampleDialog.current) sampleDialog.current.scrollTop = 0;
+  };
   const guide = useRef<HTMLDialogElement>(null);
   const title = (p: Profile) => p.id === "blender" ? "Реализм Blender" : p.name.ru;
   const jumpTo = (index: number) => {
@@ -189,6 +217,24 @@ export default function App() {
     setId(p.id);
     if (p !== profile) setAdvanced(false);
     setTab("builder");
+  };
+  const words = task.toLowerCase();
+  const pick = suggest(task) ?? PROFILES.find(p => p.id === (/blender|блендер/.test(words) ? "blender" : "universal"))!;
+  const extras = [
+    [/движ|аним|ходьб|прыж|motion|walk|animat/, "Движение", ["poses"]],
+    [/скелет|кости|(?:^|\s)риг|skeleton|\brig/, "Скелет", ["rig"]],
+    [/персонаж|геро|character/, "Персонаж", ["ik","root"]],
+  ] as const;
+  const matches = pick.id === "animation" ? extras.filter(([re]) => re.test(words)) : [];
+  const suggestedMode = choices[pick.id]?.find(([, ru, en]) =>
+    [ru, en].some(label => words.includes(label.toLowerCase())));
+  const start = () => {
+    if (suggestedMode) set("choices", { ...options.choices, [pick.id]: suggestedMode[0] });
+    if (pick.id === "animation") {
+      const modules = [...new Set([...(options.modules.animation ?? []), ...matches.flatMap(m => m[2])])];
+      setOptions({ ...options, engine: /blender|блендер/.test(words) ? "blender" : /unity|юнити/.test(words) ? "unity" : options.engine, modules: {...options.modules, animation: modules} });
+    }
+    choose(pick);
   };
   const saveSettings = () => {
     try {
@@ -205,11 +251,11 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-icon">{icons.logo}</span>
-          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.1</span></div>
+          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.2</span></div>
         </div>
         <div className="topbar-actions">
-          <a className="kit-link" href={DEFAULT_KIT_URL} target="_blank" rel="noopener noreferrer" title="Скачать MCP Bridge Kit 6.1 · Filebin до 01.01.2027, 03:31 UTC" aria-label="Скачать MCP Bridge Kit 6.1">
-            {icons.download}<span>Скачать MCP 6.1</span>
+          <a className="kit-link" href={Date.now() >= Date.parse("2027-01-01T03:49:00Z") ? kitData : DEFAULT_KIT_URL} download="mcp-bridge-kit-v6.2.zip" target="_blank" rel="noopener noreferrer" title="Скачать MCP Bridge Kit 6.2 · Filebin до 01.01.2027, 03:49 UTC" aria-label="Скачать MCP Bridge Kit 6.2">
+            {icons.download}<span>Скачать MCP 6.2</span>
           </a>
           <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
           <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
@@ -225,7 +271,7 @@ export default function App() {
         <aside className="sidebar" aria-label="Профили">
           <div className="sidebar-head">
             <div className="sidebar-title-row">
-              <span className="sidebar-title">Профили</span>
+              <Button className="example-btn" onClick={() => {setTab("home"); setExpanded(false);}}><House/> Главная</Button>
               <span className="sidebar-count">{visible.length} / {PROFILES.length}</span>
             </div>
             <div className="search-wrap">
@@ -237,11 +283,18 @@ export default function App() {
                 <Button className={area === key ? "filter-pill active" : "filter-pill"} key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{key === "all" ? "Все" : areas[key]}</Button>
               ))}
             </div>
+            <select className="topic-select" aria-label="Тема" value={topic} onChange={e => setTopic(e.target.value)}>
+              <option value="">Все темы</option>
+              <option value="latest">Новое в 6.2 · {latest.size}</option>
+              {topics.map(g => <option key={g.name}>{g.name}</option>)}
+            </select>
           </div>
-          <div className="profile-list">
-            {!visible.length && <Button className="example-btn" onClick={() => { setSearch(""); setArea("all"); }}>Ничего не найдено · Сбросить</Button>}
-            {visible.map(p => (
-              <Button key={p.id} title={p.tagline.ru} className={profile === p ? "profile-item active" : "profile-item"} aria-pressed={profile === p} onClick={() => choose(p)}>
+          <div className="profile-list" key={topic + area + query}>
+            {!visible.length && <Button className="example-btn" onClick={() => { setTopic(""); setSearch(""); setArea("all"); }}>Ничего не найдено · Сбросить</Button>}
+            {topics.map(g => {
+              const list = g.items.filter(p => visible.includes(p));
+              return list.length ? <section key={g.name}><h3 className="topic-label">{g.name} · {list.length}</h3>{list.map(p => (
+              <div className="catalog-row" key={p.id}><Button title={p.tagline.ru} className={profile === p ? "profile-item active" : "profile-item"} aria-pressed={profile === p} onClick={() => choose(p)}>
                 <ProfileIcon id={p.id} />
                 <span className="profile-item-left">
                   <span className="profile-item-name">{title(p)}</span>
@@ -249,9 +302,34 @@ export default function App() {
                 </span>
                 {profile === p && <span className="active-dot" />}
               </Button>
-            ))}
+              <button className="inspect" title="Посмотреть пример" aria-label={"Пример · " + title(p)} onClick={() => showExample(p)}><Eye/></button></div>
+            ))}</section> : null;
+            })}
           </div>
         </aside>
+        {tab === "home" ? <section className="home">
+          <div className="welcome">
+            <Sculpture variant={3}/>
+            <span className="profile-kicker">Unity / Blender</span>
+            <h1>Что создадим?</h1>
+            <p>Опишите задачу, и мастерская подберёт профиль на этом устройстве.</p>
+            <div className="composer">
+              <TextArea aria-label="Описание задачи" value={task} onChange={e => setTask(e.target.value)} placeholder="Например, анимируй персонажа и настрой скелет в Blender"/>
+              <div><span>{task.trim() ? [title(pick), suggestedMode?.[1], ...matches.map(m => m[1])].filter(Boolean).join(" · ") : "Подбор по ключевым словам"}</span>
+              <Button className="begin" onClick={start}>{task.trim() ? "В конструктор" : "Начать с нуля"} <ArrowUpRight/></Button></div>
+            </div>
+            <div className="samples">{["Анимируй персонажа со скелетом в Blender", "Петля времени в Unity", "Город на острове"].map(t => <Button key={t} onClick={() => setTask(t)}>{t}</Button>)}</div>
+          </div>
+          <div className="home-heading"><h2>Выбрать по теме</h2>
+            <Button className="example-btn" aria-pressed={topic === "latest"} onClick={() => {
+              setArea("all"); setSearch(""); setTopic(topic === "latest" ? "" : "latest");
+              if (matchMedia("(max-width:960px)").matches) setTab("profiles");
+            }}>{topic === "latest" ? "Все профили" : "Новое в 6.2 · " + latest.size}</Button><Button className="example-btn" onClick={() => choose(profile)}>Открыть · {title(profile)} →</Button></div>
+          <div className="themes">{topics.map(g => <Button key={g.name} aria-pressed={topic === g.name} onClick={() => {setArea("all"); setSearch(""); setTopic(topic === g.name ? "" : g.name); if (matchMedia("(max-width:960px)").matches) setTab("profiles");}}>
+            <span><ProfileIcon id={g.items[0].id}/>{g.items.length}</span>
+            <strong>{g.name}</strong><small>{g.items.slice(0,3).map(title).join(" · ")}</small>
+          </Button>)}</div>
+        </section> : <>
 
         <section className="builder" aria-label="Конструктор">
           <div className="builder-scroll" key={profile.id}>
@@ -266,7 +344,7 @@ export default function App() {
             <div className="section-block">
               <div className="section-head">
                 <label className="section-label" htmlFor="task">Задача</label>
-                <Button className="example-btn" onClick={() => setTask(profile.example[lang])}>{icons.example} Вставить пример</Button>
+                <Button className="example-btn" onClick={() => showExample(profile)}><Eye/> Пример задачи</Button>
               </div>
               <div className="task-box">
                 <TextArea id="task" className="task-textarea" value={task} onChange={e => setTask(e.target.value)} placeholder={"Например: " + profile.example[lang]} />
@@ -275,7 +353,7 @@ export default function App() {
                   <Button className="clear-link" onClick={() => setTask("")}>Очистить</Button>
                 </div>
               </div>
-              {hint && hint !== profile && <Button className="example-btn" onClick={() => { setArea("all"); setSearch(""); choose(hint); }}>Подойдёт профиль «{title(hint)}» →</Button>}
+              {hint && hint !== profile && <Button className="example-btn" onClick={() => { setArea("all"); setTopic(""); setSearch(""); choose(hint); }}>Подойдёт профиль «{title(hint)}» →</Button>}
             </div>
             <Results id={profile.id} options={options} update={setOptions} />
             <div className="section-block connection">
@@ -323,7 +401,7 @@ export default function App() {
                     <details className="options-box">
                       <summary>Ссылка на архив MCP Bridge Kit</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Filebin хранит архив 6.1 до 01.01.2027, 03:31 UTC. После этого приложите ZIP к чату или укажите свою ссылку.</p>
+                      <p className="mcp-sub">Filebin хранит архив 6.2 до 01.01.2027, 03:49 UTC. Встроенную копию можно скачать в «Инструкции» и приложить к чату.</p>
                     </details>
                   </div>
                 </div>
@@ -358,22 +436,48 @@ export default function App() {
             <Button className="btn-dark" id="download" aria-label="Скачать .md" title="Скачать .md без строки подключения" onClick={() => download("prompt-" + profile.id + "-" + lang + ".md", buildPrompt({ ...input, connection: "" }, sections))}>{icons.download} .md</Button>
           </div>
         </aside>
+        </>}
       </main>
       <nav className="mobile-nav" aria-label="Разделы конструктора">
-        {(["profiles", "builder", "preview"] as const).map(key => (
-          <Button key={key} className={tab === key ? "mobile-tab active" : "mobile-tab"} aria-pressed={tab === key} onClick={() => setTab(key)}>
-            {icons[key]}<span>{tabs[key]}</span>
+        {(["home", "profiles", "builder", "preview"] as const).map(key => (
+          <Button key={key} className={tab === key ? "mobile-tab active" : "mobile-tab"} aria-pressed={tab === key} onClick={() => {setExpanded(false); setTab(key);}}>
+            {key === "home" ? <House/> : icons[key]}<span>{tabs[key]}</span>
             {key === "profiles" && <span className="mobile-badge">{PROFILES.length}</span>}
           </Button>
         ))}
       </nav>
+      <dialog className="sample-dialog" ref={sampleDialog} aria-labelledby="sample-title">
+        <div className="modal-head">
+          <span className="profile-kicker">Пример профиля</span>
+          <button className="modal-close" aria-label="Закрыть пример" onClick={() => sampleDialog.current?.close()}>{icons.close}</button>
+        </div>
+        {sample && <>
+          <div className="sample-banner">
+            <Sculpture variant={PROFILES.indexOf(sample)}/>
+            <h2 id="sample-title">{title(sample)}</h2>
+            <p>{sample.tagline.ru}</p>
+          </div>
+          <h3>Пример задачи · {lang.toUpperCase()}</h3>
+          <blockquote>{sample.example[lang]}</blockquote>
+          {choices[sample.id]?.length > 0 && <><h3>Доступные режимы</h3>
+            <div className="chips-wrap">{choices[sample.id].map(([key,label]) => <span className="module-chip" key={key}>{label}</span>)}</div></>}
+          {skillsFor(sample.id, options).some(name => examples[name]) && <><h3>Что умеют подключённые скиллы</h3>
+            {skillsFor(sample.id, options).filter(name => examples[name]).map(name => <details className="skill-help" key={name}>
+              <summary>{examples[name][0]}</summary><code>{name}</code><p>{examples[name][1]}</p>
+            </details>)}</>}
+          <div className="sample-actions">
+            <button className="example-btn" onClick={() => {choose(sample); sampleDialog.current?.close();}}>Открыть профиль</button>
+            <button className="begin" onClick={() => {choose(sample); setTask(sample.example[lang]); sampleDialog.current?.close();}}>{task.trim() ? "Заменить задачу примером" : "Вставить пример"}</button>
+          </div>
+        </>}
+      </dialog>
       <dialog ref={guide} className="modal" aria-labelledby="guideTitle">
         <div className="modal-head">
-          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.1</h2>
+          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.2</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
-        <a className="kit-link" href={DEFAULT_KIT_URL} target="_blank" rel="noopener noreferrer">{icons.download} Скачать MCP 6.1 · 1,2 МБ</a>
-        <p className="mcp-sub">Filebin · до 01.01.2027, 03:31 UTC</p>
+        <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.2.zip">{icons.download} Встроенный ZIP · 85 скиллов · 1,2 МБ</a>
+        <p className="mcp-sub">Filebin · до 01.01.2027, 03:49 UTC</p>
         <Guide />
       </dialog>
       <div role="status" className={toast ? "toast show" : "toast"}>{toast && <span className="toast-dot" />}{toast}</div>

@@ -24,12 +24,12 @@ export const quickStart = s(
   "ПОДКЛЮЧЕНИЕ И КОМАНДЫ",
   "CONNECT AND COMMANDS",
   r`
-- Набор: приложенный mcp-bridge-kit-v6.1.zip или v6 (резервная ссылка ниже). Распакуй, прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
+- Набор: приложенный mcp-bridge-kit-v6.2.zip или v6 (резервная ссылка ниже). Распакуй, прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
 - Команды: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Unity: если инструмента нет — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' и tools --refresh.
 - Не угадывай имена инструментов: сначала tools и describe. Изменяющие вызовы после таймаута не повторяй слепо — сначала осмотри сцену.`,
   r`
-- Kit: attached mcp-bridge-kit-v6.1.zip or v6 (fallback link below). Unzip, read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
+- Kit: attached mcp-bridge-kit-v6.2.zip or v6 (fallback link below). Unzip, read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
 - Commands: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Unity: if a tool is missing — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' and tools --refresh.
 - Do not guess tool names: check with tools and describe first. Never blindly retry a mutating call after a timeout — inspect the scene first.`,
@@ -81,8 +81,8 @@ export const connect = (kitUrl: string): Section =>
     "ПОДКЛЮЧЕНИЕ (сделай первым)",
     "CONNECT (do this first)",
     r`
-Набор: сначала ищи приложенный mcp-bridge-kit-v6.1.zip или совместимый v6. Только при отсутствии архива скачай резервную версию:
-  curl -fL -o ~/mcp-bridge-kit-v6.1.zip ${kitUrl}
+Набор: сначала ищи приложенный mcp-bridge-kit-v6.2.zip или совместимый v6. Только при отсутствии архива скачай резервную версию:
+  curl -fL -o ~/mcp-bridge-kit-v6.2.zip ${kitUrl}
 Распакуй (в архиве есть корневая папка mcp-bridge-kit-v6) и перейди в рабочую папку:
   unzip -oq <путь к zip> -d ~ && cd ~/mcp-bridge-kit-v6/mcp-bridge
 Если ссылка не открывается или архив битый — не ищи замену в интернете и не жди пользователя: подготовь всё, что можно без набора (разбор, готовые скрипты, пошаговый план), и в отчёте напиши, что нужно приложить zip в следующем чате.
@@ -93,8 +93,8 @@ LINE_END
 Успех — это HEALTH OK, version 6.x и ненулевое число инструментов нужного редактора.
 Строка подключения — пароль к компьютеру пользователя. Не повторяй её в ответах и не записывай в свои файлы, заметки, отчёты и архивы.`,
     r`
-Kit: prefer the attached mcp-bridge-kit-v6.1.zip or compatible v6. Only if neither is attached, download the fallback:
-  curl -fL -o ~/mcp-bridge-kit-v6.1.zip ${kitUrl}
+Kit: prefer the attached mcp-bridge-kit-v6.2.zip or compatible v6. Only if neither is attached, download the fallback:
+  curl -fL -o ~/mcp-bridge-kit-v6.2.zip ${kitUrl}
 Unzip (the archive has a top-level mcp-bridge-kit-v6 directory) and enter the working folder:
   unzip -oq <path to zip> -d ~ && cd ~/mcp-bridge-kit-v6/mcp-bridge
 If the link fails or the archive is corrupt, do not search the web for a substitute and do not wait for the user: prepare everything possible without the kit (analysis, ready scripts, step plan) and state in the report that the zip must be attached in the next chat.

@@ -31,7 +31,7 @@ export function Results({ id, options, update }: Props) {
     return {
       title: item.title,
       detail: disabled ? "Включите сохранение на диск в настройках" : item.detail,
-      selected: !disabled && item === active,
+      selected: id === "animation" ? item.modules.every(k => options.modules[id]?.includes(k)) : !disabled && item === active,
       disabled,
       choose: () => update(applyPreset(id, item, options)),
     };
@@ -43,11 +43,11 @@ export function Results({ id, options, update }: Props) {
   const chosen = cards.filter(card => card.selected);
   return (
     <section className="outcomes">
-      <h2>{id === "blender" ? "Добавить к модели" : items ? "Результат" : "Глубина проработки"}</h2>
+      <h2>{id === "blender" ? "Добавить к модели" : id === "animation" ? "Анимация · можно несколько" : items ? "Результат" : "Глубина проработки"}</h2>
       <div className="modes">
         {cards.map(({ title, detail, selected, disabled, choose }) => (
           <Button key={title} className="mode-card" title={detail} aria-pressed={selected} disabled={disabled} onClick={choose}>
-            {selected ? <Check /> : id === "blender" && <Plus />}{title}
+            {selected ? <Check /> : ["animation", "blender"].includes(id) && <Plus />}{title}
           </Button>
         ))}
       </div>

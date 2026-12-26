@@ -53,8 +53,9 @@ export const features = {
   hide: feature("Скрыть HUD при записи", "", "Временно скрой игровой HUD и восстанови исходную видимость после съёмки.", "Hide gameplay HUD temporarily and restore visibility after capture."),
   mp4: feature("Записать MP4", "unity-rendering", "Проверь Recorder, запиши MP4, открой файл, сверь длительность, FPS и первый, средний и последний кадры.", "Check Recorder, capture MP4, reopen and verify duration, FPS and first, middle and last frames."),
   png: feature("Серия PNG", "unity-rendering", "Выведи нумерованные PNG в отдельную папку, проверь число кадров и отсутствие пропусков.", "Output numbered PNGs to a separate folder. Check count and gaps."),
-  rig: feature("Риг", "unity-animation", "Проверь иерархию костей, позу покоя и деформации в крайних позах.", "Verify bone hierarchy, rest pose and deformation at extreme poses."),
-  ik: feature("IK", "unity-animation", "Настрой цели и ограничения IK. Проверь контакты и отсутствие скачков.", "Set IK targets and constraints. Test contacts and continuity."),
+  poses: feature("Движение", "unity-animation", "Поставь ключевые позы, настрой тайминг и проверь промежуточные кадры.", "Key the poses, tune timing and inspect in-betweens."),
+  rig: feature("Риг", "unity-animation", "Создай или адаптируй скелет под модель. Проверь иерархию костей, позу покоя и деформации в крайних позах.", "Create or adapt a skeleton for the model. Verify bone hierarchy, rest pose and deformation at extreme poses."),
+  ik: feature("IK", "unity-animation", "Для персонажа проверь баланс тела и опору стоп. Настрой цели и ограничения IK. Проверь контакты и отсутствие скачков.", "Check character balance and foot planting. Set IK targets and constraints. Test contacts and continuity."),
   root: feature("Root Motion", "unity-animation", "Согласуй перенос корня с контроллером, исключи двойное движение.", "Match root displacement to the controller and prevent double movement."),
   nav: feature("Навигация", "unity-physics-movement", "Проверь пути, узкие проходы и недоступную цель. Ограничь частоту пересчёта.", "Check paths, narrow passages and unreachable targets. Bound repath frequency."),
   combat: feature("Бой", "unity-script-architecture", "Настрой дальность, урон и перезарядку. Проверь уход цели и повторное попадание.", "Set reach, damage and cooldown. Check target loss and repeated hits."),
@@ -69,7 +70,7 @@ export const groups: Record<string, Feature[]> = {
   "unity-video": ["timeline", "camera", "light", "fx", "audio", "hide", "mp4", "png"],
   pipeline: ["uv", "bake", "lod", "collider", "animator", "prefab", "integrate", "logic"],
   lookdev: ["light", "materials", "post", "perf"],
-  animation: ["rig", "animator", "ik", "root", "audio", "input"],
+  animation: ["poses", "rig", "animator", "ik", "root", "audio", "input"],
   debug: ["console", "physics", "perf", "tests"],
   audit: ["console", "perf", "materials", "physics"],
   game: ["hud", "audio", "fx", "progress", "combat", "tests", "perf"],
@@ -118,7 +119,7 @@ for (const item of specialties) {
 export const multiEngine = ["lookdev", "debug", "animation", "audit"];
 const blenderSkills: Partial<Record<Feature, string>> = {
   light: "blender-lighting-lookdev", materials: "blender-pbr-materials", post: "blender-compositing",
-  rig: "blender-character-rigging", ik: "blender-character-rigging", root: "blender-animation",
+  poses: "blender-animation", rig: "blender-character-rigging", ik: "blender-character-rigging", root: "blender-animation",
   audio: "blender-video-editing", perf: "blender-game-optimization", physics: "blender-simulation",
 };
 
@@ -180,9 +181,9 @@ export function moduleSections(id: string, options: Options): Section[] {
     "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : features[k][lang])).join("\n");
   return [s("МОДУЛИ И СКИЛЛЫ", "MODULES AND SKILLS",
     (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
-    "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.1 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
+    "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.2 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
     ". Учитывай редактор и версию. Если скилл или пакет недоступен, используй доступный аналог, отметь ограничения. Не устанавливай пакеты без явного задания.",
     (mode || shot ? "Selected mode: " : "") + summary(2) + (fullScreen ? "\nBuild a complete screen, wire actions and test the full flow. Reuse an existing screen for updates." : "") + (uiScope ? "\nVisual design only. Preserve existing actions and bindings, do not add gameplay logic." : "") + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
-    "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.1 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
+    "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.2 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
     ". Match editor and version. If unavailable, use an available alternative and report limits. Install packages only if explicitly requested.")];
 }

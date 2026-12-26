@@ -1,3 +1,4 @@
+import { examples } from "./examples";
 import { useState } from "react";
 import { kitSkills } from "./prompts/kitSkills";
 import type { Options } from "./prompts/profiles";
@@ -78,7 +79,7 @@ export function SkillPicker({ id, options, set }: Props) {
   const key = "skills:" + id;
   const manual = options.modules[key] ?? [];
   const active = skillsFor(id, options);
-  const matches = kitSkills.filter(name => name.includes(query.trim().toLowerCase()));
+  const matches = kitSkills.filter(name => [name, ...examples[name]].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <details className="options-box">
       <summary className="form-label">Скиллы MCP · {kitSkills.length} в наборе · {manual.length} добавлено</summary>
@@ -89,13 +90,19 @@ export function SkillPicker({ id, options, set }: Props) {
             ...options.modules, [key]: manual.filter(skill => skill !== name)
           })}>{name} ×</button> : <code key={name} className="module-chip">{name}</code>)}
       </div>}
-      <input type="search" className="field" placeholder="Поиск скилла, например lighting" aria-label="Поиск скилла" value={query} onChange={e => setQuery(e.target.value)} />
-      <div className="chips-wrap skill-list">
+      <input type="search" className="field" placeholder="Поиск по названию или примеру" aria-label="Поиск скилла" value={query} onChange={e => setQuery(e.target.value)} />
+      <div className="skill-list">
         {matches.map(name => (
-          <button className="module-chip" key={name} disabled={active.includes(name)}
-            onClick={() => set("modules", { ...options.modules, [key]: [...manual, name] })}>
-            {active.includes(name) ? "✓ " : "+ "}{name}
-          </button>
+          <div className="skill-entry" key={name}>
+            <details className="skill-help">
+              <summary>{examples[name][0]}<code>{name}</code></summary>
+              <p>{examples[name][1]}</p>
+            </details>
+            <button className="inspect" aria-label={"Добавить " + name} disabled={active.includes(name)}
+              onClick={() => set("modules", { ...options.modules, [key]: [...manual, name] })}>
+              {active.includes(name) ? "✓" : "+"}
+            </button>
+          </div>
         ))}
         {!matches.length && <span className="mcp-sub">В архиве такого скилла нет</span>}
       </div>

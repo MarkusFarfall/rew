@@ -1,3 +1,4 @@
+import { specialties } from "./prompts/specialties";
 import type { Options } from "./prompts/profiles";
 import { choices, type Feature } from "./prompts/modules";
 
@@ -62,7 +63,7 @@ export const presets: Record<string, Preset[]> = {
     result("Весь кадр", "Свет, материалы и цвет", ["light", "materials", "post"]),
   ],
   animation: [
-    result("Движение", "Ключевые позы и плавность"),
+    result("Движение", "Ключевые позы и плавность", ["poses"]),
     result("Скелет", "Кости и деформация", ["rig"]),
     result("Персонаж", "Контакт с опорой и движение тела", ["ik", "root"]),
   ],
@@ -118,6 +119,10 @@ export const presets: Record<string, Preset[]> = {
   ],
 };
 
+for (const profile of specialties) {
+  presets[profile.id] ??= profile.modes.map(([choice, name]) => result(name, profile.tagline.ru, [], choice));
+}
+
 export function currentPreset(id: string, options: Options) {
   const keys = options.modules[id] ?? [];
   if (id === "unity-ui" && !options.modules[id]) return undefined;
@@ -127,6 +132,11 @@ export function currentPreset(id: string, options: Options) {
 }
 
 export function applyPreset(id: string, item: Preset, options: Options): Options {
+  if (id === "animation") {
+    const keys = options.modules[id] ?? [];
+    const next = item.modules.every(k => keys.includes(k)) ? keys.filter(k => !item.modules.some(key => key === k)) : [...new Set([...keys, ...item.modules])];
+    return { ...options, modules: { ...options.modules, [id]: next } };
+  }
   return {
     ...options,
     choices: item.choice ? { ...options.choices, [id]: item.choice } : options.choices,

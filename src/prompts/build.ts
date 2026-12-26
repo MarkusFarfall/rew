@@ -2,9 +2,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/7f98e4a324564d09be8a/mcp-bridge-kit-v6.1.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/2eb8b4a5f64d4be895d5/mcp-bridge-kit-v6.2.zip";
 
-const KIT_SHA256 = "192ff3c4a0483b07f9bf20198d88cce20d096cdf4126e43efe60e750bbd9e1a7";
+const KIT_SHA256 = "8b42d6527bf5b0a30c8809651c26d4aa77a2fdb9f2eaa8ceb0056f9ca938a0ef";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
