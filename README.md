@@ -41,3 +41,7 @@ npm run build      # одна сборка: dist/index.html
 Сам набор `mcp-bridge-kit-v6` в репозиторий **не вкладывается** и в промтах не распаковывается:
 агент получает ссылку на архив и команды `python3 mcp.py skill <name>` / `skill-ref <name> <path>`.
 У скиллов, уже включённых в набор, в промтах указаны источники на GitHub.
+
+## Иллюстрации
+
+Встроенные WebP — примеры из [Blender Manual](https://docs.blender.org/manual/en/latest/) (Blender Documentation Team, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), уменьшены и перекодированы) и [Godot Demo Projects](https://github.com/godotengine/godot-demo-projects) ([MIT](src/references/MIT.txt)). В карточках приведены ссылки на страницы оригиналов. Скриншоты Godot показывают визуальные аналоги игровых механик.

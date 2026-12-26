@@ -1,3 +1,4 @@
+import { Reference } from "./Reference";
 import { Modules, SkillPicker } from "./Modules";
 import { useEffect, useRef, useMemo, useState } from "react";
 import { PROFILES, Options, Profile } from "./prompts/profiles";
@@ -457,13 +458,14 @@ export default function App() {
             <h2 id="sample-title">{title(sample)}</h2>
             <p>{sample.tagline.ru}</p>
           </div>
+          <Reference id={sample.id}/>
           <h3>Пример задачи · {lang.toUpperCase()}</h3>
           <blockquote>{sample.example[lang]}</blockquote>
           {choices[sample.id]?.length > 0 && <><h3>Доступные режимы</h3>
             <div className="chips-wrap">{choices[sample.id].map(([key,label]) => <span className="module-chip" key={key}>{label}</span>)}</div></>}
           {skillsFor(sample.id, options).some(name => examples[name]) && <><h3>Что умеют подключённые скиллы</h3>
             {skillsFor(sample.id, options).filter(name => examples[name]).map(name => <details className="skill-help" key={name}>
-              <summary>{examples[name][0]}</summary><code>{name}</code><p>{examples[name][1]}</p>
+              <summary>{examples[name][0]}</summary><code>{name}</code><p>{examples[name][1]}</p><Reference id={name} exclude={sample.id}/>
             </details>)}</>}
           <div className="sample-actions">
             <button className="example-btn" onClick={() => {choose(sample); sampleDialog.current?.close();}}>Открыть профиль</button>

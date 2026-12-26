@@ -1,3 +1,4 @@
+import { Reference } from "./Reference";
 import { examples } from "./examples";
 import { useState } from "react";
 import { kitSkills } from "./prompts/kitSkills";
@@ -96,7 +97,7 @@ export function SkillPicker({ id, options, set }: Props) {
           <div className="skill-entry" key={name}>
             <details className="skill-help">
               <summary>{examples[name][0]}<code>{name}</code></summary>
-              <p>{examples[name][1]}</p>
+              <p>{examples[name][1]}</p><Reference id={name}/>
             </details>
             <button className="inspect" aria-label={"Добавить " + name} disabled={active.includes(name)}
               onClick={() => set("modules", { ...options.modules, [key]: [...manual, name] })}>

@@ -294,3 +294,14 @@ dialog::backdrop { background:#040409ae; backdrop-filter:blur(4px); }
 .skill-help code { display:block; font:11px var(--mono); color:var(--muted); margin-top:4px; overflow-wrap:anywhere }
 .skill-help[open] summary,.skill-help summary:hover { color:var(--violet) }
 .skill-help p { background:var(--inset); padding:12px; border-radius:9px }
+
+.visual-ref { border:1px solid #393542; border-radius:13px; overflow:hidden; background:#101015; margin:14px 0 0 }
+.visual-ref img { width:100%; max-height:clamp(150px,27vh,285px); object-fit:contain; display:block; background:#0b0b10 }
+.visual-ref figcaption { display:grid; gap:4px; padding:11px 14px; font-size:11px; line-height:1.45; color:#b6b2c4 }
+.visual-ref strong { color:#eeeaf6; font-size:13px; font-weight:550 }
+.visual-ref a { color:var(--violet); text-decoration:underline; text-underline-offset:2px }
+.visual-ref pre { white-space:pre-wrap; font-size:10px }
+.sample-dialog:has(> .visual-ref) { width:min(94vw,560px) }
+.sample-dialog:has(> .visual-ref) .sample-banner { background:none; padding:5px 0 }
+.sample-dialog:has(> .visual-ref) .sculpture { display:none }
+.sample-dialog:has(> .visual-ref) .sample-actions { position:sticky; bottom:-24px; padding:14px 0; background:var(--panel); border-top:1px solid var(--line); margin-bottom:-14px }
