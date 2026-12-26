@@ -60,7 +60,7 @@ export function ProjectFiles({ value }: { value: unknown }) {
     {result?.parent && <code>Поиск в {result.parent}</code>}
     {result?.partial && <p>Показана часть результатов. Уточните папку поиска.</p>}
     <button disabled={busy} onClick={()=>search(true)}>{busy ? "Проверяю пути…" : "Найти файлы на компьютере"}</button>
-    <button onClick={()=>call("open_projects").catch(e=>notify(String(e)))}>Папка Projects</button>
+    <button onClick={()=>call("open_projects").catch(e=>notify(String(e)))}>Папка результатов</button>
     <span role="status">{note}</span>
   </div>;
 }

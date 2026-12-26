@@ -138,7 +138,14 @@ def serve(handler, journal):
               "remove credentials")
         if q.get("op") in sessions.OPS:
             check(not re.search(r"(?i)(?:bearer\s+|(?:api[_-]?key|password|token)\s*[:=]\s*)[\w.-]{6,}",raw),"remove secrets before saving")
-        result = str(journal.path.parent / "exchange") if q.get("op")=="folder" else journal.dispatch(q,execute)
+        if q.get("op")=="outputs":
+            import output_policy
+            try:
+                result=output_policy.outputs(journal.path.parent,q.get("id"))
+            except (OSError,RuntimeError):
+                raise ValueError("Output folder unavailable. Do not substitute another disk.")
+        else:
+            result = str(journal.path.parent / "exchange") if q.get("op")=="folder" else journal.dispatch(q,execute)
     except (ValueError,TypeError) as exc:
         return handler._json(400,{"error":str(exc)})
     except sqlite3.Error:

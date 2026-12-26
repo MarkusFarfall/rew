@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { ArrowDownToLine, RefreshCw, HardDrive } from "lucide-react";
+import { OutputSettings } from "./OutputSettings";
 import { call, Status } from "./api";
 
 type Release = {
@@ -79,7 +80,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.2.1"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.3.0"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -209,9 +210,11 @@ export function Storage({ s }: { s: Status }) {
   }
   return (
     <div className="disk-setup">
+      <OutputSettings legacy={!!s.legacy}/>
+      <h3>Рабочая папка Studio</h3>
       <p>{s.path}</p>
       <p>
-        {free != null ? "Свободно " + size(free) + ". " : ""}Папка Projects для новых результатов, история, обменник и
+        {free != null ? "Свободно " + size(free) + ". " : ""}История, обменник и
         журналы хранятся в Workspace. Кеш uv и временные файлы моста — рядом.
       </p>
       {s.active || s.legacy ? (

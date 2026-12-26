@@ -629,8 +629,15 @@ def command(q):
         if action=="reveal_output":
             return project_files.reveal(q["path"])
         return project_files.lookup(q,ROOT)
-    if action == "open_projects":
-        return os.startfile(str(ROOT/"Projects"))
+    if action in ("output_status","output_save","open_projects"):
+        import output_policy
+        if action=="output_save":
+            if legacy: raise ValueError("Настройте расположение в Studio, которая запустила мост")
+            return output_policy.save(ROOT,q["mode"],q.get("custom"))
+        prefs=output_policy.status(ROOT)
+        if action=="output_status": return prefs
+        if prefs.get("error"): raise ValueError(prefs["error"])
+        return os.startfile(prefs["base"])
     if action == "open":
         group = q["group"]
         os.startfile(
