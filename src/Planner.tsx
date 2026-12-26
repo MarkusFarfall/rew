@@ -1,5 +1,12 @@
 import { useEffect, useState, useRef } from "react";
-import { sensitive, analyze, estimate, models, Model } from "./nyx";
+import {
+  PlannerError,
+  sensitive,
+  analyze,
+  estimate,
+  models,
+  Model,
+} from "./nyx";
 import type { Spec } from "./tasks";
 type Choice = Model | "local";
 type Result = Awaited<ReturnType<typeof analyze>> & { signature: string };
@@ -13,6 +20,7 @@ export function usePlanner(
     [busy, setBusy] = useState(false),
     [result, save] = useState<Result>(),
     [error, fail] = useState("");
+  const [diagnostic, details] = useState("");
   const [context, describe] = useState(""),
     [reading, read] = useState(false);
   const [origin, remember] = useState("");
@@ -25,6 +33,7 @@ export function usePlanner(
   async function snapshot() {
     if (!vault) return;
     read(true);
+    details("");
     fail("");
     try {
       const data: any = await vault("snapshot", {
@@ -64,6 +73,7 @@ export function usePlanner(
   ]);
   const current = result?.signature === signature ? result : undefined;
   useEffect(() => {
+    details("");
     fail("");
     return () => controller.current?.abort();
   }, [signature]);
@@ -107,11 +117,13 @@ export function usePlanner(
     controller.current = c;
     const timeout = setTimeout(() => c.abort("timeout"), 45000);
     setBusy(true);
+    details("");
     fail("");
     try {
       const data = await analyze(spec, choice, key.trim(), c.signal, visible);
       if (!c.signal.aborted) save({ ...data, signature });
     } catch (e) {
+      if (!c.signal.aborted && e instanceof PlannerError) details(e.raw);
       if (!c.signal.aborted || c.signal.reason === "timeout")
         fail(e instanceof Error ? e.message : "Ошибка подбора.");
     } finally {
@@ -183,6 +195,7 @@ export function usePlanner(
               onChange={(e) => {
                 update(e.target.value);
                 tell("");
+                details("");
                 fail("");
               }}
             />
@@ -210,7 +223,7 @@ export function usePlanner(
               {busy
                 ? "Подбираю…"
                 : current
-                  ? "Навыки применены"
+                  ? "Подбор завершён"
                   : "Подобрать через ИИ"}
             </button>
             <small>
@@ -222,6 +235,26 @@ export function usePlanner(
                   estimate(spec, choice, visible).toFixed(6)}
             </small>
           </div>
+          {current?.notes.map((note) => (
+            <p key={note} role="status">
+              {note}
+            </p>
+          ))}
+          {(current?.raw || diagnostic) && (
+            <details>
+              <summary>Посмотреть ответ модели</summary>
+              <pre
+                style={{
+                  whiteSpace: "pre-wrap",
+                  overflowWrap: "anywhere",
+                  maxHeight: 280,
+                  overflow: "auto",
+                }}
+              >
+                {current?.raw || diagnostic}
+              </pre>
+            </details>
+          )}
           {error && (
             <p role="alert">
               {error} Можно выбрать бесплатный локальный режим.
@@ -230,7 +263,9 @@ export function usePlanner(
           {current && (
             <div className="nt-plan">
               <strong>
-                ✓ Подбор готов · {current.hints.skills.length} навыков
+                {current.hints.skills.length
+                  ? "✓ Навыков выбрано · " + current.hints.skills.length
+                  : "✓ План сохранён"}
               </strong>
               <p>{current.hints.skills.join(" · ")}</p>
               {current.hints.plan &&

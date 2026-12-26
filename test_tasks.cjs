@@ -143,3 +143,63 @@ assert(
     "scene mock",
   ),
 );
+async function testResponses() {
+  const s = specification("Make a Unity game", initial);
+  const ok = {
+    editor: "Unity",
+    skills: ["unity-worldbuilding", "unity-inventory"],
+  };
+  const payload = JSON.stringify(ok);
+  const msg = (text) => ({ content: [{ type: "text", text }] });
+  let count = 0;
+  const key = "test-secret-nyx-only";
+  const run = (data) => {
+    global.fetch = async () => {
+      count++;
+      return new Response(JSON.stringify(data));
+    };
+    return ai.exports.analyze(
+      s,
+      "claude-haiku-5-5",
+      key,
+      new AbortController().signal,
+    );
+  };
+  for (const data of [
+    msg(payload),
+    msg("Plan: " + payload),
+    msg(payload.slice(0, -1)),
+    { choices: [{ message: { content: payload } }] },
+  ]) {
+    const result = await run(data);
+    assert.deepEqual(result.hints.skills, ok.skills);
+    assert.equal(result.hints.editor, "unity");
+  }
+  const recovered = await run({
+    ...msg(payload.slice(0, -1) + ',"plan":{"goal":"safe","steps":"unfinished'),
+    stop_reason: "max_tokens",
+  });
+  assert.equal(recovered.hints.plan.goal, "safe");
+  assert.equal(recovered.hints.plan.steps, "");
+  assert.match(recovered.notes.join(" "), /лимита/);
+  const local = await run(
+    msg(JSON.stringify({ skills: ["unknown"], plan: { goal: "keep" } })),
+  );
+  assert.equal(local.hints.plan.goal, "keep");
+  assert(!local.hints.skills.includes("unknown"));
+  await assert.rejects(run({ content: [{ type: "thinking" }] }), /текстовый/);
+  await assert.rejects(
+    run(msg('{"skills":["fake"]}')),
+    (e) => e.raw.includes("fake") && e.message.includes("каталога"),
+  );
+  await assert.rejects(
+    run(msg(key)),
+    (e) => !e.raw && !e.message.includes(key),
+  );
+  assert.equal(count, 9);
+  console.log("9 Nyxos fixtures OK");
+}
+testResponses().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -65,7 +65,7 @@ export function Updates({ running }: { running: boolean }) {
   }, []);
   return typeof v === "string" &&
     v &&
-    v.localeCompare("3.1.0", undefined, { numeric: true }) > 0 ? (
+    v.localeCompare("3.1.1", undefined, { numeric: true }) > 0 ? (
     <p className="warn">
       Доступна Studio {v}{" "}
       {running ? (
