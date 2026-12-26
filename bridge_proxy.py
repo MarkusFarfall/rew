@@ -546,10 +546,14 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
     def _forward(self, backend: str, path: str, body: bytes | None, method: str, headers: dict) -> None:
         sp = urlsplit(self.cfg[f"{backend}_url"])
         started, sent = time.monotonic(), False
+        observer = getattr(self, "observer", None)
+        trace = observer.begin(self, backend, body) if observer else None
+        captured, complete, status_code = bytearray(), False, 0
         conn = http.client.HTTPConnection(sp.hostname or "127.0.0.1", sp.port or 80, timeout=185)
         try:
             conn.request(method, sp.path.rstrip("/") + path, body=body, headers=headers)
             resp = conn.getresponse()
+            status_code = resp.status
             self.send_response(resp.status)
             sent = True
             for k, v in resp.getheaders():
@@ -558,7 +562,10 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             # read1 forwards SSE events as soon as they arrive
             while chunk := resp.read1(65536):
+                if trace and len(captured) <= 262144:
+                    captured.extend(chunk[:262145-len(captured)])
                 self.wfile.write(chunk)
+            complete = len(captured) <= 262144
             log(f"{backend:7} {method:6} -> {resp.status} ({int((time.monotonic() - started) * 1000)} ms)")
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -568,6 +575,8 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 self._json(502, {"error": f"{backend} is unreachable: {exc}"})
         finally:
             conn.close()
+            if trace:
+                observer.finish(trace, captured, status_code, time.monotonic()-started, complete)
 
 
 class BridgeServer(http.server.ThreadingHTTPServer):

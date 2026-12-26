@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { call, Status, folders, Notify, names, stamp, when } from "./api";
 
+import Feed from "./feed";
 const Model = lazy(() => import("./model"));
 type Row = {
   project: string;
@@ -155,6 +156,7 @@ export function LibraryPage({
       .catch((e) => say(String(e)));
   return (
     <section>
+      {jobs && <Feed external={s.legacy}/>}
       <div className="line">
         <label className="search">
           <Search />

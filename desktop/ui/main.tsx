@@ -31,7 +31,7 @@ const pages = [
   ["Обзор", LayoutDashboard],
   ["Проекты", Layers3],
   ["Файлы", FolderOpen],
-  ["Задачи", Activity],
+  ["Запросы", Activity],
   ["Генератор", Sparkles],
   ["Скиллы", Library],
   ["Настройки", SlidersHorizontal],
@@ -278,7 +278,7 @@ function App() {
         <div className="version">
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "7.0"}
-          <span>v1.0</span>
+          <span>v1.1</span>
         </div>
       </aside>
       <main>

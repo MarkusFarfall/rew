@@ -70,6 +70,58 @@ with tempfile.TemporaryDirectory() as t:
                 token = json.loads((Path(t) / "config/bridge.config.json").read_text())[
                     "token"
                 ]
+                assert not ask("trace")
+                if "--live" in sys.argv:
+                    for idx, (tool, args) in enumerate(
+                        [
+                            (
+                                "blender.execute_blender_code",
+                                {"code": "print('studio-trace')"},
+                            ),
+                            ("unity.manage_scene", {"action": "get_active"}),
+                            (
+                                "unity.manage_scene",
+                                {
+                                    "action": "get_hierarchy",
+                                    "parent": "__MISSING_STUDIO_77__",
+                                },
+                            ),
+                        ]
+                    ):
+                        job = dict(
+                            op="submit", id="trace" + str(idx), tool=tool, args=args
+                        )
+                        headers = {"Authorization": "Bearer " + token}
+
+                        def send(payload):
+                            req = urllib.request.Request(
+                                status["address"] + "/work",
+                                data=json.dumps(payload).encode(),
+                                headers=headers,
+                            )
+                            return json.load(urllib.request.urlopen(req))
+
+                        send(job)
+                        for _ in range(80):
+                            time.sleep(0.15)
+                            if (
+                                send(dict(op="result", id=job["id"]))["status"]
+                                != "running"
+                            ):
+                                break
+                        time.sleep(0.2)
+                        rows = ask("trace")
+                        assert len(rows) == idx + 1, rows
+                        item = ask("trace", uid=rows[0]["uid"])
+                        print(item["tool"], item["http"], item["status"])
+                        assert item["status"] == ("failed" if idx == 2 else "returned")
+                        if idx == 0:
+                            assert (
+                                "studio-trace" in item["code"]
+                                and "studio-trace" in item["response"]
+                            )
+                        assert token not in json.dumps(item)
+                    assert not ask("trace", clear=True)
                 body = dict(
                     op="save",
                     id="sample",

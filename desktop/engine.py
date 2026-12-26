@@ -12,7 +12,21 @@ CONFIG = Path(
 )
 os.environ.update(MCP_BRIDGE_HOME=str(CONFIG), MCP_BRIDGE_NO_CLIPBOARD="1")
 import bridge_proxy as b
-import mcp, exchange, work
+import mcp, exchange, work, trace_feed
+
+if "--host" not in sys.argv:
+    os.environ["STUDIO_PROBE"] = secrets.token_hex(16)
+    original_get = mcp.http_get
+
+    def probe_get(url, token, extra=None, timeout=200):
+        return original_get(
+            url,
+            token,
+            {**(extra or {}), "X-Studio-Probe": os.environ["STUDIO_PROBE"]},
+            timeout,
+        )
+
+    mcp.http_get = probe_get
 
 b.HERE = ROOT
 b.EXCHANGE = ROOT / "exchange"
@@ -67,6 +81,7 @@ def host():
 
     threading.Thread(target=close_on_eof, daemon=True).start()
     sys.argv = ["bridge_proxy.py"]
+    b.BridgeHandler.observer = trace_feed
     b.main()
 
 
@@ -176,7 +191,9 @@ def watch(proc, epoch):
         if epoch != generation:
             return
         text = raw.decode("utf8", "replace").strip()
-        if text.startswith("MCP-CONNECT "):
+        if text.startswith("STUDIO_TRACE "):
+            trace_feed.accept(text[13:])
+        elif text.startswith("MCP-CONNECT "):
             addr, token = mcp.parse_connection(text)
             if token == cfg["token"]:
                 state["address"] = addr
@@ -422,6 +439,8 @@ def import_files(q):
 def command(q):
     global legacy, generation
     action = q["action"]
+    if action == "trace":
+        return trace_feed.query(q)
     if action == "status":
         if legacy:
             if not connected():
