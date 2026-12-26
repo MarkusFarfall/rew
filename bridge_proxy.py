@@ -36,7 +36,8 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "6.5"
+BRIDGE_VERSION = "6.6"
+EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
 
@@ -474,7 +475,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             return self._json(401, {"error": "unauthorized"})
         if self.command == "POST" and self.path == "/files":
             import exchange
-            return exchange.serve(self, config_dir() / "exchange")
+            return exchange.serve(self, EXCHANGE)
         self._proxy()
 
     do_DELETE = do_POST
@@ -583,6 +584,9 @@ def cleanup() -> None:
 
 
 def main() -> None:
+    import exchange
+    exchange.prepare(EXCHANGE)
+    print("Exchange:", EXCHANGE)
     ap = argparse.ArgumentParser(description="MCP Bridge for Blender and Unity")
     ap.add_argument("--tunnel", choices=["cloudflared", "tailscale", "ngrok", "none"],
                     help="choose the tunnel (remembered)")

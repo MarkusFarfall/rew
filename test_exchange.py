@@ -8,6 +8,9 @@ class TransferTest(unittest.TestCase):
     def test_resume(self):
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, MCP_BRIDGE_HOME=td):
             root = Path(td)
+            override = patch.object(proxy, "EXCHANGE", root / "exchange")
+            override.start()
+            self.addCleanup(override.stop)
             class Handler(proxy.BridgeHandler):
                 cfg = {"token": "test-key"}
             with proxy.BridgeServer(("127.0.0.1", 0), Handler) as server:
@@ -24,6 +27,19 @@ class TransferTest(unittest.TestCase):
                         run("get", name, dest, token="wrong")
                     with self.assertRaisesRegex(ValueError, "400"):
                         run("get", "../asset.bin", dest)
+                    from contextlib import redirect_stdout
+                    import io
+                    exchange.prepare(proxy.EXCHANGE)
+                    note = proxy.EXCHANGE / "Notes 1.md"
+                    note.write_text("checkpoint 5")
+                    exchange.prepare(proxy.EXCHANGE)
+                    with redirect_stdout(io.StringIO()) as output:
+                        run("folder")
+                        run("list")
+                        run("view", note.name)
+                    self.assertIn("checkpoint 5", output.getvalue())
+                    self.assertIn(note.name, output.getvalue())
+                    self.assertIn(str(proxy.EXCHANGE), output.getvalue())
                     original = urllib.request.OpenerDirector.open
                     seen = []
                     def interrupt(self, req, **kw):

@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import urllib.request
+from urllib.parse import quote, unquote
 from pathlib import Path
 
 CHUNK = 4 * 1024**2
@@ -19,6 +20,17 @@ def digest(path):
     return h.hexdigest()
 
 
+def prepare(root):
+    root.mkdir(exist_ok=True)
+    if root.is_symlink() or root.resolve() != root.absolute():
+        raise ValueError("exchange must be a real directory")
+
+
+def valid(name):
+    return (re.fullmatch(r"[\w-][\w .()-]{0,139}\.[a-zA-Z0-9]{1,12}", name)
+            and not re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", name.split(".")[0].rstrip()))
+
+
 def serve(handler, root):
     try:
         h = handler.headers
@@ -28,10 +40,19 @@ def serve(handler, root):
         action = h.get("X-Action")
         if not (0 <= size <= CHUNK and 0 <= offset <= LIMIT):
             raise ValueError("invalid range")
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}\.[a-zA-Z0-9]{1,12}", name):
+        prepare(root)
+        if action == "list":
+            with LOCK:
+                names = sorted(f.name for f in root.iterdir() if valid(f.name)
+                               and f.is_file() and not f.is_symlink() and f.stat().st_nlink == 1)
+                entries = []
+                for item in names[offset:offset+250]:
+                    stat = (root / item).stat()
+                    entries.append(dict(name=item, bytes=stat.st_size, modified=stat.st_mtime))
+            return handler._json(200, dict(folder=str(root), files=entries, total=len(names)))
+        name = unquote(name)
+        if not valid(name):
             raise ValueError("use a simple filename with extension")
-        if re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", name.split(".")[0]):
-            raise ValueError("reserved name")
         handler.connection.settimeout(90)
         data = handler.rfile.read(size)
         if len(data) != size:
@@ -44,10 +65,15 @@ def serve(handler, root):
                 if p.is_symlink() or p.resolve().parent != root.resolve() or (p.exists() and
                         (not p.is_file() or p.stat().st_nlink != 1)):
                     raise ValueError("invalid target")
-            if action in ("stat", "read"):
+            if action in ("stat", "read", "preview"):
                 length = path.stat().st_size
                 if length > LIMIT:
                     raise ValueError("file exceeds 8 GiB")
+                if action == "preview":
+                    with path.open("rb") as stream:
+                        data = stream.read(65537)
+                    return handler._json(200, dict(text=data[:65536].decode("utf-8-sig", "replace"),
+                                                   truncated=len(data) > 65536))
                 if action == "stat":
                     return handler._json(200, dict(size=length, sha=digest(path)))
                 with path.open("rb") as stream:
@@ -92,10 +118,10 @@ def serve(handler, root):
 
 def transfer(base, token, args, redirect):
     import json
-    if len(args) == 1 and args[0] == "folder":
-        return print("Use %APPDATA%\\mcp-bridge\\exchange on the Windows PC")
-    if len(args) not in (2, 3) or args[0] not in ("put", "get"):
-        raise ValueError("file put LOCAL | file get NAME [LOCAL]")
+    browse = args in (["folder"], ["list"])
+    if not browse and not (len(args) == 2 and args[0] in ("put", "get", "view")
+                           or len(args) == 3 and args[0] == "get"):
+        raise ValueError("file folder | list | view NAME | put LOCAL | get NAME [LOCAL]")
     upload = args[0] == "put"
     local = Path(args[-1])
     if upload:
@@ -104,22 +130,35 @@ def transfer(base, token, args, redirect):
         sha = digest(local)
         name = sha + (local.suffix or ".bin")
     else:
-        name = args[1]
-        if local.exists():
+        name = "" if browse else args[1]
+        if args[0] == "get" and local.exists():
             raise ValueError("destination exists")
 
     def request(action, offset=0, data=b""):
         req = urllib.request.Request(base.rstrip("/") + "/files", data=data, headers={
             "Authorization": "Bearer " + token, "Content-Type": "application/octet-stream",
-            "X-File": name, "X-Action": action, "X-Offset": str(offset)})
+            "X-File": quote(name, safe=""), "X-Action": action, "X-Offset": str(offset)})
         try:
             with urllib.request.build_opener(redirect()).open(req, timeout=180) as response:
                 raw = response.read(CHUNK + 1)
         except urllib.error.HTTPError as error:
-            raise ValueError(f"HTTP {error.code}, requires bridge 6.5: " +
+            raise ValueError(f"HTTP {error.code}, use bridge 6.6: " +
                              error.read(256).decode(errors="replace")) from None
         return raw if action == "read" else json.loads(raw)
 
+    if browse:
+        page = request("list")
+        if args[0] == "folder":
+            return print(page["folder"])
+        print(json.dumps(page, ensure_ascii=False))
+        cursor = len(page["files"])
+        while page["files"] and cursor < page["total"]:
+            page = request("list", cursor)
+            cursor += len(page["files"])
+            print(json.dumps(page, ensure_ascii=False))
+        return
+    if args[0] == "view":
+        return print(json.dumps(request("preview"), ensure_ascii=False))
     if upload:
         status = request("begin")
         offset = status["offset"]
