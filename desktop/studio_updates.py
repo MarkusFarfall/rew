@@ -11,8 +11,12 @@ import time
 import urllib.request
 import urllib.error
 import zipfile
+import socket
+import ssl
+import errno
+import http.client
 
-CURRENT = "4.3.0"
+CURRENT = "4.3.1"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2
@@ -29,9 +33,48 @@ def fetch(url, timeout):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+MANIFEST = f"https://github.com/{REPO}/releases/latest/download/studio-update.json"
+NETWORK = (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException, ssl.SSLError, socket.gaierror)
+
+
+def describe(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"GitHub HTTP {exc.code}"
+    if isinstance(exc, urllib.error.URLError):
+        return describe(exc.reason)
+    if isinstance(exc, ssl.SSLError):
+        return "ошибка TLS. Проверьте дату компьютера и сертификаты"
+    if isinstance(exc, TimeoutError):
+        return "истекло время ожидания ответа"
+    if isinstance(exc, socket.gaierror):
+        return "не удалось определить адрес сервера (DNS)"
+    if isinstance(exc, PermissionError):
+        return "нет прав на запись или файл занят"
+    if getattr(exc,"errno",None) == errno.ENOSPC or getattr(exc,"winerror",None) == 112:
+        return "недостаточно места на диске"
+    if isinstance(exc, (ConnectionError, http.client.HTTPException)):
+        return "соединение прервано"
+    if isinstance(exc, json.JSONDecodeError):
+        return "сервер не вернул сведения о версии"
+    if isinstance(exc,ValueError):
+        return str(exc)[:155]
+    return type(exc).__name__ + " " + str(getattr(exc,"winerror",None) or getattr(exc,"errno",""))
+
+
 def latest(portable):
-    with fetch(API, 10) as r:
-        release = json.loads(r.read(1024**2))
+    failures=[]
+    for url, timeout in [(API,15),(MANIFEST,20),(API,25)]:
+        try:
+            with fetch(url,timeout) as r:
+                release=json.loads(r.read(1024**2))
+            if not isinstance(release,dict):
+                raise ValueError("Неверный ответ сервера")
+            break
+        except NETWORK + (ValueError,) as exc:
+            failures.append(describe(exc))
+    else:
+        raise ValueError("GitHub API — "+failures[-1]+". Резервный канал — "+failures[1])
+
     if release.get("draft") is not False or release.get("prerelease") is not False:
         raise ValueError("Нет стабильного релиза")
     tag = release.get("tag_name", "")
@@ -84,6 +127,8 @@ def download(info, folder, progress):
                 raise ValueError("Превышен размер файла обновления")
             f.write(block)
             progress(f.tell())
+    if target.stat().st_size < info["size"]:
+        raise ConnectionError("Incomplete download")
     check_package(target, info)
     return target
 
@@ -93,6 +138,12 @@ def prepare(pkg, info, home, root):
     portable = (home / "portable.flag").is_file()
     target = pkg
     out = pkg.parent
+    needed = sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
+    if portable:
+        with zipfile.ZipFile(pkg) as archive:
+            needed += sum(x.file_size for x in archive.infolist())
+    if shutil.disk_usage(out).free < needed + 16 * 1024**2:
+        raise ValueError(f"Недостаточно места для копии Workspace и установки. Нужно около {needed//1048576+17} МиБ в {out}")
     if portable:
         with zipfile.ZipFile(pkg) as z:
             if sum(f.file_size for f in z.infolist()) > 1024**3 or any(
@@ -157,24 +208,29 @@ class Updates:
             parent = self.home.parent if self.portable else self.root.parent
             if shutil.disk_usage(parent).free < old["size"] * 2:
                 raise ValueError("Недостаточно места для обновления")
-            folder = Path(
-                tempfile.mkdtemp(prefix="Studio-" + old["version"] + "-", dir=parent)
-            )
-            self.package = download(
-                old,
-                folder,
-                lambda n: self.set(**dict(old, state="downloading", received=n)),
-            )
+            try:
+                folder = Path(tempfile.mkdtemp(prefix="Studio-"+old["version"]+"-",dir=parent))
+            except PermissionError:
+                if not self.portable or self.root.parent == parent:
+                    raise
+                parent = self.root.parent
+                folder = Path(tempfile.mkdtemp(prefix="Studio-"+old["version"]+"-",dir=parent))
+            for attempt in range(1,4):
+                try:
+                    self.set(**dict(old,state="downloading",received=0,attempt=attempt))
+                    self.package = download(old,folder,lambda n: self.set(**dict(old,state="downloading",received=n,attempt=attempt)))
+                    break
+                except NETWORK as exc:
+                    if attempt==3 or isinstance(exc,ssl.SSLError) or (isinstance(exc,urllib.error.HTTPError) and exc.code not in (408,429,500,502,503,504)):
+                        raise
+                    (folder/old["name"]).unlink(missing_ok=True)
+                    time.sleep(attempt)
             self.set(**dict(old, state="ready"))
             return
-        except urllib.error.HTTPError as e:
-            error = f"GitHub вернул HTTP {e.code}. Попробуйте позже."
-        except (ValueError, KeyError, TypeError) as e:
-            error = (
-                str(e)[:140] if isinstance(e, ValueError) else "Неполный ответ GitHub"
-            )
-        except Exception:
-            error = "Не удалось проверить или скачать обновление. Проверьте сеть и свободное место."
+        except Exception as exc:
+            error = ("Проверка версии" if action=="check" else "Загрузка обновления")+" — "+describe(exc)
+            if action=="download" and isinstance(exc, OSError) and not isinstance(exc, NETWORK):
+                error+=". Папка "+str(parent)
         if folder:
             # Remove only the new, incomplete package.
             try:
@@ -190,9 +246,7 @@ class Updates:
             raise ValueError("Сначала скачайте обновление")
         try:
             return prepare(self.package, info, self.home, self.root)
-        except Exception:
-            self.set(
-                state="error",
-                error="Подготовка не удалась. Исходная папка осталась на месте.",
-            )
-            raise
+        except Exception as exc:
+            message="Подготовка — "+describe(exc)+". Исходная папка осталась на месте."
+            self.set(state="error",error=message)
+            raise ValueError(message) from exc

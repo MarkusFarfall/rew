@@ -120,3 +120,30 @@ class Local(unittest.TestCase):
             ):
                 server.worker("check", {})
             self.assertIn(server.status()["state"], ("error", "current"))
+
+    def test_api_unreachable(self):
+        _, meta = self.release(True)
+        with patch.object(updates,"fetch",side_effect=[TimeoutError(),io.BytesIO(json.dumps(meta).encode())]) as fetch:
+            self.assertEqual(updates.latest(True)["version"], "4.10.0")
+            self.assertEqual(fetch.call_args.args[0],updates.MANIFEST)
+
+    def test_drop_mid_download(self):
+        body,meta=self.release(True)
+        server=updates.Updates(self.home,self.root)
+        with patch.object(updates,"fetch",side_effect=[io.BytesIO(json.dumps(meta).encode()),io.BytesIO(body[:50]),io.BytesIO(body)]), patch.object(updates.time,"sleep"):
+            server.worker("check",{})
+            server.worker("download",server.status())
+            self.assertEqual(server.status()["state"],"ready")
+            self.assertEqual(server.package.read_bytes(),body)
+
+    def test_network_error_and_no_permissions(self):
+        _,meta=self.release(True)
+        server=updates.Updates(self.home,self.root)
+        with patch.object(updates,"fetch",side_effect=TimeoutError()):
+            server.worker("check",{})
+        self.assertIn("время ожидания",server.status()["error"])
+        with patch.object(updates,"fetch",return_value=io.BytesIO(json.dumps(meta).encode())):
+            server.worker("check",{})
+        with patch.object(updates.tempfile,"mkdtemp",side_effect=PermissionError()):
+            server.worker("download",server.status())
+        self.assertIn("нет прав",server.status()["error"])

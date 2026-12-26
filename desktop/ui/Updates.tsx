@@ -12,6 +12,7 @@ type Release = {
   notes?: string;
   checked?: number;
   received?: number;
+  attempt?: number;
   error?: string;
 };
 const size = (n: number) =>
@@ -80,7 +81,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.3.0"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.3.1"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -129,7 +130,15 @@ export function Updates({
           {new Date((info?.checked || 0) * 1000).toLocaleTimeString("ru")}.
         </p>
       )}
-      {status === "error" && <p role="alert">{info?.error}</p>}
+      {status === "error" && <>
+        <p role="alert">{info?.error}</p>
+        <div className="line">
+          <button onClick={()=>call("release_page").catch(e=>fail(String(e)))}>Открыть загрузки в браузере</button>
+          <button onClick={()=>call("copy",{text:[info?.current,info?.portable?"Portable":"Setup",info?.error].join(" · "),connect:false}).catch(e=>fail(String(e)))}>Скопировать ошибку</button>
+        </div>
+        {info?.portable && <p>Для ручного обновления закройте Studio через трей. Распакуйте Portable в новую папку. До запуска скопируйте туда рядом с EXE прежний workspace.path, если он есть, иначе папку Workspace. Сохраните старую версию до проверки истории.</p>}
+      </>}
+      {downloading && (info?.attempt||1)>1 && <p>Повторная загрузка · попытка {info?.attempt} из 3</p>}
       {info?.notes && <p>{info.notes}</p>}
       {downloading && <progress value={info?.received || 0} max={info?.size} />}
       {ready && running && (
@@ -140,7 +149,7 @@ export function Updates({
           <p>
             Studio сохранит копию Workspace и закроется.{" "}
             {info?.portable
-              ? "Откроется новая переносная версия. Старая папка останется на диске."
+              ? "Откроется новая переносная версия. Обновите старый ярлык, чтобы он запускал новую копию."
               : "Откроется установщик Windows."}
           </p>
           <div className="line">

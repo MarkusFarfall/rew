@@ -518,6 +518,8 @@ def command(q):
         return [] if legacy else services.activity(DB)
     if action=="alerts":
         return services.configure_alerts(DB,q.get("enabled") is True)
+    if action=="release_page":
+        return os.startfile("https://github.com/MarkusFarfall/rew/releases/latest")
     if action=="updates":
         if q.get("mode") in ("check","download"):
             updates.begin(q["mode"])
