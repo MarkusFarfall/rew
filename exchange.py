@@ -199,7 +199,7 @@ def transfer(base, token, args, redirect):
             raise ValueError("Create the local output directory before file review")
         if not output.exists():
             with output.open("xb") as f: f.write(data)
-        return print(json.dumps(dict(sheet=str(output),frames=result["frames"]),ensure_ascii=False))
+        return print(json.dumps(dict(sheet=str(output.resolve()),sha256=sha,frames=result["frames"]),ensure_ascii=False))
     if browse:
         page = request("list")
         if args[0] == "folder":
@@ -227,6 +227,7 @@ def transfer(base, token, args, redirect):
                 request("put")
             status = request("finish", offset)
         print(status["path"], sha)
+        return status["path"]
     else:
         status = request("stat")
         sha = status["sha"]

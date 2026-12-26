@@ -28,6 +28,7 @@ import { call, Status, stamp } from "./api";
 import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
 import "./workspace.css";
+import { Alerts, AgentStatus } from "./Alerts";
 import { Desk, useTasks } from "./Desk";
 import Dialog from "./Dialog";
 import { Updates } from "./Updates";
@@ -292,8 +293,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "10.4"}
-          <span>v4.3.1</span>
+          MCP Bridge {external ? s.version : "10.5"}
+          <span>v4.4.0</span>
         </div>
       </aside>
       <main>
@@ -326,6 +327,8 @@ function App() {
           )}
         </header>
         <Updates running={!!s.active || !!s.legacy} settings={page===6} />
+        {page===6 ? <Alerts model={desk} feed={s.monitor} open={id=>{focusTask(id);go(7)}}/> :
+          <AgentStatus feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>go(6)}/>}
         {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>go(6)}>Настройки</button></p>}
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (

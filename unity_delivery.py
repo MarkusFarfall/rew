@@ -33,6 +33,8 @@ return UnityEngine.Application.dataPath+"|"+s.path+"|"+s.isDirty;
 def run(ws,args,folder,upload,unpack,failed):
     def execute(code):
         value=unpack(ws.call("unity.execute_code",dict(action="execute",code=code)),failed)
+        if not isinstance(value,dict) or not isinstance(value.get("result"),str):
+            raise ValueError("Unity returned no result. Verify files and compilation before retrying.")
         return value["result"]
 
     if args[0]=="guard":
@@ -47,8 +49,10 @@ def run(ws,args,folder,upload,unpack,failed):
         archive=Path(tmp)/"source.zip"
         workflow.archive(archive,[r["local"] for r in rows])
         digest=exchange.digest(archive)
-        remote=folder().replace("\\","/")+"/"+digest+".zip"
-        upload(archive)
+        uploaded=upload(archive)
+        if not isinstance(uploaded,str) or not uploaded.replace(chr(92),"/").endswith("/"+digest+".zip"):
+            raise ValueError("Bridge did not confirm the uploaded archive path. No Unity writes attempted.")
+        remote=uploaded.replace(chr(92),"/")
     def array(key):
         return "new string[]{"+",".join(json.dumps(r[key]) for r in rows)+"}"
     code=("var names="+array("asset")+";var before="+array("before")+";var zipPath="+

@@ -25,6 +25,7 @@ export const folders: Record<string, string> = {
 };
 export type Notify = (text: string) => void;
 export type Status = {
+  monitor?: import("./Alerts").Feed;
   active: boolean;
   checking: boolean;
   legacy: boolean;

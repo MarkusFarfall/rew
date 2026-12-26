@@ -310,3 +310,14 @@ header {
 .save-options span {font-weight:400;color:var(--muted);font-size:13px}
 .save-location code {display:block;overflow-wrap:anywhere;user-select:text;margin:6px 0 10px}
 .save-location [role=status] {color:var(--accent)}
+
+.alert-options.card {margin-bottom:16px;padding:18px}
+.alert-options .line,.agent-line {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+.alert-options label {display:flex;align-items:center;gap:8px;margin-right:18px}
+.alert-options select,.alert-options input {width:auto}
+.alert-options p,.alert-options time {color:var(--muted);font-size:13px;line-height:1.55}
+.alert-options h3 {margin:0}
+.alert-options button[aria-pressed=true] {color:var(--accent);border-color:var(--accent)}
+.agent-line {padding:8px 16px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;font-size:13px}
+.agent-line.attention {border-left-color:#ed9d52}
+.agent-line>:first-child {flex:1}

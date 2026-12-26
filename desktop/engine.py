@@ -5,7 +5,8 @@ import urllib.request, re, zipfile, base64, io, ctypes
 from pathlib import Path
 
 
-import studio_storage, studio_updates
+import studio_storage, studio_updates, agent_alerts
+alerts=agent_alerts.Monitor()
 DEFAULT = Path(os.environ["STUDIO_DATA"]).resolve()
 POINTER = DEFAULT.parent/"workspace.path"
 ROOT = DEFAULT
@@ -113,6 +114,7 @@ def host():
 
     threading.Thread(target=close_on_eof, daemon=True).start()
     sys.argv = ["bridge_proxy.py"]
+    agent_alerts.observe_host(b,work)
     b.BridgeHandler.observer = trace_feed
     b.main()
 
@@ -223,7 +225,13 @@ def watch(proc, epoch):
         if epoch != generation:
             return
         text = raw.decode("utf8", "replace").strip()
-        if text.startswith("STUDIO_TRACE "):
+        if text.startswith("STUDIO_SIGNAL "):
+            try:
+                op,task,run=json.loads(text.split(" ",1)[1])
+                alerts.signal(op,task,run)
+            except (TypeError,ValueError):
+                continue
+        elif text.startswith("STUDIO_TRACE "):
             trace_feed.accept(text[13:])
         elif text.startswith("MCP-CONNECT "):
             addr, token = mcp.parse_connection(text)
@@ -253,6 +261,7 @@ def watch(proc, epoch):
                 emit(f"{name.title()} · HTTP {code} · {ms} мс")
     if generation == epoch:
         state["address"] = ""
+        alerts.signal("lost")
         emit("Мост завершил работу. Проверьте порты и настройки")
 
 
@@ -285,6 +294,7 @@ def start():
     )
     for editor in mcp.BACKENDS:
         cfg[editor + "_url"] = "http://127.0.0.1:" + str(opts[editor])
+    alerts.reset()
     b.save_config(cfg)
     generation += 1
     state.update(address="", started=int(time.time()), editors={}, checking=False)
@@ -310,6 +320,7 @@ def stop():
     if legacy:
         raise ValueError("Этот мост запущен отдельно. Закройте его окно.")
     generation += 1
+    alerts.reset()
     if child and child.poll() is None:
         child.stdin.close()
         try:
@@ -517,7 +528,14 @@ def command(q):
     if action=="activity":
         return [] if legacy else services.activity(DB)
     if action=="alerts":
-        return services.configure_alerts(DB,q.get("enabled") is True)
+        alerts.configure(q)
+        return True
+    if action=="alarm_test":
+        alerts.add("test",hint="Сигнал долгой паузы. Нажмите на окно, чтобы закрыть.")
+        return True
+    if action=="alarm_mute":
+        alerts.muted=time.monotonic()+(1800 if q.get("mute") else 0)
+        return True
     if action=="release_page":
         return os.startfile("https://github.com/MarkusFarfall/rew/releases/latest")
     if action=="updates":
@@ -572,6 +590,7 @@ def command(q):
             state.update(editors={}, checking=False, address="")
         return dict(
             **state,
+            monitor=alerts.status(),
             active=active(),
             legacy=legacy,
             options=options(),

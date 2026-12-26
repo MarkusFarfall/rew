@@ -19,7 +19,8 @@ class Delivery(unittest.TestCase):
             manifest = root / "files.json"
             manifest.write_text(json.dumps(rows))
             ws = Mock()
-            upload = Mock()
+            import exchange
+            upload = Mock(side_effect=lambda path:"D:/exchange/"+exchange.digest(path)+".zip")
             delivery.run(ws, ["push", str(manifest)], lambda: "D:/exchange", upload,
                          lambda *_: {"result": "ok"}, None)
             upload.assert_called_once()

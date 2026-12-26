@@ -20,8 +20,14 @@ export function useTasks() {
     [read, mark] = useState<Record<string, number>>(() =>
       JSON.parse(localStorage.getItem("seenTasks") || "{}"),
     );
+  const [alarmError,fail] = useState("");
+  const [options,change] = useState(()=>({
+    minutes:Number(localStorage.getItem("alarmMinutes"))||8,
+    audio:localStorage.getItem("alarmSound")!=="no",
+    updates:localStorage.getItem("alarmUpdates")==="yes"
+  }));
   const [alerts, toggle] = useState(
-    localStorage.getItem("desktopAlerts") === "yes",
+    localStorage.getItem("desktopAlerts") !== "no",
   );
   useEffect(() => {
     let alive = true,
@@ -46,8 +52,11 @@ export function useTasks() {
   }, []);
   useEffect(() => {
     localStorage.setItem("desktopAlerts", alerts ? "yes" : "no");
-    call("alerts", { enabled: alerts }).catch(() => {});
-  }, [alerts]);
+    localStorage.setItem("alarmMinutes", String(options.minutes));
+    localStorage.setItem("alarmSound", options.audio?"yes":"no");
+    localStorage.setItem("alarmUpdates", options.updates?"yes":"no");
+    call("alerts",{enabled:alerts,...options}).then(()=>fail("")).catch(e=>fail(String(e)));
+  }, [alerts,options]);
   const unread = tasks.filter((t) => t.reply > (read[t.project] || 0));
   function seen(id: string, n: number) {
     mark((old) => {
@@ -57,7 +66,7 @@ export function useTasks() {
       return next;
     });
   }
-  return { tasks, unread, seen, alerts, toggle };
+  return { tasks, unread, seen, alerts, toggle, options, change, alarmError };
 }
 export function Desk({
   model,
@@ -82,7 +91,7 @@ export function Desk({
       <div className="desk-head">
         <h2>Рабочий стол</h2>
         <button aria-pressed={alerts} onClick={() => toggle(!alerts)}>
-          {alerts ? <Bell /> : <BellOff />} Уведомления Windows ·{" "}
+          {alerts ? <Bell /> : <BellOff />} Уведомления ·{" "}
           {alerts ? "вкл" : "выкл"}
         </button>
       </div>

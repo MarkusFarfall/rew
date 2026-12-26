@@ -304,9 +304,22 @@ return names.Length+" files, bytes "+bytes;
 
 def response_data(result, failed):
     if failed(result):
-        raise ValueError(
-            "Unity returned a tool error. Inspect the console and project before repeating changes."
-        )
+        detail=result.get("structuredContent") or {}
+        if not detail:
+            text=next((x.get("text","") for x in result.get("content",[]) if x.get("type")=="text"),"")
+            try:
+                detail=json.loads(text)
+            except ValueError:
+                detail={"message":text}
+        reason="Unity tool error"
+        if isinstance(detail,dict):
+            reason=str(detail.get("message") or detail.get("error") or reason)
+            data=detail.get("data")
+            if isinstance(data,dict) and data.get("errors"):
+                reason+=" "+str(data["errors"])
+        if re.search(r"(?i)bearer|token|password|MCP-CONNECT|api.key|https?://",reason):
+            reason="Unity tool error (sensitive details omitted)"
+        raise ValueError(reason[:700]+" — Inspect the console and project before repeating changes.")
     value = result.get("structuredContent")
     if value is None:
         text = next(

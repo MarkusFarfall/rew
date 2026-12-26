@@ -70,39 +70,6 @@ def timeline(path,name):
 def powershell(script,**env):
     subprocess.Popen([str(Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),"-NoProfile","-NonInteractive","-Command",script],
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,**env})
-alerts=False
-monitor=None
-def configure_alerts(path,enabled):
-    import threading,time
-    global alerts,monitor
-    alerts=enabled
-    def watch():
-        cursor=None
-        while alerts:
-            try:
-                if path.exists():
-                    with closing(sqlite3.connect(path)) as db:
-                        last=db.execute("SELECT coalesce(max(seq),0) FROM messages WHERE kind IN ('reply','progress','image')").fetchone()[0]
-                    changed=cursor is not None and last>cursor
-                    cursor=last
-                    if changed and alerts:notify()
-                else:cursor=0
-            except (OSError,sqlite3.Error):pass
-            time.sleep(3)
-    if enabled and (monitor is None or not monitor.is_alive()):
-        monitor=threading.Thread(target=watch,daemon=True)
-        monitor.start()
-
-def notify():
-    powershell("""
-    [Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] > $null
-    [Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime] > $null
-    $xml=New-Object Windows.Data.Xml.Dom.XmlDocument
-    $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Bridge Studio</text><text>New agent activity</text></binding></visual></toast>')
-    $toast=[Windows.UI.Notifications.ToastNotification]::new($xml)
-    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Microsoft.Windows.PowerShell').Show($toast)
-    """)
-
 def launch_update(target):
     powershell("Wait-Process -Id ([int]$env:STUDIO_PARENT) -ErrorAction SilentlyContinue; Start-Process -FilePath $env:STUDIO_TARGET -WorkingDirectory (Split-Path -LiteralPath $env:STUDIO_TARGET)",STUDIO_PARENT=str(os.getppid()),STUDIO_TARGET=str(target))
 

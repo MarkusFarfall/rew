@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { Bell, Volume2 } from "lucide-react";
+import { call } from "./api";
+import type { useTasks } from "./Desk";
+
+export type Feed = {
+  error:string; muted:number;
+  runs:{task:string;seconds:number;busy:boolean;warning:string}[];
+  events:{id:number;kind:string;task:string;title:string;at:number;hint:string}[];
+};
+type Props = { model:ReturnType<typeof useTasks>; feed?:Feed; open:(task:string)=>void };
+export function Alerts({model,feed,open}:Props) {
+  const {alerts,toggle,options,change,tasks}=model;
+  const [msg,set]=useState("");
+  const latest=feed?.events||[];
+  async function act(action:string) {
+    try {
+      await call(action,{mute:!feed?.muted});
+      set(action==="alarm_test" ? "Проверьте всплывающее окно"+(options.audio?" и звук.":".") : "");
+    } catch(e) {set(String(e));}
+  }
+  return <section className="card alert-options">
+    <div className="line"><Bell/><h3>Уведомления агента</h3><div className="flex"/>
+      <button aria-pressed={alerts} onClick={()=>toggle(!alerts)}>{alerts?"Включены":"Выключены"}</button>
+    </div>
+    <p>Studio следит за задачами с историей, даже когда окно свёрнуто в трей. Сообщит об ответе, завершении, препятствии или потере связи.</p>
+    <div className="line">
+      <label>Предупредить после
+        <select value={options.minutes} onChange={e=>change({...options,minutes:Number(e.target.value)})}>
+          {[3,5,8,15,30].map(m=><option key={m} value={m}>{m} мин</option>)}
+        </select> без запросов
+      </label>
+    </div>
+    <p>Агент может писать код без обращений к мосту. Если редактор выполняет запрос, напомним через {Math.max(30,options.minutes*2)} мин.</p>
+    <div className="line">
+      <label><input type="checkbox" checked={options.audio} onChange={e=>change({...options,audio:e.target.checked})}/> Звук</label>
+      <label><input type="checkbox" checked={options.updates} onChange={e=>change({...options,updates:e.target.checked})}/> Прогресс и превью</label>
+    </div>
+    <div className="line">
+      <button onClick={()=>act("alarm_test")}><Volume2/>Проверить сигнал</button>
+      {alerts && <button onClick={()=>act("alarm_mute")}>{feed?.muted?"Возобновить":"Тишина на 30 минут"}</button>}
+    </div>
+    <p role="status">{feed?.error || model.alarmError || msg}</p>
+    {latest.length>0 && <details><summary>Последние уведомления · {latest.length}</summary>
+      {latest.map(e=><div key={e.id} className="line">
+        <time>{new Date(e.at*1000).toLocaleTimeString("ru")}</time>
+        <span>{e.title}</span>
+        {e.task && <button onClick={()=>open(e.task)}>{tasks.find(t=>t.project===e.task)?.title?.slice(0,40)||"Диалог"}</button>}
+      </div>)}
+    </details>}
+  </section>;
+}
+export function AgentStatus({feed,open,settings}:{feed?:Feed;open:(task:string)=>void;settings:()=>void}) {
+  const [seen,mark]=useState(0);
+  if(!feed) return null;
+  const recent=feed.events[0];
+  return <>
+    {feed.runs.map(r=><div key={r.task} className={"agent-line "+(r.warning?"attention":"")}>
+      <span>{r.warning==="long"?"Долгая операция":r.warning?"Агент давно не на связи":r.busy?"Редактор выполняет запрос":"Последний запрос"} · {r.seconds<60?"меньше минуты":Math.floor(r.seconds/60)+" мин"}{r.busy?"":" назад"}</span>
+      <button onClick={()=>open(r.task)}>Диалог</button>
+    </div>)}
+    {recent && recent.id>seen && !["quiet","long","test","progress","image"].includes(recent.kind) && <div className="agent-line">
+      <b>{recent.title}</b>{recent.task && <button onClick={()=>open(recent.task)}>Открыть</button>}
+      <button onClick={()=>mark(recent.id)}>Скрыть</button>
+    </div>}
+    {(!!feed.muted || feed.error) && <div className="agent-line"><span>{feed.error || "Тишина ещё "+Math.ceil(feed.muted/60)+" мин"}</span><button onClick={settings}>Настройки</button></div>}
+  </>;
+}
