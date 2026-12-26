@@ -1,5 +1,5 @@
 const assert=require("assert")
-const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/prompts/editors";export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
+const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/prompts/editors";export * from "./src/prompts/direction";export * from "./src/prompts/newSkills";export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
 const api={}
 new Function("module",result.outputFiles[0].text)(api)
 const {PROFILES,buildPrompt,getSections,groups,features,selected}=api.exports
@@ -28,7 +28,7 @@ console.log(count)
 const {kitSkills, specialties, DEFAULT_KIT_URL}=api.exports
 const archive=DEFAULT_KIT_URL.split('/').pop()
 const hash=require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(archive)).digest('hex')
-assert.equal(new Set(kitSkills).size,85)
+assert.equal(new Set(kitSkills).size,120)
 assert.equal(new Set(PROFILES.map(p=>p.id)).size,46)
 for(const spec of specialties){
   assert(kitSkills.includes(spec.skill),spec.skill)
@@ -60,7 +60,7 @@ console.log("Editor routing OK")
 
 for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) {
   const versions = new Set()
-  for (const level of ["strict","balanced","free"]) {
+  for (const level of ["","strict","balanced","free"]) {
     const choices={["freedom:"+profile.id]:level,"game:dimension":"2D","game:camera":"От первого лица|First person","game:target":"WebGL"}
     const options={kitUrl:"",outDir:"",modules:{},choices,mode,engine:"unity",extraSkills:"",save:false}
     const t=buildPrompt({profile,options,lang,task:"test",connection:""})
@@ -70,8 +70,30 @@ for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of
       assert(!t.includes("First person")&&!t.includes("От первого лица"))
     }
     if(level==="free") assert(t.includes(lang==="ru"?"любые подходящие":"any relevant available skills"))
+    assert.equal(t.includes(lang==="ru"?"СВОБОДА ДЕЙСТВИЙ":"CREATIVE CONTROL"),level==="free")
     versions.add(t)
   }
-  assert.equal(versions.size,3,profile.id)
+  assert.equal(versions.size,2,profile.id)
 }
 console.log("Freedom and game settings OK")
+
+const observed = new Set()
+function verifyKit(id,engine,choices,modules={}) {
+  const active = api.exports.skillsFor(id,{engine,choices,modules,extraSkills:"",save:false})
+  assert.equal(new Set(active).size, active.length)
+  for(const name of active) {
+    assert(kitSkills.includes(name),name)
+    if(id==="game" && engine==="blender") assert(!name.startsWith("unity-"),name)
+    if(id==="game" && engine==="unity") assert(!name.startsWith("blender-"),name)
+    observed.add(name)
+  }
+  return active
+}
+for(const engine of ["blender","unity","both","auto"]){
+  for(const [key,,,values] of api.exports.gameFields) for(const v of values) verifyKit("game",engine,{["game:"+key]:v})
+  for(const p of PROFILES) verifyKit(p.id,engine,{},groups)
+}
+const survival=verifyKit("game","unity",{"game:dimension":"3D","game:genre":"Выживание|Survival","game:camera":"От первого лица|First person","game:target":"ПК|Desktop"})
+for(const name of ["unity-first-person","unity-survival","unity-inventory","unity-worldbuilding","unity-desktop"]) assert(survival.includes(name), name)
+for(const name of Object.keys(api.exports.newSkills)) assert(observed.has(name), name)
+console.log("35 new skills reachable")

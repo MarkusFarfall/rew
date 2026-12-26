@@ -1,3 +1,5 @@
+import {recommendations} from "./prompts/routing";
+import {newSkills} from "./prompts/newSkills";
 import { Reference } from "./Reference";
 import { examples } from "./examples";
 import { useState } from "react";
@@ -68,12 +70,31 @@ export function Modules({ id, options, set }: Props) {
   );
 }
 
+export function SkillSummary({id,options}:Pick<Props,"id"|"options">) {
+  const reasons = recommendations(id,options,selected(id,options));
+  const names = skillsFor(id,options).filter(name=>examples[name]);
+  if (!names.length) return null;
+  const manual = options.modules["skills:"+id] ?? [];
+  const matches = names.filter(name=>reasons.has(name));
+  return <details className="skill-summary section-block">
+    <summary>Скиллы в промте · {names.length}
+      <small>{matches.length ? matches.slice(0,3).map(name=>examples[name][0]).join(" · ") + (matches.length>3 ? " и ещё "+(matches.length-3) : "") : "Посмотреть состав и назначение"}</small>
+    </summary>
+    <p className="mode-note">Подбор меняется вместе с настройками. Добавить свои можно в разделе «Настройки промта».</p>
+    {[...matches,...names.filter(name=>!reasons.has(name))].map(name=>
+      <details className="skill-help" key={name}><summary>{examples[name][0]} <span>{reasons.get(name) ?? (manual.includes(name) || options.extraSkills.includes(name) ? "Вручную" : "Профиль и модули")}</span></summary>
+        <code>{name}</code><p>{examples[name][1]}</p>
+      </details>)}
+  </details>;
+}
+
 export function SkillPicker({ id, options, set }: Props) {
+  const [onlyNew,setOnlyNew]=useState(false);
   const [query, setQuery] = useState("");
   const key = "skills:" + id;
   const manual = options.modules[key] ?? [];
   const active = skillsFor(id, options);
-  const matches = kitSkills.filter(name => [name, ...examples[name]].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = kitSkills.filter(name => (!onlyNew || name in newSkills) && [name, ...examples[name]].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <details className="options-box">
       <summary className="form-label">Скиллы MCP · {kitSkills.length} в наборе · {manual.length} добавлено</summary>
@@ -85,6 +106,7 @@ export function SkillPicker({ id, options, set }: Props) {
           })}>{name}{!active.includes(name) && " · отключён"} ×</button> : <code key={name} className="module-chip">{name}</code>)}
       </div>}
       <input type="search" className="field" placeholder="Поиск по названию или примеру" aria-label="Поиск скилла" value={query} onChange={e => setQuery(e.target.value)} />
+      <button className="example-btn" aria-pressed={onlyNew} onClick={()=>setOnlyNew(!onlyNew)}>{onlyNew ? "Показать все скиллы" : "Только новые · "+Object.keys(newSkills).length}</button>
       <div className="skill-list">
         {matches.map(name => (
           <div className="skill-entry" key={name}>

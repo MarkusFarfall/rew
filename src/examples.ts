@@ -1,6 +1,8 @@
+import {newSkills} from "./prompts/newSkills";
 import { specialties } from "./prompts/specialties";
 
 export const examples: Record<string, [string, string]> = {
+  ...newSkills,
   "authoring-realistic-3d-materials": ["Реалистичные поверхности","Покажи разницу между мокрым и сухим асфальтом без изменения освещения."],
   "blender-addon-development": ["Разработка дополнений","Добавь в боковую панель кнопку массового переименования объектов с поддержкой отмены."],
   "blender-animation": ["Анимация и тайминг","Анимируй отскок мяча с затухающей высотой и проверь дуги движения."],

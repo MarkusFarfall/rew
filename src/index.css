@@ -340,3 +340,13 @@ dialog .modal-close:hover {background:#423959}
 body:has(dialog[open]) {overflow:hidden}
 @media(max-width:600px){.welcome .sculpture{top:18%;width:23%}.shortcuts{display:grid;grid-template-columns:1fr 1fr}.shortcuts button{font-size:12px;padding:10px 5px;white-space:normal}.welcome h1{font-size:28px}.welcome p{max-width:85%}.modal-title{font-size:14px}}
 @container(max-width:330px){.game-grid{grid-template-columns:1fr}.control-box .seg-group button{font-size:11px;padding-inline:2px}}
+
+.skill-summary>summary {font-size:14px;font-weight:600;cursor:pointer}
+.skill-summary>summary small {display:block;margin-top:8px;font-size:12px;line-height:1.55;color:var(--violet);font-weight:400}
+.skill-summary>.mode-note {margin:10px 0}
+.skill-summary .skill-help {border-top:1px solid var(--line);line-height:1.65}
+.skill-summary .skill-help span {color:var(--muted);font-size:11px;margin-left:6px}
+
+.freedom-option {display:flex;align-items:flex-start;gap:10px;font-size:14px;cursor:pointer}
+.freedom-option input {width:17px;height:17px;flex-shrink:0;accent-color:var(--violet)}
+.freedom-option .mode-note {display:block;margin-top:5px}

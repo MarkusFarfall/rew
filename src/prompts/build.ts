@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/2eb8b4a5f64d4be895d5/mcp-bridge-kit-v6.2.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/44ff36f94af4417b87f3/mcp-bridge-kit-v6.3.zip";
 
-const KIT_SHA256 = "8b42d6527bf5b0a30c8809651c26d4aa77a2fdb9f2eaa8ceb0056f9ca938a0ef";
+const KIT_SHA256 = "f7ac8152dd07e61b7743953bc9a89041064b32c2fd9707f5cdef1495ebd19576";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -66,9 +66,10 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
       "Verify both Blender and Unity connections. Work in both editors and provide separate evidence for each. If one is unavailable complete independent work and flag unverified steps." +
       (transfer ? " Prepare assets in Blender, transfer into Unity and verify scale, axes, materials and clips. If saving is forbidden do not export files; verify existing assets and report skipped transfer." : "")));
   }
-  list.splice(1,0,direction(profile.id,config));
+  const optional = direction(profile.id,config);
+  if (optional) list.splice(1,0,optional);
   const game = profile.id === "game" ? gamePlan(config) : null;
-  if (game) list.splice(2,0,game);
+  if (game) list.splice(optional ? 2 : 1,0,game);
   if (kitUrl === DEFAULT_KIT_URL) {
     const index = list.findIndex(section => section.title.en.startsWith("CONNECT"));
     if (index >= 0) {

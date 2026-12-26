@@ -1,7 +1,8 @@
+import {updatedProfiles as latest} from "./prompts/routing";
 import {freedom, gameFields, gameValues} from "./prompts/direction";
 import {multiEngine, variants} from "./prompts/editors";
 import { Reference } from "./Reference";
-import { Modules, SkillPicker } from "./Modules";
+import { Modules, SkillPicker, SkillSummary } from "./Modules";
 import { useEffect, useRef, useMemo, useState } from "react";
 import { PROFILES, Options, Profile } from "./prompts/profiles";
 import { DEFAULT_KIT_URL, buildPrompt, getSections } from "./prompts/build";
@@ -22,7 +23,6 @@ import { Results } from "./Results";
 
 declare const __KIT_DATA__: string;
 const kitData = __KIT_DATA__;
-const latest = new Set(["pixel","tiles","locale","terrain","navmesh","atlas","webgame","coop","ink","boards","cables","exploded","paper","jewels","clothlab","slices"]);
 const topics = [
   ["2D и иллюстрация", "pixel tiles atlas ink paper"],
   ["Предметы и конструкция", "cables exploded jewels clothlab slices product"],
@@ -237,7 +237,7 @@ export default function App() {
     setTab("builder");
   };
   const sampleOptions: Options = fromCatalog && sample && multiEngine.includes(sample.id) && area !== "all" ? {...options, engine: area as Options["engine"]} : options;
-  const level = freedom(profile.id, options);
+  const free = freedom(profile.id, options);
   const changeChoice = (key:string,value:string) => {
     const next = {...options.choices,[key]:value};
     if (key === "game:dimension" && !gameValues(gameFields[2],{...options,choices:next}).includes(next["game:camera"])) delete next["game:camera"];
@@ -258,11 +258,11 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-icon">{icons.logo}</span>
-          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.2</span></div>
+          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.3</span></div>
         </div>
         <div className="topbar-actions">
-          <a className="kit-link" href={Date.now() >= Date.parse("2027-01-01T03:49:00Z") ? kitData : DEFAULT_KIT_URL} download="mcp-bridge-kit-v6.2.zip" target="_blank" rel="noopener noreferrer" title="Скачать MCP Bridge Kit 6.2 · Filebin до 01.01.2027, 03:49 UTC" aria-label="Скачать MCP Bridge Kit 6.2">
-            {icons.download}<span>Скачать MCP 6.2</span>
+          <a className="kit-link" href={Date.now() >= Date.parse("2027-01-01T04:30:00Z") ? kitData : DEFAULT_KIT_URL} download="mcp-bridge-kit-v6.3.zip" target="_blank" rel="noopener noreferrer" title="Скачать MCP Bridge Kit 6.3 · Filebin до 01.01.2027, 04:30 UTC" aria-label="Скачать MCP Bridge Kit 6.3">
+            {icons.download}<span>Скачать MCP 6.3</span>
           </a>
           <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
           <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
@@ -292,7 +292,7 @@ export default function App() {
             </div>
             <select className="topic-select" aria-label="Тема" value={topic} onChange={e => setTopic(e.target.value)}>
               <option value="">Все темы</option>
-              <option value="latest">Новое в 6.2 · {latest.size}</option>
+              <option value="latest">Обновлены в 6.3 · {latest.size}</option>
               {topics.map(g => <option key={g.name}>{g.name}</option>)}
             </select>
           </div>
@@ -329,7 +329,7 @@ export default function App() {
             <Button className="example-btn" aria-pressed={topic === "latest"} onClick={() => {
               setArea("all"); setSearch(""); setTopic(topic === "latest" ? "" : "latest");
               if (matchMedia("(max-width:960px)").matches) setTab("profiles");
-            }}>{topic === "latest" ? "Все профили" : "Новое в 6.2 · " + latest.size}</Button><Button className="example-btn" onClick={() => choose(profile,options.engine)}>Открыть · {title(profile)} →</Button></div>
+            }}>{topic === "latest" ? "Все профили" : "Обновлены в 6.3 · " + latest.size}</Button><Button className="example-btn" onClick={() => choose(profile,options.engine)}>Открыть · {title(profile)} →</Button></div>
           <div className="themes">{topics.map(g => <Button key={g.name} aria-pressed={topic === g.name} onClick={() => {setArea("all"); setSearch(""); setTopic(topic === g.name ? "" : g.name); if (matchMedia("(max-width:960px)").matches) setTab("profiles");}}>
             <span><ProfileIcon id={g.items[0].id}/>{g.items.length}</span>
             <strong>{g.name}</strong><small>{g.items.slice(0,3).map(title).join(" · ")}</small>
@@ -368,11 +368,6 @@ export default function App() {
                 options.engine === "auto" ? (variants[profile.id] ? "По умолчанию используется Unity." : "Агент выберет редактор по задаче.") :
                 profile.id === "game" && options.engine === "blender" ? "Интерактивный прототип во вьюпорте Blender с управлением через Python." : "Только " + areas[options.engine] + "."}</p>
             </section>}
-            <section className="section-block control-box">
-              <h2>Свобода действий</h2>
-              <Seg<typeof level> value={level} onChange={v=>changeChoice("freedom:"+profile.id,v)} items={[["strict","По шагам"],["balanced","Баланс"],["free","Свободно"]]}/>
-              <p className="mode-note">{level === "free" ? "Агент сам выберет способ работы и любые доступные скиллы. Твои требования и разрешения остаются в силе." : level === "strict" ? "Агент следует шагам профиля и выбранным модулям." : "Агент опирается на профиль и сам решает, как заполнить пробелы."}</p>
-            </section>
             {profile.id === "game" && <section className="section-block control-box">
               <div className="section-head"><h2>Параметры игры</h2>
                 <button className="example-btn" onClick={()=>set("choices",Object.fromEntries(Object.entries(options.choices).filter(([k])=>!k.startsWith("game:"))))}>Сбросить</button>
@@ -389,6 +384,7 @@ export default function App() {
               })}</div>
             </section>}
             <Results id={profile.id} options={options} update={setOptions} />
+            <SkillSummary id={profile.id} options={options}/>
             <div className="section-block connection">
               <div className={connectEnabled ? "mcp-row enabled" : "mcp-row"}>
                 <div className="mcp-left">
@@ -414,6 +410,12 @@ export default function App() {
               <div className="advanced-body" id="settings" inert={!advanced}>
                 <div className="advanced-inner">
                   <div className="advanced-grid">
+                    <label className="freedom-option">
+                      <input type="checkbox" checked={free} onChange={e=>changeChoice("freedom:"+profile.id,e.target.checked?"free":"")}/>
+                      <span>Свобода действий <small className="optional-tag">необязательно</small>
+                        <span className="mode-note">Агент сам выберет способ работы и любые доступные скиллы в рамках задачи.</span>
+                      </span>
+                    </label>
                     <Modules id={profile.id} options={options} set={set} />
                     <div className="controls-grid">
                       <div className="form-group">
@@ -434,7 +436,7 @@ export default function App() {
                     <details className="options-box">
                       <summary>Ссылка на архив MCP Bridge Kit</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Filebin хранит архив 6.2 до 01.01.2027, 03:49 UTC. Встроенную копию можно скачать в «Инструкции» и приложить к чату.</p>
+                      <p className="mcp-sub">Filebin хранит архив 6.3 до 01.01.2027, 04:30 UTC. Встроенную копию можно скачать в «Инструкции» и приложить к чату.</p>
                     </details>
                   </div>
                 </div>
@@ -507,11 +509,11 @@ export default function App() {
       </dialog>
       <dialog onClick={closeOutside} ref={guide} className="modal" aria-labelledby="guideTitle">
         <div className="modal-head">
-          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.2</h2>
+          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.3</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
-        <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.2.zip">{icons.download} Встроенный ZIP · 85 скиллов · 1,2 МБ</a>
-        <p className="mcp-sub">Filebin · до 01.01.2027, 03:49 UTC</p>
+        <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.3.zip">{icons.download} Встроенный ZIP · 120 скиллов · 1,2 МБ</a>
+        <p className="mcp-sub">Filebin · до 01.01.2027, 04:30 UTC</p>
         <Guide />
       </dialog>
       <div role="status" className={toast ? "toast show" : "toast"}>{toast && <span className="toast-dot" />}{toast}</div>
