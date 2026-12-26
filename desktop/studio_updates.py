@@ -12,7 +12,7 @@ import urllib.request
 import urllib.error
 import zipfile
 
-CURRENT = "4.2.0"
+CURRENT = "4.2.1"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2

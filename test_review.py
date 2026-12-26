@@ -81,8 +81,11 @@ class Review(unittest.TestCase):
                 with Image.open(dest) as im:
                     self.assertEqual(im.format, "JPEG")
                 dest.write_bytes(b"edited")
-                with self.assertRaisesRegex(ValueError, "changed"):
-                    review()
+                fresh = Path(review()["sheet"])
+                self.assertNotEqual(fresh, dest)
+                self.assertEqual(fresh, Path(review()["sheet"]))
+                with Image.open(fresh) as im:
+                    self.assertEqual(im.format, "JPEG")
                 self.assertEqual(dest.read_bytes(), b"edited")
             finally:
                 server.shutdown()

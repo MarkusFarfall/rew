@@ -1,3 +1,4 @@
+import { ProjectFiles } from "./ProjectFiles";
 import { useEffect, useState, useRef } from "react";
 import { FrameReview } from "./FrameReview";
 import { call } from "./api";
@@ -308,6 +309,7 @@ export default function Dialog({
                 <p>Далее · {String(t.data.next)}</p>
                 {["requirements", "files"].map((k) => {
                   const items = t.data[k as "files"];
+                  if (k === "files") return <ProjectFiles key={k} value={items || []} />;
                   return Array.isArray(items) && items.length ? (
                     <p key={k}>
                       {k === "files" ? "Файлы" : "Этапы"} ·{" "}

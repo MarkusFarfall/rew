@@ -190,8 +190,13 @@ def transfer(base, token, args, redirect):
             raise ValueError("file review OUT.jpg renders/a.png [renders/b.jpg ...]")
         result=request("review",data=json.dumps(args[2:],ensure_ascii=False).encode())
         data=base64.b64decode(result["jpeg"],validate=True)
-        if output.is_symlink() or (output.exists() and (not output.is_file() or digest(output)!=hashlib.sha256(data).hexdigest())):
-            raise ValueError("Sheet changed, choose another output path")
+        sha=hashlib.sha256(data).hexdigest()
+        if output.exists() and output.is_file() and not output.is_symlink() and digest(output)!=sha:
+            output=output.with_name(output.stem+"-"+sha[:12]+output.suffix)
+        if output.is_symlink() or (output.exists() and (not output.is_file() or digest(output)!=sha)):
+            raise ValueError("Sheet destination occupied, choose a fresh local path")
+        if not output.parent.is_dir():
+            raise ValueError("Create the local output directory before file review")
         if not output.exists():
             with output.open("xb") as f: f.write(data)
         return print(json.dumps(dict(sheet=str(output),frames=result["frames"]),ensure_ascii=False))

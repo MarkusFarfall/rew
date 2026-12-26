@@ -64,6 +64,7 @@ b.LOGS_DIR = ROOT / "logs"
 b.LOGS_DIR.mkdir(exist_ok=True)
 DB = ROOT / "projects.sqlite3"
 exchange.prepare(b.EXCHANGE)
+if not storage_error: (ROOT/"Projects").mkdir(exist_ok=True)
 AGENT = Path(os.environ["STUDIO_AGENT"])
 updates=studio_updates.Updates(AGENT.parents[2],ROOT)
 OLD = Path(os.environ["APPDATA"]) / "mcp-bridge"
@@ -623,6 +624,13 @@ def command(q):
         return preview(q)
     if action == "import":
         return import_files(q)
+    if action in ("project_files","reveal_output"):
+        import project_files
+        if action=="reveal_output":
+            return project_files.reveal(q["path"])
+        return project_files.lookup(q,ROOT)
+    if action == "open_projects":
+        return os.startfile(str(ROOT/"Projects"))
     if action == "open":
         group = q["group"]
         os.startfile(

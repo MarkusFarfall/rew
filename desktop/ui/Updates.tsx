@@ -79,7 +79,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.2.0"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "4.2.1"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -211,7 +211,7 @@ export function Storage({ s }: { s: Status }) {
     <div className="disk-setup">
       <p>{s.path}</p>
       <p>
-        {free != null ? "Свободно " + size(free) + ". " : ""}История, обменник и
+        {free != null ? "Свободно " + size(free) + ". " : ""}Папка Projects для новых результатов, история, обменник и
         журналы хранятся в Workspace. Кеш uv и временные файлы моста — рядом.
       </p>
       {s.active || s.legacy ? (
@@ -236,8 +236,7 @@ export function Storage({ s }: { s: Status }) {
                 <p>{plan.target}</p>
                 <p>
                   Studio скопирует данные, проверит их и перезапустится. Старую
-                  папку можно удалить вручную после проверки. Проекты редакторов
-                  останутся на своих местах.
+                  папку можно удалить вручную после проверки. Внешние проекты редакторов останутся на своих местах.
                 </p>
                 <div className="line">
                   <button disabled={busy} onClick={() => set(undefined)}>

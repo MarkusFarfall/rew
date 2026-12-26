@@ -43,6 +43,11 @@ impl Engine {
 type Pipe = Arc<Mutex<Engine>>;
 #[tauri::command]
 async fn studio(app: AppHandle, query: Value, state: tauri::State<'_, Pipe>) -> Result<Value, String> {
+    if query["action"] == "pick_search" {
+        return tauri::async_runtime::spawn_blocking(|| {
+            json!(rfd::FileDialog::new().set_title("Где искать файлы проекта?").pick_folder())
+        }).await.map_err(|_| "Не удалось открыть окно".to_string());
+    }
     if query["action"] == "pick_storage" {
         return tauri::async_runtime::spawn_blocking(|| {
             json!(rfd::FileDialog::new().set_title("Где хранить данные Studio?").pick_folder())
@@ -95,7 +100,7 @@ fn main() {
                 )
                 .env(
                     "STUDIO_AGENT",
-                    home.join("binaries/agent/mcp-agent-v10.2.zip"),
+                    home.join("binaries/agent/mcp-agent-v10.3.zip"),
                 )
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())

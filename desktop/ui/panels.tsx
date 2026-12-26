@@ -1,3 +1,4 @@
+import { ProjectFiles } from "./ProjectFiles";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   FolderOpen,
@@ -458,7 +459,7 @@ export function LibraryPage({
                           } as Record<string, string>
                         )[k] || k}
                       </small>
-                      {k === "spec" ? (
+                      {k === "files" ? <ProjectFiles value={v} /> : k === "spec" ? (
                         <details>
                           <summary>Посмотреть настройки</summary>
                           <pre>{JSON.stringify(v, null, 2)}</pre>

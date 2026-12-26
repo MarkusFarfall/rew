@@ -141,6 +141,10 @@ def run(
                 "No passing tests confirmed. Inspect the returned summary."
             )
         return
+    if cmd == "unity" and len(args)==2 and args[0] in ("push","guard"):
+        import unity_delivery
+        ready(ws,90,failed)
+        return unity_delivery.run(ws,args,folder,upload,response_data,failed)
     if cmd == "unity" and args[:1] == ["build"] and len(args) >= 3:
         return build_once(ws, args[1], args[2:], failed)
     if cmd == "unity" and args[:1] == ["shots"] and len(args) >= 3:
@@ -327,7 +331,7 @@ def file_probe(paths):
     for p in paths:
         if (
             not re.fullmatch(
-                r"Assets/(?:[\w-][\w .-]*/)*[\w-][\w .-]*\.(unity|prefab|asset|mat|fbx)",
+                r"Assets/(?:[\w-][\w .-]*/)*[\w-][\w .-]*\.(unity|prefab|asset|mat|fbx|json|txt|xml)",
                 p,
             )
             or len(p) > 250

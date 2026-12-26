@@ -14,8 +14,10 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file review OUT.jpg renders/a.jpg [renders/b.png ...]  compare up to 12 images on PC
+  outputs  absolute project and exchange folders on the editor PC
+  unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 10.2, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 10.3, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -219,7 +221,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "10.2"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "10.3"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -568,6 +570,13 @@ def run(cmd: str, args: list[str]) -> None:
     if not base or not token:
         sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
     run_id=load_json(RUN_PATH,{}).get("run")
+    if cmd == "outputs":
+        import work,ntpath
+        folder=work.request(base,token,dict(op="folder"),NoRedirect)
+        task=load_json(RUN_PATH,{}).get("id") or "one-shot"
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}",task): raise BridgeError("Invalid task ID")
+        return print(json.dumps({"project":ntpath.join(ntpath.dirname(folder),"Projects",task),
+            "exchange":folder,"note":"Editor PC paths. Create project folder through the editor only when authorized. Never replace originals."},ensure_ascii=False))
     if cmd == "session":
         import sessions,work
         if args[:1] in (["mark"],["finish"],["block"]) and len(args)>=2:

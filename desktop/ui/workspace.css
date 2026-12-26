@@ -294,3 +294,10 @@ header {
 .studio-update progress { width:100%;margin-top:12px;accent-color:var(--accent); }
 .disk-setup .notice { margin-top:12px; }
 .disk-setup .notice>div { min-width:0; }
+
+.output-paths { min-width:0; margin:8px 0 16px; }
+.output-file { background:var(--bg); border:1px solid var(--border); padding:12px; border-radius:12px; margin-bottom:8px; overflow-wrap:anywhere; }
+.output-paths code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.55; font-size:13px; margin:8px 0; }
+.output-paths .line { display:flex; flex-wrap:wrap; gap:6px; }
+.output-paths button { font-size:12px; }
+.output-paths [role=status] { padding-left:8px; }

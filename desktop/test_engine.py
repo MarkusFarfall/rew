@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v10.2.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v10.3.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
