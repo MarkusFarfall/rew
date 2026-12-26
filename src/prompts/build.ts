@@ -1,3 +1,4 @@
+import {direction, gamePlan} from "./direction";
 import {multiEngine, variants} from "./editors";
 import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
@@ -65,6 +66,9 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
       "Verify both Blender and Unity connections. Work in both editors and provide separate evidence for each. If one is unavailable complete independent work and flag unverified steps." +
       (transfer ? " Prepare assets in Blender, transfer into Unity and verify scale, axes, materials and clips. If saving is forbidden do not export files; verify existing assets and report skipped transfer." : "")));
   }
+  list.splice(1,0,direction(profile.id,config));
+  const game = profile.id === "game" ? gamePlan(config) : null;
+  if (game) list.splice(2,0,game);
   if (kitUrl === DEFAULT_KIT_URL) {
     const index = list.findIndex(section => section.title.en.startsWith("CONNECT"));
     if (index >= 0) {

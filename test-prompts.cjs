@@ -57,3 +57,21 @@ for(const id of api.exports.multiEngine) for(const engine of ["unity","blender",
   if(id==="animation" && engine==="blender") assert(!prompt.includes("Has Exit Time"))
 }
 console.log("Editor routing OK")
+
+for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) {
+  const versions = new Set()
+  for (const level of ["strict","balanced","free"]) {
+    const choices={["freedom:"+profile.id]:level,"game:dimension":"2D","game:camera":"От первого лица|First person","game:target":"WebGL"}
+    const options={kitUrl:"",outDir:"",modules:{},choices,mode,engine:"unity",extraSkills:"",save:false}
+    const t=buildPrompt({profile,options,lang,task:"test",connection:""})
+    assert.equal(t.includes(lang==="ru"?"ПАРАМЕТРЫ ИГРЫ":"GAME DESIGN"),profile.id==="game")
+    if(profile.id==="game"){
+      assert(t.includes("unity-webgame") && t.includes("unity-atlas"))
+      assert(!t.includes("First person")&&!t.includes("От первого лица"))
+    }
+    if(level==="free") assert(t.includes(lang==="ru"?"любые подходящие":"any relevant available skills"))
+    versions.add(t)
+  }
+  assert.equal(versions.size,3,profile.id)
+}
+console.log("Freedom and game settings OK")

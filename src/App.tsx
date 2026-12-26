@@ -1,3 +1,4 @@
+import {freedom, gameFields, gameValues} from "./prompts/direction";
 import {multiEngine, variants} from "./prompts/editors";
 import { Reference } from "./Reference";
 import { Modules, SkillPicker } from "./Modules";
@@ -34,7 +35,15 @@ const topics = [
   ["Общие задачи", "universal master"],
 ].map(([name, ids]) => ({ name, items: PROFILES.filter(p => ids.split(" ").includes(p.id)).sort((a,b) => a.name.ru.localeCompare(b.name.ru, "ru")) }));
 const tabs = { home: "Главная", profiles: "Профили", builder: "Конструктор", preview: "Промт" };
-const areas = { all: "Общий", unity: "Unity", blender: "Blender", both: "Оба" };
+const areas = { all: "Универсальный", unity: "Unity", blender: "Blender", both: "Unity + Blender" };
+function editorLabel(p: Profile) {
+  if (p.id === "pipeline") return "Blender → Unity";
+  return multiEngine.includes(p.id) ? "Unity / Blender / Оба" : areas[p.area];
+}
+function closeOutside(e: React.MouseEvent<HTMLDialogElement>) {
+  const d=e.currentTarget, r=d.getBoundingClientRect();
+  if (e.target === d && (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)) d.close();
+}
 
 const load = (key: string, fallback: string) => {
   try {
@@ -228,24 +237,11 @@ export default function App() {
     setTab("builder");
   };
   const sampleOptions: Options = fromCatalog && sample && multiEngine.includes(sample.id) && area !== "all" ? {...options, engine: area as Options["engine"]} : options;
-  const words = task.toLowerCase();
-  const pick = suggest(task) ?? PROFILES.find(p => p.id === (/blender|блендер/.test(words) ? "blender" : "universal"))!;
-  const extras = [
-    [/движ|аним|ходьб|прыж|motion|walk|animat/, "Движение", ["poses"]],
-    [/скелет|кости|(?:^|\s)риг|skeleton|\brig/, "Скелет", ["rig"]],
-    [/персонаж|геро|character/, "Персонаж", ["ik","root"]],
-  ] as const;
-  const matches = pick.id === "animation" ? extras.filter(([re]) => re.test(words)) : [];
-  const suggestedMode = choices[pick.id]?.find(([, ru, en]) =>
-    [ru, en].some(label => words.includes(label.toLowerCase())));
-  const start = () => {
-    if (suggestedMode) set("choices", { ...options.choices, [pick.id]: suggestedMode[0] });
-    if (pick.id === "animation") {
-      const modules = [...new Set([...(options.modules.animation ?? []), ...matches.flatMap(m => m[2])])];
-      setOptions({ ...options, modules: {...options.modules, animation: modules} });
-    }
-    const b = /blender|блендер/.test(words), u = /unity|юнити/.test(words);
-    choose(pick, b && u ? "both" : b ? "blender" : u ? "unity" : undefined);
+  const level = freedom(profile.id, options);
+  const changeChoice = (key:string,value:string) => {
+    const next = {...options.choices,[key]:value};
+    if (key === "game:dimension" && !gameValues(gameFields[2],{...options,choices:next}).includes(next["game:camera"])) delete next["game:camera"];
+    set("choices",next);
   };
   const saveSettings = () => {
     try {
@@ -270,7 +266,7 @@ export default function App() {
           </a>
           <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
           <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
-          <Button className="tool-btn" aria-label="Инструкция" onClick={() => guide.current?.showModal()}>{icons.help}<span>Инструкция</span></Button>
+          <Button className="tool-btn" aria-label="Инструкция" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>{icons.help}<span>Инструкция</span></Button>
           <div className="lang-switch" role="group" aria-label="Язык промта">
             {(["ru", "en"] as const).map(l => (
               <Button key={l} className={lang === l ? "lang-btn active" : "lang-btn"} aria-pressed={lang === l} onClick={() => setLang(l)}>{l.toUpperCase()}</Button>
@@ -291,7 +287,7 @@ export default function App() {
             </div>
             <div className="filter-pills" role="group" aria-label="Фильтр движка">
               {(["all", "blender", "unity", "both"] as const).map(key => (
-                <Button className={area === key ? "filter-pill active" : "filter-pill"} key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{key === "all" ? "Все" : areas[key]}</Button>
+                <Button className={area === key ? "filter-pill active" : "filter-pill"} key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{key === "all" ? "Все" : key === "both" ? "Оба" : areas[key]}</Button>
               ))}
             </div>
             <select className="topic-select" aria-label="Тема" value={topic} onChange={e => setTopic(e.target.value)}>
@@ -309,7 +305,7 @@ export default function App() {
                 <ProfileIcon id={p.id} />
                 <span className="profile-item-left">
                   <span className="profile-item-name">{title(p)}</span>
-                  <span className="profile-item-sub">{p.tagline.ru}</span>
+                  <span className={"editor-mark " + p.area}>{editorLabel(p)}</span>
                 </span>
                 {profile === p && <span className="active-dot" />}
               </Button>
@@ -323,19 +319,17 @@ export default function App() {
             <Sculpture variant={3}/>
             <span className="profile-kicker">Unity / Blender</span>
             <h1>Что создадим?</h1>
-            <p>Опишите задачу, и мастерская подберёт профиль на этом устройстве.</p>
-            <div className="composer">
-              <TextArea aria-label="Описание задачи" value={task} onChange={e => setTask(e.target.value)} placeholder="Например, анимируй персонажа и настрой скелет в Blender"/>
-              <div><span>{task.trim() ? [title(pick), suggestedMode?.[1], ...matches.map(m => m[1])].filter(Boolean).join(" · ") : "Подбор по ключевым словам"}</span>
-              <Button className="begin" onClick={start}>{task.trim() ? "В конструктор" : "Начать с нуля"} <ArrowUpRight/></Button></div>
-            </div>
-            <div className="samples">{["Анимируй персонажа со скелетом в Blender", "Петля времени в Unity", "Город на острове"].map(t => <Button key={t} onClick={() => setTask(t)}>{t}</Button>)}</div>
+            <p>Выбери профиль, настрой результат и скопируй готовый промт.</p>
+            <div className="shortcuts">{["game","animation","blender","unity-ui"].map(key => {
+              const p=PROFILES.find(item=>item.id===key)!;
+              return <button key={key} onClick={() => choose(p, "auto")}><ProfileIcon id={key}/>{title(p)}</button>;
+            })}</div>
           </div>
           <div className="home-heading"><h2>Выбрать по теме</h2>
             <Button className="example-btn" aria-pressed={topic === "latest"} onClick={() => {
               setArea("all"); setSearch(""); setTopic(topic === "latest" ? "" : "latest");
               if (matchMedia("(max-width:960px)").matches) setTab("profiles");
-            }}>{topic === "latest" ? "Все профили" : "Новое в 6.2 · " + latest.size}</Button><Button className="example-btn" onClick={() => choose(profile)}>Открыть · {title(profile)} →</Button></div>
+            }}>{topic === "latest" ? "Все профили" : "Новое в 6.2 · " + latest.size}</Button><Button className="example-btn" onClick={() => choose(profile,options.engine)}>Открыть · {title(profile)} →</Button></div>
           <div className="themes">{topics.map(g => <Button key={g.name} aria-pressed={topic === g.name} onClick={() => {setArea("all"); setSearch(""); setTopic(topic === g.name ? "" : g.name); if (matchMedia("(max-width:960px)").matches) setTab("profiles");}}>
             <span><ProfileIcon id={g.items[0].id}/>{g.items.length}</span>
             <strong>{g.name}</strong><small>{g.items.slice(0,3).map(title).join(" · ")}</small>
@@ -347,7 +341,7 @@ export default function App() {
             <div className="profile-hero">
               <Sculpture variant={PROFILES.indexOf(profile)} />
               <div className="profile-hero-info">
-                <div className="profile-kicker"><ProfileIcon id={profile.id} /> {areas[profile.area]}</div>
+                <div className="profile-kicker"><ProfileIcon id={profile.id} /> {multiEngine.includes(profile.id) && options.engine !== "auto" ? areas[options.engine] : editorLabel(profile)}</div>
                 <h1>{title(profile)}</h1>
                 <p className="profile-hero-desc">{profile.tagline.ru}</p>
               </div>
@@ -373,6 +367,26 @@ export default function App() {
                 (variants[profile.id] || profile.id === "animation" ? "Ассеты в Blender → сборка и проверка в Unity." : "Работа и проверка в каждом редакторе.") :
                 options.engine === "auto" ? (variants[profile.id] ? "По умолчанию используется Unity." : "Агент выберет редактор по задаче.") :
                 profile.id === "game" && options.engine === "blender" ? "Интерактивный прототип во вьюпорте Blender с управлением через Python." : "Только " + areas[options.engine] + "."}</p>
+            </section>}
+            <section className="section-block control-box">
+              <h2>Свобода действий</h2>
+              <Seg<typeof level> value={level} onChange={v=>changeChoice("freedom:"+profile.id,v)} items={[["strict","По шагам"],["balanced","Баланс"],["free","Свободно"]]}/>
+              <p className="mode-note">{level === "free" ? "Агент сам выберет способ работы и любые доступные скиллы. Твои требования и разрешения остаются в силе." : level === "strict" ? "Агент следует шагам профиля и выбранным модулям." : "Агент опирается на профиль и сам решает, как заполнить пробелы."}</p>
+            </section>
+            {profile.id === "game" && <section className="section-block control-box">
+              <div className="section-head"><h2>Параметры игры</h2>
+                <button className="example-btn" onClick={()=>set("choices",Object.fromEntries(Object.entries(options.choices).filter(([k])=>!k.startsWith("game:"))))}>Сбросить</button>
+              </div>
+              <Seg value={options.choices["game:dimension"] || "auto"} onChange={v=>changeChoice("game:dimension",v)} items={[["auto","Авто"],["2D","2D"],["2.5D","2.5D"],["3D","3D"]]}/>
+              <div className="game-grid">{gameFields.slice(1).map(field=>{
+                const key="game:"+field[0], values=gameValues(field,options);
+                return values.length ? <label key={key}>{field[1]}
+                  <select value={values.includes(options.choices[key]) ? options.choices[key] : ""} onChange={e=>changeChoice(key,e.target.value)}>
+                    <option value="">По задаче</option>
+                    {values.map(v=><option key={v} value={v}>{v.split("|")[0]}</option>)}
+                  </select>
+                </label> : null;
+              })}</div>
             </section>}
             <Results id={profile.id} options={options} update={setOptions} />
             <div className="section-block connection">
@@ -465,10 +479,10 @@ export default function App() {
           </Button>
         ))}
       </nav>
-      <dialog className="sample-dialog" ref={sampleDialog} aria-labelledby="sample-title">
+      <dialog onClick={closeOutside} className="sample-dialog" ref={sampleDialog} aria-labelledby="sample-title">
         <div className="modal-head">
-          <span className="profile-kicker">Пример профиля</span>
-          <button className="modal-close" aria-label="Закрыть пример" onClick={() => sampleDialog.current?.close()}>{icons.close}</button>
+          <span className="profile-kicker">{sample ? editorLabel(sample) : "Пример профиля"}</span>
+          <button className="modal-close" aria-label="Закрыть пример" onClick={() => sampleDialog.current?.close()}>Закрыть {icons.close}</button>
         </div>
         {sample && <>
           <div className="sample-banner">
@@ -491,7 +505,7 @@ export default function App() {
           </div>
         </>}
       </dialog>
-      <dialog ref={guide} className="modal" aria-labelledby="guideTitle">
+      <dialog onClick={closeOutside} ref={guide} className="modal" aria-labelledby="guideTitle">
         <div className="modal-head">
           <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.2</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>

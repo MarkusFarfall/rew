@@ -1,3 +1,4 @@
+import { freedom } from "./direction";
 import { multiEngine, variants } from "./editors";
 import { specialties } from "./specialties";
 import type { Options } from "./profiles";
@@ -149,6 +150,12 @@ export function skillsFor(id: string, options: Options) {
   const variant = variants[id];
   const skills: (string | undefined)[] = selected(id, options).map(key => blender ? blenderSkills[key] ?? features[key].skill : features[key].skill);
   if (auto) skills.push("blender-mcp", ...selected(id, options).map(key => blenderSkills[key]));
+  if (id === "game" && !blender) {
+    if (options.choices["game:dimension"] === "2D") skills.push("unity-atlas");
+    if (options.choices["game:art"]?.endsWith("|Pixel art")) skills.push("unity-pixel");
+    if (options.choices["game:target"] === "WebGL") skills.push("unity-webgame");
+    if (options.choices["game:genre"]?.endsWith("|Racing")) skills.push("unity-vehicle");
+  }
   if (variant && (blender || auto)) skills.push(variant[0]);
   if (options.engine === "both" && variant) skills.push("blender-to-unity");
   if (id === "animation") {
@@ -193,10 +200,10 @@ export function moduleSections(id: string, options: Options): Section[] {
   const lines = (lang: "ru" | "en") => keys.map(k =>
     "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : (editor === "blender" && blenderText[k]?.[lang === "ru" ? 0 : 1]) || features[k][lang])).join("\n");
   return [s("МОДУЛИ И СКИЛЛЫ", "MODULES AND SKILLS",
-    (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
+    (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : freedom(id,options) === "free" ? "Сохрани выбранный результат, самостоятельно подбери методы." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
     "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.2 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
     ". Учитывай редактор и версию. Если скилл или пакет недоступен, используй доступный аналог, отметь ограничения. Не устанавливай пакеты без явного задания.",
-    (mode || shot ? "Selected mode: " : "") + summary(2) + (fullScreen ? "\nBuild a complete screen, wire actions and test the full flow. Reuse an existing screen for updates." : "") + (uiScope ? "\nVisual design only. Preserve existing actions and bindings, do not add gameplay logic." : "") + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
+    (mode || shot ? "Selected mode: " : "") + summary(2) + (fullScreen ? "\nBuild a complete screen, wire actions and test the full flow. Reuse an existing screen for updates." : "") + (uiScope ? "\nVisual design only. Preserve existing actions and bindings, do not add gameplay logic." : "") + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : freedom(id,options) === "free" ? "Preserve the selected outcome and choose methods independently." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
     "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.2 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
     ". Match editor and version. If unavailable, use an available alternative and report limits. Install packages only if explicitly requested.")];
 }
