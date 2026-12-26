@@ -1,3 +1,4 @@
+import { effectiveKeys } from "../presets";
 import { variants } from "./editors";
 import { specialties } from "./specialties";
 import {
@@ -589,7 +590,7 @@ const animation: Profile = {
     standard(
       o,
       editorRules(o),
-      o.modules.animation?.length === 1 && o.modules.animation.includes("rig") ? [
+      effectiveKeys("animation",o).size === 1 && effectiveKeys("animation",o).has("rig") ? [
         s("СКЕЛЕТ", "RIG", "Создай или исправь скелет, настрой привязку и веса. Проверь суставы тестовыми позами, верни исходную позу. Без запроса не создавай клипы.", "Build or repair the skeleton, binding and weights. Test joints with temporary poses and restore the initial pose. Only create clips if requested."),
       ] : [
         s(

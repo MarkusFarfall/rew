@@ -1,5 +1,5 @@
 const assert=require("assert")
-const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/prompts/editors";export * from "./src/prompts/direction";export * from "./src/prompts/newSkills";export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
+const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/presets";export * from "./src/prompts/editors";export * from "./src/prompts/direction";export * from "./src/prompts/newSkills";export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
 const api={}
 new Function("module",result.outputFiles[0].text)(api)
 const {PROFILES,buildPrompt,getSections,groups,features,selected}=api.exports
@@ -97,3 +97,63 @@ const survival=verifyKit("game","unity",{"game:dimension":"3D","game:genre":"Ð’Ñ
 for(const name of ["unity-first-person","unity-survival","unity-inventory","unity-worldbuilding","unity-desktop"]) assert(survival.includes(name), name)
 for(const name of Object.keys(api.exports.newSkills)) assert(observed.has(name), name)
 console.log("35 new skills reachable")
+
+const {presetList,applyPreset,picked,toggleModule,allowsMultiple,available}=api.exports
+const blank={kitUrl:"",outDir:"",modules:{},choices:{},mode:"full",engine:"unity",extraSkills:"",save:true}
+let combos=0
+for(const {id} of PROFILES) for(const engine of ["unity","blender","both"]){
+  const init={...blank,engine}
+  const items=presetList(id,init)
+  if(!items)continue
+  if(!allowsMultiple(id)){
+    let o=init
+    for(const item of items) {
+      o=applyPreset(id,item,o)
+      assert.deepEqual(picked(id,o),[item])
+      assert.equal(o.choices[id],item.choice)
+    }
+    continue
+  }
+  for(let mask=0;mask<2**items.length;mask++){
+    const expected=items.filter((_,i)=>mask&(1<<i))
+    if(id==="unity-ui" && expected.includes(items[1]) && expected.some(p=>p.modules.includes("logic")))continue
+    if(id==="quests" && (mask&3)===3)continue
+    let o=init
+    for(const p of expected.slice().reverse())o=applyPreset(id,p,o)
+    assert.deepEqual(picked(id,o),expected,id)
+    for(const p of expected) for(const k of p.modules)assert(selected(id,o).includes(k),id+" "+engine+" "+k)
+    for(const p of expected){
+      const after=applyPreset(id,p,o)
+      assert.deepEqual(picked(id,after),expected.filter(x=>x!==p))
+      const wanted=new Set(expected.filter(x=>x!==p).flatMap(x=>x.modules))
+      assert.deepEqual(new Set(selected(id,after)),wanted,id+" "+engine)
+    }
+    combos++
+  }
+}
+let gameState=toggleModule("game","tests",blank)
+const pack=presetList("game",gameState)
+for(const p of pack) gameState=applyPreset("game",p,gameState)
+assert.deepEqual(new Set(selected("game",gameState)),new Set(["prototype","tests","hud","progress","combat","fx","audio"]))
+const restored=JSON.parse(JSON.stringify(gameState))
+assert.equal(picked("game",restored).length,3)
+for(const lang of ["ru","en"]){
+  const t=buildPrompt({profile:PROFILES.find(p=>p.id==="game"),options:restored,lang,task:"test",connection:""})
+  for(const key of selected("game",restored))assert(t.includes(features[key][lang]))
+  for(const name of ["unity-savegame","unity-combat-system","unity-abilities"])assert(t.includes(name))
+}
+for(const p of pack)gameState=applyPreset("game",p,gameState)
+assert.deepEqual(selected("game",gameState),["tests"])
+console.log(combos,"preset combinations OK")
+
+const uiPack=presetList("unity-ui",blank)
+const styled=api.exports.changeMode("unity-ui","pixel",applyPreset("unity-ui",uiPack[3],blank))
+assert.equal(styled.choices["unity-ui"],"pixel")
+assert.deepEqual(picked("unity-ui",styled),[uiPack[3]])
+const only=applyPreset("unity-ui",uiPack[1],styled)
+assert(!selected("unity-ui",only).includes("logic"))
+const legacy=api.exports.migrateResults({...blank,modules:{game:["hud","progress"],animation:["rig","poses","poseLoop"]}})
+assert.deepEqual(picked("game",legacy),[pack[1]])
+assert.deepEqual(selected("game",applyPreset("game",pack[1],legacy)),[])
+assert.equal(picked("animation",legacy).length,2)
+assert(selected("animation",legacy).includes("poseLoop"))

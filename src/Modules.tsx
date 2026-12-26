@@ -1,3 +1,4 @@
+import {allowsMultiple, changeMode, toggleModule} from "./presets";
 import {recommendations} from "./prompts/routing";
 import {newSkills} from "./prompts/newSkills";
 import { Reference } from "./Reference";
@@ -15,17 +16,17 @@ type Props = {
 
 const field = "field";
 
-export function Modules({ id, options, set }: Props) {
+export function Modules({ id, options, set, update }: Props & {update: (next: Options)=>void}) {
   if (!groups[id]) return null;
   const active = selected(id, options);
-  const modes = choices[id];
+  const modes = allowsMultiple(id) && id !== "unity-ui" ? undefined : choices[id];
   const choose = (key: string, value: string) => set("choices", { ...options.choices, [key]: value });
 
   return (
     <section className="options-box">
       {modes && <label >
         {id === "unity-ui" ? "Стиль" : id === "pipeline" ? "Источник модели" : "Режим"}
-        <select className={field} value={options.choices[id] ?? modes[0][0]} onChange={e => choose(id, e.target.value)}>
+        <select className={field} value={options.choices[id] ?? modes[0][0]} onChange={e => update(changeMode(id, e.target.value, options))}>
           {modes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>}
@@ -54,11 +55,10 @@ export function Modules({ id, options, set }: Props) {
           {available(id, options).map(key => {
             const disabled = !options.save && (key === "mp4" || key === "png");
             const checked = active.includes(key);
-            const current = options.modules[id] ?? [];
             return (
               <button type="button" key={key} aria-pressed={checked} disabled={disabled}
                 className={checked ? "module-chip selected" : "module-chip"}
-                onClick={() => set("modules", { ...options.modules, [id]: checked ? current.filter(k => k !== key) : [...current, key] })}>
+                onClick={() => update(toggleModule(id,key,options))}>
                 <span className="play-badge" aria-hidden>✓</span>{features[key].label}
               </button>
             );

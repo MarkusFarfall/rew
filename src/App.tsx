@@ -1,3 +1,4 @@
+import {migrateResults} from "./presets";
 import {updatedProfiles as latest} from "./prompts/routing";
 import {freedom, gameFields, gameValues} from "./prompts/direction";
 import {multiEngine, variants} from "./prompts/editors";
@@ -124,7 +125,7 @@ function savedSettings(): Partial<Options> {
   try {
     const saved = JSON.parse(load("pf-options-v1", "{}"));
     if (!saved?.modules || !saved.choices || typeof saved.extraSkills !== "string") return {};
-    return { ...saved, paid: false };
+    return saved.resultsVersion === 1 ? { ...saved, paid:false } : { ...migrateResults(saved), paid:false };
   } catch {
     return {};
   }
@@ -245,7 +246,7 @@ export default function App() {
   };
   const saveSettings = () => {
     try {
-      const snapshot = { ...options, paid: false, kitUrl: DEFAULT_KIT_URL };
+      const snapshot = { ...options, resultsVersion: 1, paid: false, kitUrl: DEFAULT_KIT_URL };
       localStorage.setItem("pf-options-v1", JSON.stringify(snapshot));
       setToast("Настройки сохранены в этом браузере");
     } catch {
@@ -416,7 +417,7 @@ export default function App() {
                         <span className="mode-note">Агент сам выберет способ работы и любые доступные скиллы в рамках задачи.</span>
                       </span>
                     </label>
-                    <Modules id={profile.id} options={options} set={set} />
+                    <Modules update={setOptions} id={profile.id} options={options} set={set} />
                     <div className="controls-grid">
                       <div className="form-group">
                         <span className="form-label">Формат промта</span>

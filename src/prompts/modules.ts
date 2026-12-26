@@ -1,3 +1,4 @@
+import { allowsMultiple, effectiveKeys, picked } from "../presets";
 import {recommendations} from "./routing";
 import { freedom } from "./direction";
 import { multiEngine, variants } from "./editors";
@@ -10,6 +11,13 @@ function feature(label: string, skill: string, ru: string, en: string) {
 }
 
 export const features = {
+  prototype: feature("Прототип", "", "Сначала собери играбельный прототип одного уровня с полным игровым циклом. Встрой выбранные дополнения в этот же прототип.", "Build a playable one-level prototype with a complete game loop. Integrate selected extras in the same prototype."),
+  layout: feature("План уровня", "", "Разметь старт, цель, маршруты и ориентиры до детализации уровня.", "Block out spawn, goal, routes and landmarks before detailing the level."),
+  patrol: feature("Патруль", "", "Настрой точки маршрута, остановки, обнаружение и возврат после потери цели.", "Set patrol points, waits, detection and return after losing the target."),
+  controls: feature("Управление", "unity-physics-movement", "Настрой движение и камеру, проверь смену направления и потерю фокуса.", "Set up movement and camera. Test reversals and focus loss."),
+  overview: feature("Общий обзор", "", "Проведи общий обзор без изменений.", "Perform a read-only overview."),
+  diagnosis: feature("По описанию", "", "Воспроизведи описанный симптом и проверь причину на минимальном примере.", "Reproduce the reported symptom and isolate its cause in a minimal case."),
+  visualOnly: feature("Только оформление", "", "Сохрани существующие действия и привязки, не добавляй игровую логику.", "Preserve existing actions and bindings, do not add gameplay logic."),
   recipes: feature("Рецепты", "unity-inventory", "Проверь крафт из нескольких стеков и отказ при нехватке места.", "Test crafting across stacks and failure when space is insufficient."),
   trade: feature("Торговля", "unity-inventory", "Проведи обмен атомарно, проверь баланс и отмену покупки.", "Commit trades atomically and verify balance and cancellation."),
   combo: feature("Комбо", "unity-combat-system", "Задай окно буфера ввода и проверь сброс цепочки после паузы.", "Define input buffering and test combo reset after a gap."),
@@ -62,25 +70,25 @@ export const features = {
   ik: feature("IK", "unity-animation", "Для персонажа проверь баланс тела и опору стоп. Настрой цели и ограничения IK. Проверь контакты и отсутствие скачков.", "Check character balance and foot planting. Set IK targets and constraints. Test contacts and continuity."),
   root: feature("Root Motion", "unity-animation", "Согласуй перенос корня с контроллером, исключи двойное движение.", "Match root displacement to the controller and prevent double movement."),
   nav: feature("Навигация", "unity-physics-movement", "Проверь пути, узкие проходы и недоступную цель. Ограничь частоту пересчёта.", "Check paths, narrow passages and unreachable targets. Bound repath frequency."),
-  combat: feature("Бой", "unity-script-architecture", "Настрой дальность, урон и перезарядку. Проверь уход цели и повторное попадание.", "Set reach, damage and cooldown. Check target loss and repeated hits."),
+  combat: feature("Бой", "unity-combat-system", "Настрой дальность, урон и перезарядку. Проверь уход цели и повторное попадание.", "Set reach, damage and cooldown. Check target loss and repeated hits."),
   terrain: feature("Рельеф и растительность", "unity-worldbuilding", "Размести растительность по высоте и уклону, сохрани свободными игровые маршруты.", "Scatter foliage by height and slope while keeping routes clear."),
   console: feature("Консоль и ссылки", "unity-mcp-orchestrator", "Проверь первую ошибку, Missing Scripts и ссылки префабов.", "Inspect the first error, missing scripts and prefab references."),
 };
 
 export type Feature = keyof typeof features;
 export const groups: Record<string, Feature[]> = {
-  "unity-ui": ["logic", "motion", "audio", "mobile", "pad", "locale", "matrix", "prefab"],
+  "unity-ui": ["visualOnly", "logic", "motion", "audio", "mobile", "pad", "locale", "matrix", "prefab"],
   "unity-code": ["integrate", "demo", "input", "physics", "animator", "fx", "audio", "hud", "progress", "tests", "perf"],
   "unity-video": ["timeline", "camera", "light", "fx", "audio", "hide", "mp4", "png"],
   pipeline: ["uv", "bake", "lod", "collider", "animator", "prefab", "integrate", "logic"],
   lookdev: ["light", "materials", "post", "perf"],
   animation: ["poses","poseLoop", "rig", "animator", "ik", "root", "audio", "input"],
-  debug: ["console", "physics", "perf", "tests"],
-  audit: ["console", "perf", "materials", "physics"],
-  game: ["physics", "light", "materials", "hud", "audio", "fx", "progress", "combat", "tests", "perf"],
-  world: ["materials", "terrain", "light", "post", "nav", "collider", "lod", "perf"],
-  character: ["rig", "poses", "physics", "animator", "ik", "root", "combat", "audio", "prefab"],
-  ai: ["nav", "combat", "animator", "audio", "tests", "perf"],
+  debug: ["diagnosis", "console", "physics", "perf", "tests"],
+  audit: ["overview", "console", "perf", "materials", "physics"],
+  game: ["prototype", "physics", "light", "materials", "hud", "audio", "fx", "progress", "combat", "tests", "perf"],
+  world: ["layout", "materials", "terrain", "light", "post", "nav", "collider", "lod", "perf"],
+  character: ["controls", "rig", "poses", "physics", "animator", "ik", "root", "combat", "audio", "prefab"],
+  ai: ["patrol", "nav", "combat", "animator", "audio", "tests", "perf"],
 };
 
 const core: Record<string, string[]> = {
@@ -123,6 +131,7 @@ for (const item of specialties) {
 
 const blenderSkills: Partial<Record<Feature, string>> = {
   light: "blender-lighting-lookdev", materials: "blender-pbr-materials", post: "blender-compositing",
+  prototype: "blender-game-prototype", layout: "blender-environment-kits", overview: "blender-qc-audit", diagnosis: "blender-core",
   poseLoop: "blender-loop-motion", poses: "blender-animation", rig: "blender-character-rigging", ik: "blender-character-rigging", root: "blender-animation",
   audio: "blender-video-editing", perf: "blender-game-optimization", physics: "blender-simulation",
 };
@@ -130,6 +139,7 @@ const blenderSkills: Partial<Record<Feature, string>> = {
 export function available(id: string, options: Options) {
   const unityOnly = ["file", "imported"].includes(options.choices.pipeline);
   return (groups[id] ?? []).filter(key => {
+    if (id === "unity-ui" && key === "logic" && effectiveKeys(id,options).has("visualOnly")) return false;
     if (multiEngine.includes(id) && options.engine === "blender") return !!blenderSkills[key];
     if (id === "pipeline" && unityOnly) return !["uv", "bake", "lod"].includes(key);
     if (id === "unity-code" && options.choices[id] === "code") return ["tests", "perf"].includes(key);
@@ -138,7 +148,8 @@ export function available(id: string, options: Options) {
 }
 
 export function selected(id: string, options: Options) {
-  return available(id, options).filter(key => options.modules[id]?.includes(key) &&
+  const keys = effectiveKeys(id,options);
+  return available(id, options).filter(key => keys.has(key) &&
     (options.save || (key !== "mp4" && key !== "png")));
 }
 
@@ -152,7 +163,7 @@ export function skillsFor(id: string, options: Options) {
   const auto = multiEngine.includes(id) && (options.engine === "both" || (options.engine === "auto" && !variants[id]));
   const variant = variants[id];
   const skills: (string | undefined)[] = selected(id, options).map(key => blender ? blenderSkills[key] ?? features[key].skill : features[key].skill);
-  if (auto) skills.push("blender-mcp", ...selected(id, options).map(key => blenderSkills[key]));
+  if (auto) skills.push("blender-mcp", ...selected(id, options).map(key => key === "prototype" ? undefined : blenderSkills[key]));
   skills.push(...suggested.keys());
   if (variant && (blender || auto) && !(id === "game" && auto)) skills.push(variant[0]);
   if (options.engine === "both" && variant) skills.push("blender-to-unity");
@@ -180,14 +191,18 @@ export function moduleSections(id: string, options: Options): Section[] {
   const skills = skillsFor(id, options).join(", ");
   const audit = id === "audit";
   const modes = choices[id];
-  const mode = modes?.find(([key]) => key === options.choices[id]) ?? modes?.[0];
-  const uiScope = id === "unity-ui" && options.modules[id]?.length === 0;
-  const fullScreen = id === "unity-ui" && ["logic", "motion", "matrix", "prefab"].every(k => options.modules[id]?.includes(k));
+  const chosen = picked(id,options).map(p=>p.choice).filter(Boolean);
+  const combined = allowsMultiple(id) && id !== "unity-ui";
+  const activeModes = modes?.filter(([key])=>combined ? chosen.includes(key) : key === options.choices[id]) ?? [];
+  if (!activeModes.length && modes?.length && !combined) activeModes.push(modes[0]);
+  const mode = activeModes.length > 0;
+  const uiScope = id === "unity-ui" && keys.includes("visualOnly");
+  const fullScreen = id === "unity-ui" && ["logic", "motion", "matrix", "prefab"].every(k => keys.some(key=>key===k));
   const editor = multiEngine.includes(id) && ["unity", "blender"].includes(options.engine) ? options.engine : "";
   const shot = id === "unity-video" ? [(options.duration || 10) + " s", options.fps + " fps", options.resolution].join(" · ") : "";
-  const summary = (index: 1 | 2) => [mode?.[index], editor, shot, id === "pipeline" && options.choices.platform].filter(Boolean).join(" · ");
+  const summary = (index: 1 | 2) => [activeModes.map(row=>row[index]).join(" + "), editor, shot, id === "pipeline" && options.choices.platform].filter(Boolean).join(" · ");
   const auditLabels: Partial<Record<Feature, string>> = {
-    console: "Console and missing references", perf: "Performance", materials: "Materials", physics: "Physics",
+    overview: "General overview", console: "Console and missing references", perf: "Performance", materials: "Materials", physics: "Physics",
   };
   const blenderText: Partial<Record<Feature, [string,string]>> = {
     perf: ["Сравни плотность сетки и скорость просмотра до и после.", "Compare mesh density and viewport performance before and after."],
@@ -195,13 +210,13 @@ export function moduleSections(id: string, options: Options): Section[] {
     audio: ["Проверь синхронизацию звука на таймлайне.", "Check audio sync on the timeline."],
     physics: ["Проверь коллизии и физику в сцене.", "Check collisions and physics in the scene."],
   };
-  const lines = (lang: "ru" | "en") => keys.map(k =>
+  const lines = (lang: "ru" | "en") => keys.filter(k=>k !== "visualOnly").map(k =>
     "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : (editor === "blender" && blenderText[k]?.[lang === "ru" ? 0 : 1]) || features[k][lang])).join("\n");
   return [s("МОДУЛИ И СКИЛЛЫ", "MODULES AND SKILLS",
     (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : freedom(id,options) ? "Сохрани выбранный результат, самостоятельно подбери методы." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
-    "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.3 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
+    (!options.save && keys.includes("progress") ? "\nПроверяй сохранение и загрузку в памяти, не записывай файлы." : "") + (activeModes.length > 1 ? "\nВыполни все отмеченные варианты вместе. Для разных объектов или сцен создай отдельные варианты и проверь каждый." : "") + "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.3 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +
     ". Учитывай редактор и версию. Если скилл или пакет недоступен, используй доступный аналог, отметь ограничения. Не устанавливай пакеты без явного задания.",
     (mode || shot ? "Selected mode: " : "") + summary(2) + (fullScreen ? "\nBuild a complete screen, wire actions and test the full flow. Reuse an existing screen for updates." : "") + (uiScope ? "\nVisual design only. Preserve existing actions and bindings, do not add gameplay logic." : "") + (editor ? " — work only in this editor and skip instructions for the other." : "") + "\n" + (audit ? "Read only. Prioritise selected areas." : freedom(id,options) ? "Preserve the selected outcome and choose methods independently." : "Complete the base task and selected extras. Only add other work if explicitly requested.") +
-    "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.3 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
+    (!options.save && keys.includes("progress") ? "\nTest saving and loading in memory without writing files." : "") + (activeModes.length > 1 ? "\nDeliver all selected modes together. For distinct objects or scenes create and check each variant separately." : "") + "\n" + lines("en") + "\nCheck python3 mcp.py skills (v6.3 also supports check-skills <names>) and load relevant entries via python3 mcp.py skill <name>: " + skills +
     ". Match editor and version. If unavailable, use an available alternative and report limits. Install packages only if explicitly requested.")];
 }
