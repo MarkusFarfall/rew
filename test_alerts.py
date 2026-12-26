@@ -22,6 +22,17 @@ class Alerts(unittest.TestCase):
         self.assertEqual(self.m.events[0]["kind"],"done")
         self.assertFalse(self.m.runs)
 
+    def test_three_minutes(self):
+        from desktop.agent_alerts import TONES
+        self.m.started=True
+        self.m.configure(dict(enabled=True,minutes=3,tones={"quiet":"drop","lost":"off","reply":"invalid"}))
+        self.assertEqual(self.m.options["tones"],{"quiet":"drop","lost":"off"})
+        self.advance(0,177)
+        self.assertFalse(self.m.events)
+        self.advance(180,420)
+        self.assertEqual([x["kind"] for x in self.m.events],["quiet"])
+        self.assertEqual(len(set(map(sound,TONES))),6)
+
     def test_long_call(self):
         self.m.signal("start",run="a",now=0)
         self.advance(0, 1797)

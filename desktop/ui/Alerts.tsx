@@ -40,6 +40,17 @@ export function Alerts({model,feed,open}:Props) {
       <button onClick={()=>act("alarm_test")}><Volume2/>Проверить сигнал</button>
       {alerts && <button onClick={()=>act("alarm_mute")}>{feed?.muted?"Возобновить":"Тишина на 30 минут"}</button>}
     </div>
+    <details className="tone-panel"><summary>Звуки по событиям · 6 сигналов</summary>
+      <p>Кнопка с динамиком проигрывает пример даже при выключенных уведомлениях.</p>
+      {Object.entries({quiet:["Нет запросов · "+options.minutes+" мин","echo"],lost:["Мост отключился","drop"],back:["Агент вернулся","dew"],done:["Задача завершена","rise"],blocked:["Агенту нужна помощь","pulse"],reply:["Ответ в диалоге","glass"],long:["Долгая операция","pulse"],image:["Новое превью","dew"],progress:["Прогресс","glass"]}).map(([id,[label,fallback]])=>{
+        const tone=options.tones[id]||fallback
+        return <div key={id} className="tone-row"><span>{label}</span>
+          <select aria-label={label} value={tone} onChange={e=>change({...options,tones:{...options.tones,[id]:e.target.value}})}>
+          {Object.entries({echo:"Эхо",glass:"Стекло",rise:"Взлёт",drop:"Спуск",pulse:"Пульс",dew:"Капля",off:"Без звука"}).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
+          <button disabled={tone==="off"} aria-label={"Послушать · "+label} onClick={()=>call("tone_preview",{tone}).catch(e=>set(String(e)))}><Volume2/></button></div>
+      })}
+      <button onClick={()=>change({...options,tones:{}})}>Вернуть стандартные звуки</button>
+    </details>
     <p role="status">{feed?.error || model.alarmError || msg}</p>
     {latest.length>0 && <details><summary>Последние уведомления · {latest.length}</summary>
       {latest.map(e=><div key={e.id} className="line">

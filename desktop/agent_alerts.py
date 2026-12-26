@@ -24,21 +24,30 @@ TITLES = {
 }
 
 
+TONES={
+    "echo":[(0,810),(.17,540),(.43,540)],
+    "glass":[(0,740),(.07,990)],
+    "rise":[(0,620),(.13,930),(.28,1240)],
+    "drop":[(0,485),(.12,365),(.29,243)],
+    "pulse":[(0,430),(.11,430),(.32,430),(.43,430)],
+    "dew":[(0,1030),(.09,1390)],
+}
+DEFAULTS=dict(quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
+
 def sound(kind):
-    # Short synthetic two-pulse UI sound with a decaying glass-like overtone.
-    alarm = kind in ("quiet","long","lost","blocked","test")
+    tone=DEFAULTS.get(kind,kind)
+    notes=TONES[tone]
     rate = 22050
     raw = bytearray()
     for i in range(int(rate * .93)):
         t = i / rate
         v = 0
-        for start, freq in ([(0,810),(.17,540),(.43,540)] if alarm else
-                            [(0,620),(.13,930)] if kind=="done" else [(0,740),(.07,990)]):
+        for start,freq in notes:
             x = t - start
             if x < 0:
                 continue
             phase = math.tau * freq * (x + .0007*(1-math.exp(-45*x)))
-            v += min(1,x*220)*math.exp(-10*x)*(math.sin(phase)+.22*math.sin(2.07*phase))
+            v += min(1,x*220)*math.exp(-(23 if tone=="pulse" else 16 if tone=="dew" else 10)*x)*(math.sin(phase)+.22*math.sin(2.07*phase))
         raw.extend(struct.pack("<h",int(v*9300)))
     buf = io.BytesIO()
     with wave.open(buf,"wb") as w:
@@ -116,6 +125,8 @@ class Monitor:
             minutes=q.get("minutes",8)
             self.options=dict(enabled=q.get("enabled") is True,minutes=minutes if minutes in (3,5,8,15,30) else 8,
                               audio=q.get("audio",True) is True,updates=q.get("updates") is True)
+            selected=q.get("tones",{})
+            self.options["tones"]={k:v for k,v in selected.items() if k in DEFAULTS and v in (*TONES,"off")}
             if not self.started:
                 for fn in (self.watch,self.deliver):
                     threading.Thread(target=fn,daemon=True).start()
@@ -213,17 +224,21 @@ class Monitor:
         while True:
             event,ts=self.outbox.get()
             now=time.monotonic()
+            preview=event["kind"]=="preview"
             if event["kind"] in ("quiet","long") and not any(r["task"]==event["task"] and r["warning"] for r in self.status()["runs"]):
                 continue
-            if event["kind"]!="test" and (not self.options["enabled"] or now<self.muted or now-ts>40):
+            if not preview and event["kind"]!="test" and (not self.options["enabled"] or now<self.muted or now-ts>40):
                 continue
-            if self.options["audio"]:
+            key="quiet" if event["kind"]=="test" else event["kind"]
+            tone=event["tone"] if preview else self.options.get("tones",{}).get(key,DEFAULTS[key])
+            if tone!="off" and (preview or self.options["audio"]):
                 try:
                     import winsound
-                    winsound.PlaySound(sound(event["kind"]),winsound.SND_MEMORY)
+                    winsound.PlaySound(sound(tone),winsound.SND_MEMORY)
                 except Exception:
                     self.error="Не удалось воспроизвести сигнал. Проверьте вывод звука Windows."
             try:
+                if preview:continue
                 popup(event["title"],event["hint"])
             except Exception:
                 self.error="Windows не показала окно. Проверьте доступ к PowerShell. Лента событий доступна в Studio."

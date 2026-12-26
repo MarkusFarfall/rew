@@ -883,3 +883,8 @@ main.chat-page > header {
 .list .work-entry button:last-child:hover {
   border-color: var(--accent);
 }
+
+.tone-panel summary{cursor:pointer;color:var(--accent);padding-block:10px}
+.tone-row{display:grid;grid-template-columns:1fr 140px 44px;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:13px}
+.tone-row button{justify-content:center;padding:8px}
+.tone-row select{width:100%;margin:0}
