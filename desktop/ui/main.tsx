@@ -458,7 +458,7 @@ function App() {
           />
         ) : null}
         <div hidden={page !== 4 || manual}>
-          <NewTask
+          <NewTask vault={call}
             key={source?.id + ":" + source?.rev}
             desktop
             source={source}

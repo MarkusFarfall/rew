@@ -234,3 +234,30 @@
     padding: 16px 12px;
   }
 }
+.nyx-key {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 10px 0 6px;
+}
+.newtask .nyx-key input {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+  padding: 10px;
+  font: inherit;
+}
+.newtask button.nyx-run {
+  background: #6952cb;
+  color: white;
+}
+.newtask .nyx [role="alert"] {
+  color: #e77b54;
+}
+.nyx p {
+  overflow-wrap: anywhere;
+}

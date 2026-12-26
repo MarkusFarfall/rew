@@ -20,6 +20,9 @@ import {
   TaskSource,
 } from "./tasks";
 import "./new-task.css";
+import { usePlanner } from "./Planner";
+import { sensitive } from "./nyx";
+import routes from "./routes.json";
 
 const examples = [
   [
@@ -45,6 +48,7 @@ type Props = {
   connected: boolean;
   canRemember: boolean;
   desktop?: boolean;
+  vault?: (action: string, fields?: object) => Promise<string>;
   en?: boolean;
   manual: () => void;
   submit: (text: string, id: string, spec: Spec) => Promise<void>;
@@ -79,7 +83,18 @@ export default function NewTask(p: Props) {
     p.source,
     refs,
   );
-  const plan = route(task, o),
+  const ai = usePlanner(spec, p.vault);
+  const h = ai.hints;
+  if (h) spec.hints = h;
+  const plan = h
+      ? {
+          engine: h.editor,
+          mode: h.mode,
+          candidates: routes.filter((r) =>
+            r.skills.some((k) => h.skills.includes(k)),
+          ),
+        }
+      : route(task, o),
     audit = o.mode === "audit";
   const signature = JSON.stringify(spec);
   useEffect(() => {
@@ -125,7 +140,9 @@ export default function NewTask(p: Props) {
     );
   }
   async function send() {
-    if (!task.trim()) return;
+    if (!task.trim() || ai.pending) return;
+    if (ai.containsKey || sensitive(task))
+      return notify("Уберите ключи из задания.");
     if (
       p.connection?.trim() &&
       !/^(?:MCP-CONNECT\s+)?https?:\/\/[^\s#]+#[\w-]{16,}$/.test(
@@ -270,10 +287,11 @@ export default function NewTask(p: Props) {
             : "Добавьте референсы в разделе «Файлы»."}
         </div>
       )}
-      {task.trim() && (
+      {ai.panel}
+      {task.trim() && !ai.pending && (
         <div className="nt-route">
           <div>
-            <strong>Предварительный подбор</strong>
+            <strong>{h ? "Подбор Nyxos" : "Предварительный подбор"}</strong>
             <span>
               {labels[plan.engine]} · {labels[plan.mode]}
             </span>
@@ -354,11 +372,11 @@ export default function NewTask(p: Props) {
         />
       )}
       <div className="nt-actions">
-        <button disabled={busy || !task.trim()} onClick={send}>
+        <button disabled={busy || !task.trim() || ai.pending} onClick={send}>
           <Copy />
           {p.connected ? "Скопировать задание" : "Копировать без подключения"}
         </button>
-        <button onClick={() => view(!show)}>
+        <button disabled={ai.pending} onClick={() => view(!show)}>
           <Eye />
           {show ? "Скрыть" : "Просмотр"}
         </button>
@@ -372,7 +390,9 @@ export default function NewTask(p: Props) {
             ? "Для работы с редактором подключите мост перед копированием."
             : "Передавайте подключение только доверенному агенту.")}
       </p>
-      {show && <pre>{brief(spec, id, "•••", p.en)}</pre>}
+      {show && !ai.pending && !ai.containsKey && !sensitive(task) && (
+        <pre>{brief(spec, id, "•••", p.en)}</pre>
+      )}
     </div>
   );
 }

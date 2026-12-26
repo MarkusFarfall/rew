@@ -436,9 +436,46 @@ def import_files(q):
     threading.Thread(target=copy, daemon=True).start()
 
 
+def nyx_key(q):
+    # Private Studio IPC only. Never include this in Workspace, status or exports.
+    path = CONFIG / "nyxos.dpapi"
+    if q["action"] == "nyx_delete":
+        path.unlink(missing_ok=True)
+        return
+    save = q["action"] == "nyx_save"
+    if not save and not path.exists():
+        return ""
+    if save and not re.fullmatch(r"[!-~]{12,512}", q["key"]):
+        raise ValueError("Проверьте ключ Nyxos")
+    raw = q["key"].encode() if save else path.read_bytes()
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint32), ("ptr", ctypes.c_void_p)]
+
+    buffer = ctypes.create_string_buffer(raw)
+    src = Blob(len(raw), ctypes.addressof(buffer))
+    dst = Blob()
+    lib = ctypes.windll.crypt32
+    fn = lib.CryptProtectData if save else lib.CryptUnprotectData
+    if not fn(ctypes.byref(src), None, None, None, None, 1, ctypes.byref(dst)):
+        raise ValueError("Windows не смогла обработать ключ Nyxos")
+    try:
+        data = ctypes.string_at(dst.ptr, dst.size)
+        if not save:
+            return data.decode("ascii")
+        CONFIG.mkdir(exist_ok=True, parents=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.ptr))
+
+
 def command(q):
     global legacy, generation
     action = q["action"]
+    if action in ("nyx_save", "nyx_read", "nyx_delete"):
+        return nyx_key(q)
     if action == "trace":
         return trace_feed.query(q)
     if action == "status":

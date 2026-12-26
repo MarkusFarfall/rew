@@ -34,6 +34,12 @@ with tempfile.TemporaryDirectory() as t:
         return out["value"]
 
     try:
+        assert not ask("nyx_read")
+        ask("nyx_save", key="sk-placeholder-test-only")
+        assert ask("nyx_read") == "sk-placeholder-test-only"
+        assert b"sk-placeholder" not in (Path(t)/"config/nyxos.dpapi").read_bytes()
+        ask("nyx_delete")
+        assert not ask("nyx_read")
         assert len(ask("skills")) == 120
         assert ask("skill", name=ask("skills")[0])
         opts = ask("status")["options"]

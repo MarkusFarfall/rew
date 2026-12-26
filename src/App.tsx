@@ -525,7 +525,7 @@ export default function App() {
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
         <div className="kit-options">
-          <a className="kit-link" href="https://github.com/MarkusFarfall/rew/releases/tag/studio-v2.0.0" target="_blank" rel="noopener noreferrer">{icons.download} Bridge Studio · Windows x64</a>
+          <a className="kit-link" href="https://github.com/MarkusFarfall/rew/releases/tag/studio-v2.1.0" target="_blank" rel="noopener noreferrer">{icons.download} Bridge Studio · Windows x64</a>
           <p className="mcp-sub">Приложение с генератором промтов, проектами и обменом файлами. Выбери Setup или распакуй Portable и открой Bridge Studio.exe. Для скачивания нужен доступ к репозиторию на GitHub. Комплект со START.bat ниже работает отдельно.</p>
           <a className="kit-link" href={agentData} download="mcp-agent-v8.0.zip">{icons.download} Для агента · 8.0</a>
           <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 08:55 UTC.</p>

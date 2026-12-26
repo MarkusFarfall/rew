@@ -66,3 +66,41 @@ assert.equal(
   ),
   false,
 );
+const ai = {};
+new Function(
+  "module",
+  require("esbuild").buildSync({
+    entryPoints: ["src/nyx.ts"],
+    bundle: true,
+    platform: "node",
+    write: false,
+  }).outputFiles[0].text,
+)(ai);
+const { cost, requestFor, parseHints, sensitive } = ai.exports;
+const fixed = specification(
+  "fix",
+  { ...initial, engine: "unity", mode: "edit" },
+  { id: "hidden", rev: 1, title: "secret" },
+  ["private.png"],
+);
+assert(
+  !/hidden|private.png/.test(
+    JSON.stringify(requestFor(fixed, "glm-5.3-flash")),
+  ),
+);
+assert.deepEqual(
+  parseHints(
+    JSON.stringify({
+      editor: "both",
+      mode: "create",
+      skills: ["unity-vfx", "unity-vfx", "fake", "blender-modeler"],
+    }),
+    fixed,
+  ),
+  { editor: "unity", mode: "edit", skills: ["unity-vfx"] },
+);
+assert.throws(() => parseHints('{"skills":["fake"]}', fixed));
+assert(sensitive("MCP-CONNECT https://example.invalid"));
+assert(sensitive("sk-example-placeholder"));
+assert.equal(cost("claude-haiku-5-5", 1500, 250), 0.000275);
+assert.equal(cost("glm-5.3-flash", 1500, 250), 0.00035);

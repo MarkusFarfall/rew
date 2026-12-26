@@ -1,6 +1,6 @@
 {
   "productName": "Bridge Studio",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "com.markusfarfall.bridge-studio",
   "build": { "frontendDist": "web" },
   "app": {
@@ -18,7 +18,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost blob: data:; img-src 'self' data: blob:; media-src data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "csp": "default-src 'self'; connect-src https://api.nyxos.shop/v1/messages ipc: http://ipc.localhost blob: data:; img-src 'self' data: blob:; media-src data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'",
       "capabilities": [
         {
           "identifier": "main",
