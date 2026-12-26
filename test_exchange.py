@@ -1,0 +1,50 @@
+import os, threading, tempfile, urllib.request, unittest
+from unittest.mock import patch
+from pathlib import Path
+import bridge_proxy as proxy, exchange, mcp
+
+
+class TransferTest(unittest.TestCase):
+    def test_resume(self):
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, MCP_BRIDGE_HOME=td):
+            root = Path(td)
+            class Handler(proxy.BridgeHandler):
+                cfg = {"token": "test-key"}
+            with proxy.BridgeServer(("127.0.0.1", 0), Handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                url = "http://127.0.0.1:" + str(server.server_port)
+                def run(*args, token="test-key"):
+                    exchange.transfer(url, token, list(map(str,args)), mcp.NoRedirect)
+                try:
+                    src = root / "asset.bin"
+                    src.write_bytes(os.urandom(129 * 1024**2 + 17))
+                    name = exchange.digest(src) + ".bin"
+                    dest = root / "out.bin"
+                    with self.assertRaisesRegex(ValueError, "401"):
+                        run("get", name, dest, token="wrong")
+                    with self.assertRaisesRegex(ValueError, "400"):
+                        run("get", "../asset.bin", dest)
+                    original = urllib.request.OpenerDirector.open
+                    seen = []
+                    def interrupt(self, req, **kw):
+                        if req.get_header("X-action") in ("put", "read"):
+                            seen.append(int(req.get_header("X-offset")))
+                            if len(seen) == 4:
+                                raise ConnectionResetError()
+                        return original(self, req, **kw)
+                    for args in [("put", src), ("get", name, dest)]:
+                        seen.clear()
+                        with patch.object(urllib.request.OpenerDirector, "open", interrupt):
+                            with self.assertRaises(ConnectionResetError):
+                                run(*args)
+                            run(*args)
+                            self.assertEqual(seen[4], 3 * exchange.CHUNK)
+                    self.assertEqual(exchange.digest(src), exchange.digest(dest))
+                    with self.assertRaises(ValueError):
+                        run("get", name, dest)
+                finally:
+                    server.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -261,11 +261,11 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-icon">{icons.logo}</span>
-          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.3</span></div>
+          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.5</span></div>
         </div>
         <div className="topbar-actions">
-          <button className="kit-link" aria-label="Скачать MCP 6.3" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>
-            {icons.download}<span>Скачать MCP 6.3</span>
+          <button className="kit-link" aria-label="Скачать MCP 6.5" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>
+            {icons.download}<span>Скачать MCP 6.5</span>
           </button>
           <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
           <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
@@ -439,8 +439,8 @@ export default function App() {
                     <details className="options-box">
                       <summary>Архив для агента</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 07:48 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
-                      <a className="kit-link" href={agentData} download="mcp-agent-v6.4.zip">{icons.download} ZIP для агента 6.4</a>
+                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 07:53 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
+                      <a className="kit-link" href={agentData} download="mcp-agent-v6.5.zip">{icons.download} ZIP для агента 6.5</a>
                     </details>
                   </div>
                 </div>
@@ -513,14 +513,14 @@ export default function App() {
       </dialog>
       <dialog onClick={closeOutside} ref={guide} className="modal" aria-labelledby="guideTitle">
         <div className="modal-head">
-          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.3</h2>
+          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.5</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
         <div className="kit-options">
-          <a className="kit-link" href={agentData} download="mcp-agent-v6.4.zip">{icons.download} Для агента · 6.4</a>
-          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 07:48 UTC.</p>
-          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.3.zip">{icons.download} Для ПК · Windows</a>
-          <p className="mcp-sub">Полный комплект со START.bat. Если мост 6.0–6.3 уже работает, переустановка не нужна.</p>
+          <a className="kit-link" href={agentData} download="mcp-agent-v6.5.zip">{icons.download} Для агента · 6.5</a>
+          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 07:53 UTC.</p>
+          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.5.zip">{icons.download} Для ПК · Windows</a>
+          <p className="mcp-sub">Полный комплект со START.bat. Для передачи файлов распакуй 6.5 в новую папку, останови старый мост и запусти новый START.bat. Папка обмена — %APPDATA%\mcp-bridge\exchange.</p>
         </div>
         <Guide />
       </dialog>

@@ -5,9 +5,9 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 FULL = ROOT / "mcp-bridge-kit-v6.3.zip"
-AGENT = ROOT / "mcp-agent-v6.4.zip"
+AGENT = ROOT / "mcp-agent-v6.5.zip"
 PREFIX = "mcp-bridge-kit-v6/mcp-bridge/"
-BRIEF = """# MCP Agent 6.4 вЂ” Python 3.10+, standard library
+BRIEF = """# MCP Agent 6.5 вЂ” Python 3.10+, standard library
 
 Extract into a new private directory. Work from the directory containing this file and mcp.py.
 The Windows bridge runs separately on the user's PC. Do not start a proxy or install an editor here.
@@ -17,6 +17,10 @@ Do not include the connection line in task.txt, shell history, reports or artifa
 The client creates local state including .env. Never share or re-zip this working directory.
 Deliver only requested outputs from a separate location. Use a fresh extraction for each user.
 Single editor: add --backend blender or --backend unity to each online command, including connect.
+Bridge 6.5 only: python mcp.py file put LOCAL prints the PC path and SHA-256.
+For exports write a unique simple name like asset_123.glb in %APPDATA%\\mcp-bridge\\exchange on the PC
+(or MCP_BRIDGE_HOME/exchange), then python mcp.py file get asset_123.glb LOCAL.
+Only transfer authorized assets. Repeat the same command after disconnect to resume. Never store credentials there.
 For independent Unity reads use batch --unity @reads.json (one batch_execute request, no fallback replay).\nUse a JSON array of objects with tool and arguments. Use batch --serial @steps.json for ordered calls. A failure stops subsequent steps, without rollback.
 Use qc for a Blender summary without writing reports. Only use qc --report when saving is allowed.
 Simulation sampling is opt-in via qc --simulate. QC may sample animation frames; use scene for strict observation.
@@ -31,6 +35,7 @@ def build():
     with ZipFile(FULL) as src:
         files = {name[len(PREFIX):]: src.read(name) for name in src.namelist()
                  if name.startswith(PREFIX + "skills/") and not name.endswith("/")}
+        files["exchange.py"] = (ROOT / "exchange.py").read_bytes().replace(b"\r\n", b"\n")
         files["mcp.py"] = (ROOT / "mcp.py").read_bytes().replace(b"\r\n", b"\n")
         brief = src.read(PREFIX + "AGENT_BRIEF.md").decode("utf8")
         files["AGENT_BRIEF.md"] = (BRIEF + brief[brief.index("## Connect"):]).encode("utf8")
@@ -41,6 +46,15 @@ def build():
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             archive.writestr(info, files[name], compress_type=ZIP_DEFLATED, compresslevel=9)
+    kit = ROOT / "mcp-bridge-kit-v6.5.zip"
+    with ZipFile(FULL) as src, ZipFile(kit, "w") as archive:
+        updates = {PREFIX + k: v for k, v in files.items() if not k.startswith("skills/")}
+        updates[PREFIX + "bridge_proxy.py"] = (ROOT / "bridge_proxy.py").read_bytes().replace(b"\r\n", b"\n")
+        launcher = src.read(PREFIX + "START.bat")
+        updates[PREFIX + "START.bat"] = launcher[:launcher.index(b"if exist .bridge")] + launcher[launcher.index(b"echo [*] Open Blender"):]
+        for name in sorted(set(src.namelist()) | set(updates)):
+            data = updates[name] if name in updates else src.read(name)
+            archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED, compresslevel=9)
     print(AGENT.name, AGENT.stat().st_size, sha256(AGENT.read_bytes()).hexdigest())
 
 
