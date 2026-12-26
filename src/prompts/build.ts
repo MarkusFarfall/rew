@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/81743aa4009e4262b900/mcp-agent-v9.1.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/0d3affc663394e699c9e/mcp-agent-v9.2.zip";
 
-export const KIT_SHA256 = "70b50fa887728002d9f004c8ad761374da20ce10a57a5efce0eee801d4e39373";
+export const KIT_SHA256 = "d85da3ecb709e26ae1ff9e130b78c832a0bf0ae9ac4d7f3f7668028f9355944a";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -81,8 +81,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
         : { ru: "На мосте 7.x / 8.x / 9.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
             en: "On bridge 7.x / 8.x / 9.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v9.1.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v9.1.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v9.2.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v9.2.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

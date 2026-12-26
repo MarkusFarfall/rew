@@ -495,12 +495,21 @@ def command(q):
             return ""
         versions=[tuple(map(int,m.groups())) for r in json.loads(result.stdout) if (m:=re.fullmatch(r"studio-v(\d+)\.(\d+)\.(\d+)",r["tagName"]))]
         return ".".join(map(str,max(versions))) if versions else ""
+    if action=="report":
+        if legacy or not DB.exists():raise ValueError("Нет локального журнала")
+        directory=ROOT/"logs"
+        directory.mkdir(exist_ok=True)
+        path=directory/("diagnostics-"+time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3)+".json")
+        with path.open("x",encoding="utf8") as file:
+            json.dump(services.diagnostics(DB,q["id"],1000),file,indent=2)
+        return str(path)
     if action == "dialog":
         import dialog
         if legacy or not DB.exists():
             raise ValueError("Диалог доступен на собственном мосте Studio 3")
         info=dialog.studio(DB,q)
         info["timeline"]=services.timeline(DB,q["id"])
+        info["diagnostics"]=services.diagnostics(DB,q["id"])
         return info
     if action == "trace":
         return trace_feed.query(q)

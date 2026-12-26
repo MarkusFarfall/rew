@@ -291,8 +291,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "9.1"}
-          <span>v3.1.1</span>
+          MCP Bridge {external ? s.version : "9.2"}
+          <span>v3.2.0</span>
         </div>
       </aside>
       <main>

@@ -29,6 +29,19 @@ type Thread = {
     files?: string[];
     requirements?: string[];
   };
+  diagnostics?: {
+    started: number | null;
+    calls: {
+      id: number;
+      started: number;
+      status: string;
+      tool: string;
+      seconds: number | null;
+      http: number | null;
+      request_bytes: number | null;
+      reason: string | null;
+    }[];
+  };
   timeline?: {
     rev: number;
     ts: number;
@@ -39,6 +52,78 @@ type Thread = {
   messages: Message[];
   pending: number[];
 };
+function Diagnostics({ task }: { task: Thread }) {
+  const [only, filter] = useState(false),
+    [path, set] = useState("");
+  const d = task.diagnostics;
+  const calls = d?.calls || [];
+  const latest = calls[0];
+  const idle = latest
+    ? Math.max(0, Math.floor((Date.now() - latest.started) / 60000))
+    : 0;
+  return (
+    <div className="nt-plan">
+      {d?.started && task.data.state === "active" && (
+        <p>
+          С начала сессии · {Math.floor((Date.now() - d.started) / 60000)} мин.{" "}
+          {latest && "Последний вызов начат " + idle + " мин назад."}{" "}
+          {idle >= 10 &&
+            latest.status !== "running" &&
+            "Нет новых вызовов. Если чат закрылся, откройте «Мои работы» → «Продолжить в чате»."}
+        </p>
+      )}
+      <div className="controls">
+        <button aria-pressed={only} onClick={() => filter(!only)}>
+          {only ? "Все вызовы" : "Только сбои"}
+        </button>
+        <button
+          onClick={() =>
+            call<string>("report", { id: task.id })
+              .then(set)
+              .catch((e) => set(String(e)))
+          }
+        >
+          Сохранить отчёт JSON
+        </button>
+      </div>
+      <p>
+        {path ||
+          "Последние 80 вызовов. В отчёте до 1000 записей без кода, ответов и переписки."}
+      </p>
+      {calls
+        .filter((c) => !only || ["failed", "unknown"].includes(c.status))
+        .map((c) => (
+          <article
+            key={c.id}
+            style={{
+              padding: "10px 0",
+              borderBottom: "1px solid var(--border)",
+            }}
+          >
+            <b>
+              {new Date(c.started).toLocaleTimeString("ru")} · {c.tool}
+            </b>
+            <p>
+              {
+                (
+                  {
+                    returned: "Ответ получен",
+                    failed: "Ошибка",
+                    running: "Выполняется",
+                    unknown: "Результат неизвестен",
+                  } as Record<string, string>
+                )[c.status]
+              }{" "}
+              {c.seconds != null && " · " + c.seconds + " с"}{" "}
+              {c.http ? " · HTTP " + c.http : ""}{" "}
+              {c.request_bytes != null && " · " + c.request_bytes + " Б"}{" "}
+              {c.reason && c.reason !== "ok" ? " · " + c.reason : ""}
+            </p>
+          </article>
+        ))}
+    </div>
+  );
+}
 function Preview({ name }: { name: string }) {
   const [src, set] = useState("");
   useEffect(() => {
@@ -65,7 +150,7 @@ export function Updates({ running }: { running: boolean }) {
   }, []);
   return typeof v === "string" &&
     v &&
-    v.localeCompare("3.1.1", undefined, { numeric: true }) > 0 ? (
+    v.localeCompare("3.2.0", undefined, { numeric: true }) > 0 ? (
     <p className="warn">
       Доступна Studio {v}{" "}
       {running ? (
@@ -269,7 +354,7 @@ export default function Dialog({
                 })}
               </details>
               <div className="switcher">
-                {["Диалог", "Этапы", "Превью"].map((label) => (
+                {["Диалог", "Этапы", "Превью", "Диагностика"].map((label) => (
                   <button
                     key={label}
                     aria-pressed={label === tab}
@@ -279,7 +364,9 @@ export default function Dialog({
                   </button>
                 ))}
               </div>
-              {tab === "Этапы" ? (
+              {tab === "Диагностика" ? (
+                <Diagnostics key={id} task={t} />
+              ) : tab === "Этапы" ? (
                 <div className="timeline">
                   {t.timeline?.map((r) => (
                     <article key={r.rev}>

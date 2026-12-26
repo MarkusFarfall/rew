@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v9.1.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v9.2.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -162,6 +162,8 @@ with tempfile.TemporaryDirectory() as t:
                     assert ask("summary", id="plane")["data"]["verified"] == "scene inspected"
                     assert any(a["reply"] for a in ask("activity"))
                     assert len(ask("dialog",id="plane")["timeline"])>=4
+                    report=Path(ask("report",id="plane")).read_text()
+                    assert token not in report and "unity.manage_scene" in report and "request_bytes" in report
                     print("Client resume OK")
                 body = dict(
                     op="save",

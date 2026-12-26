@@ -38,6 +38,23 @@ class Sessions(unittest.TestCase):
         with self.assertRaises(ValueError):
             dialog.studio(self.path,dict(post,nonce="3"*24))
 
+    def test_recovery_report(self):
+        import dialog
+        from desktop.services import diagnostics
+        self.send("begin",spec=self.spec,run="a"*32)
+        self.send("mark",run="a"*32,rev=2,data=self.progress,update="mark1")
+        dialog.studio(self.path,dict(id="plane",kind="change",text="add trees",nonce="1"*24))
+        self.send("post",run="a"*32,kind="reply",text="will do",nonce="2"*24,parent=1)
+        receipt=sessions.record(self.db,"a"*32,"unity",b'{"method":"tools/call","params":{"name":"execute_code","arguments":{"code":"PRIVATE"}}}')
+        sessions.settle(self.db,receipt,b'{"error":{"message":"CS1234 PRIVATE"}}',200,True)
+        report=diagnostics(self.path,"plane")
+        self.assertNotIn("PRIVATE",json.dumps(report))
+        self.assertEqual(report["calls"][0]["reason"],"CS1234")
+        for letter in "bc":
+            data=self.send("resume",run=letter*32)["handoff"]
+            self.assertEqual(data["conversation"][0]["body"],"add trees")
+            self.assertEqual(data["activity_since_checkpoint"][0]["calls"],1)
+
     def test_interruption(self):
         self.send("prepare", spec=self.spec)
         self.assertEqual(self.send("summary")["data"]["state"], "prepared")

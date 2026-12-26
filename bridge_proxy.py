@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "9.1"
+BRIDGE_VERSION = "9.2"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -556,6 +556,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 return self._json(409,{"error":"Session inactive or storage unavailable; inspect before retrying"})
         observer = getattr(self, "observer", None)
         trace = observer.begin(self, backend, body) if observer else None
+        cause = ""
         captured, complete, status_code = bytearray(), False, 0
         conn = http.client.HTTPConnection(sp.hostname or "127.0.0.1", sp.port or 80, timeout=185)
         try:
@@ -574,10 +575,12 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                     captured.extend(chunk[:262145-len(captured)])
                 self.wfile.write(chunk)
             complete = len(captured) <= 262144
+            if not complete: cause="large_response"
             log(f"{backend:7} {method:6} -> {resp.status} ({int((time.monotonic() - started) * 1000)} ms)")
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            cause="connection_reset"
         except Exception as exc:
+            cause="timeout" if isinstance(exc, TimeoutError) else "transport"
             log(f"Proxy error ({backend}): {exc}")
             if not sent:
                 self._json(502, {"error": f"{backend} is unreachable: {exc}"})
@@ -585,7 +588,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             conn.close()
             if receipt:
                 try:
-                    sessions.settle(self.server.journal, receipt, captured, status_code, complete)
+                    sessions.settle(self.server.journal, receipt, captured, status_code, complete,cause)
                 except Exception:
                     log("Could not confirm operation receipt")
             if trace:

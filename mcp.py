@@ -14,7 +14,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 9.1, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 9.2, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
@@ -209,7 +209,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "9.1"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "9.2"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -748,6 +748,11 @@ def main() -> None:
             if RUN_PATH.exists() and args[0]!="connect" and args[:2]!=["session","inbox"]:
                 try:
                     local=load_json(RUN_PATH,{})
+                    minutes=int((time.time()-local.get("started",time.time()))/60)
+                    age=int((time.time()-local.get("marked",time.time()))/60)
+                    if minutes>=40 or age>=7:
+                        tip="HANDOFF NOW: persist verified files, remaining tasks and blockers" if minutes>=55 else "Stop expanding scope; save and verify now" if minutes>=50 else "Deliver a working baseline and checkpoint" if minutes>=45 else "Checkpoint with session mark and preserve source scripts"
+                        print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})
                     with urllib.request.build_opener(NoRedirect).open(req,timeout=4) as res:

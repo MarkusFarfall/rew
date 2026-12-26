@@ -104,7 +104,7 @@ def notify():
     """)
 
 def upgrade(version,home,root):
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(3,1,1):
+    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(3,2,0):
         raise ValueError("Нужна новая версия")
     portable=(home/"portable.flag").exists()
     filename="Bridge-Studio-"+version+("-Portable.zip" if portable else "-Setup.exe")
@@ -130,3 +130,16 @@ def upgrade(version,home,root):
         shutil.copytree(root,out/"Workspace-backup",symlinks=True)
     powershell("Wait-Process -Id ([int]$env:STUDIO_PARENT) -ErrorAction SilentlyContinue; Start-Process -FilePath $env:STUDIO_TARGET -WorkingDirectory (Split-Path -LiteralPath $env:STUDIO_TARGET)",STUDIO_PARENT=str(os.getppid()),STUDIO_TARGET=str(target))
     return str(target)
+
+def diagnostics(path,name,limit=80):
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory=sqlite3.Row
+        extended=db.execute("SELECT 1 FROM sqlite_master WHERE name='diagnostics'").fetchone()
+        extra="d.http,d.reason,d.request_bytes" if extended else "NULL http,NULL reason,NULL request_bytes"
+        join="LEFT JOIN diagnostics d ON d.receipt=r.id" if extended else ""
+        rows=[dict(r) for r in db.execute(f"""SELECT r.id,r.tool,r.status,r.started/1000000 started,
+          round((r.ended-r.started)/1e9,2) seconds,{extra}
+          FROM receipts r JOIN runs s ON r.run=s.id {join}
+          WHERE s.task=? ORDER BY r.id DESC LIMIT ?""",(name,limit))]
+        latest=db.execute("SELECT max(started) FROM runs WHERE task=?",(name,)).fetchone()[0]
+        return dict(started=latest//1000000 if latest else None,calls=rows)

@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS receipts (
  id INTEGER PRIMARY KEY, run TEXT NOT NULL, tool TEXT NOT NULL,
  started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);
 CREATE INDEX IF NOT EXISTS by_run ON receipts(run,id);
+CREATE TABLE IF NOT EXISTS diagnostics(receipt INTEGER PRIMARY KEY,http INTEGER,reason TEXT,request_bytes INTEGER);
 UPDATE receipts SET status='unknown' WHERE status='running';
 """
 OPS = {"inbox","post","prepare", "begin", "resume", "summary", "mark", "finish", "block"}
@@ -54,8 +55,17 @@ def overview(db, name, run=None):
             )
         ]
     if run:
+        result["handoff"]=handoff(db,name)
         result["run"] = run
     return result
+
+
+def handoff(db,name):
+    checkpoint=db.execute("SELECT max(ts) FROM revisions WHERE project=? AND (rev=1 OR json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1))",(name,name)).fetchone()[0]
+    messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
+    stats=[dict(r) for r in db.execute("""SELECT tool,status,count(*) calls FROM receipts JOIN runs ON runs.id=receipts.run WHERE runs.task=? AND receipts.started>? GROUP BY tool,status LIMIT 50""",(name,checkpoint or 0))]
+    return dict(last_checkpoint_ns=checkpoint,conversation=messages,activity_since_checkpoint=stats,
+        reminder="Replies are not evidence of completion. Review saved files and scene before replaying anything. Never inherit paid permissions.")
 
 
 def dispatch(db, name, q):
@@ -182,16 +192,20 @@ def record(journal, run, backend, body):
         require(
             json.loads(latest(db, row[1])[1])["state"] == "active", "closed session"
         )
-        return db.execute(
+        receipt=db.execute(
             "INSERT INTO receipts(run,tool,started,status) VALUES(?,?,?,?)",
             (run, backend + "." + tool, time.time_ns(), "running"),
         ).lastrowid
+        db.execute("INSERT INTO diagnostics(receipt,request_bytes) VALUES(?,?)",(receipt,len(body)))
+        return receipt
 
 
-def settle(journal, receipt, raw, http, complete):
+def settle(journal, receipt, raw, http, complete, reason=""):
     import mcp
 
     state = "unknown"
+    if not reason:
+        reason="http" if http>=400 else "unparsed" if complete else "incomplete"
     if http >= 400:
         state = "failed"
     elif complete:
@@ -206,7 +220,14 @@ def settle(journal, receipt, raw, http, complete):
                 and payload.get("success") is False
             ):
                 state = "failed"
+                # Classify locally. Never persist raw response, credentials or code.
+                text=str(msg)[:16000]
+                match=re.search(r"\b(?:CS\d{4}|[A-Za-z]+(?:Exception|Error))\b",text)
+                reason=("timeout" if re.search("timeout|timed out",text,re.I) else
+                        "size_limit" if re.search("too large|too long|50000 characters",text,re.I) else
+                        match[0][:48] if match else "rpc_error" if msg.get("error") else "editor_failure")
             elif "result" in msg:
+                reason="ok"
                 state = "returned"
         except Exception:
             pass
@@ -215,6 +236,7 @@ def settle(journal, receipt, raw, http, complete):
             "UPDATE receipts SET status=?,ended=? WHERE id=?",
             (state, time.time_ns(), receipt),
         )
+        db.execute("UPDATE diagnostics SET http=?,reason=? WHERE receipt=?",(http,reason,receipt))
 
 
 def cli(args, path, send, read):
@@ -251,6 +273,10 @@ def cli(args, path, send, read):
         path.unlink(missing_ok=True)
     else:
         pending = path.with_suffix(".tmp")
-        pending.write_text(json.dumps(dict(id=q["id"], rev=response["rev"], run=run)))
+        now=time.time()
+        fresh=q["op"] in ("begin","resume")
+        pending.write_text(json.dumps(dict(id=q["id"], rev=response["rev"], run=run,
+          started=now if fresh else local.get("started",now),
+          marked=now if fresh or q["op"]=="mark" else local.get("marked",now))))
         pending.replace(path)
     print(json.dumps(response, ensure_ascii=False, indent=2))

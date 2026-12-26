@@ -148,8 +148,8 @@ export function brief(
     ? "Deliver all requested outcomes in this single chat. User follow-ups are possible only via Studio. No questions or plan-only response. Inspect the actual scene, choose compatible methods independently, build a usable baseline early, verify, repair and deliver. Long sessions may exceed an hour but no deadline is guaranteed. Never wait for a time target. Follow explicit permissions over skill suggestions. No paid services without explicit permission in this task. Avoid overwriting user work. Report paths, evidence, unverified parts and a credential-free handoff if blocked."
     : "Выполни все части задачи за один чат. Пользователь может уточнять задачу только через Studio. Не задавай вопросов и не заканчивай на плане. Осмотри реальное состояние, самостоятельно выбери совместимые методы, рано получи рабочую версию, проверь и исправь. Сеанс может длиться больше часа, точный лимит неизвестен. Не жди таймера. Настройки важнее советов скиллов. Не трать деньги без явного разрешения в этой задаче. Не перезаписывай чужую работу. В конце укажи пути, доказательства, пробелы и при блокере дай инструкцию для нового чата без секретов.";
   const bootstrap = en
-    ? "Prefer the attached mcp-agent-v9.1.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
-    : "Используй приложенный mcp-agent-v9.1.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
+    ? "Prefer the attached mcp-agent-v9.2.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
+    : "Используй приложенный mcp-agent-v9.2.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
   const session = en
     ? "On Bridge 8/9 before edits run"
     : "На Bridge 8/9 до правок выполни";
@@ -188,7 +188,7 @@ export function brief(
     resume
       ? en
         ? "Resume the latest verified state, check unconfirmed calls before repeating. Paid services disabled."
-        : "Продолжи с последнего проверенного этапа, сверь неподтверждённые операции до повтора. Платные сервисы запрещены."
+        : "Прочитай handoff.conversation, включая уже отвеченные пожелания. Сверь изменения после отметки. Продолжи с последнего проверенного этапа, сверь неподтверждённые операции до повтора. Платные сервисы запрещены."
       : "",
     "CONNECTION LINE\n" + (connection.trim() || "<MCP-CONNECT>"),
     "TASK\n" + JSON.stringify(spec),
