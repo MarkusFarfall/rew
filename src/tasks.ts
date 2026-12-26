@@ -23,9 +23,15 @@ export const initial: Settings = {
   paid: false,
   web: false,
 };
-const rules = routes.map((r) => ({ ...r, match: new RegExp(r.pattern.replace(/^мир\|/, "(?:^|[^а-я])мир|"), "iu") }));
+const rules = routes.map((r) => ({
+  ...r,
+  match: new RegExp(r.pattern.replace(/^мир\|/, "(?:^|[^а-я])мир|"), "iu"),
+}));
 export function route(task: string, o: Settings) {
-  const text = task.toLowerCase().replace(/ё/g, "е").split(/чтобы потом|в будущем|позже можно|later i/)[0];
+  const text = task
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .split(/чтобы потом|в будущем|позже можно|later i/)[0];
   const b = /блендер|blender/.test(text),
     u = /юнити|\bunity\b/.test(text);
   const cross =
@@ -94,6 +100,15 @@ export function specification(
       editor: plan.engine,
       mode: plan.mode,
       skills: candidatesFor(plan),
+      plan: undefined as
+        | {
+            goal: string;
+            priority: string;
+            steps: string;
+            checks: string;
+            reason: string;
+          }
+        | undefined,
     },
   };
 }
@@ -130,15 +145,15 @@ export function brief(
     ? "Deliver all requested outcomes in this single chat. The user cannot reply. No questions or plan-only response. Inspect the actual scene, choose compatible methods independently, build a usable baseline early, verify, repair and deliver. Long sessions may exceed an hour but no deadline is guaranteed. Never wait for a time target. Follow explicit permissions over skill suggestions. No paid services without explicit permission in this task. Avoid overwriting user work. Report paths, evidence, unverified parts and a credential-free handoff if blocked."
     : "Выполни все части задачи за один чат. Пользователь не сможет ответить. Не задавай вопросов и не заканчивай на плане. Осмотри реальное состояние, самостоятельно выбери совместимые методы, рано получи рабочую версию, проверь и исправь. Сеанс может длиться больше часа, точный лимит неизвестен. Не жди таймера. Настройки важнее советов скиллов. Не трать деньги без явного разрешения в этой задаче. Не перезаписывай чужую работу. В конце укажи пути, доказательства, пробелы и при блокере дай инструкцию для нового чата без секретов.";
   const bootstrap = en
-    ? "Prefer the attached mcp-agent-v8.0.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
-    : "Используй приложенный mcp-agent-v8.0.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
+    ? "Prefer the attached mcp-agent-v9.0.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
+    : "Используй приложенный mcp-agent-v9.0.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
   const session = en
-    ? "On Bridge 8 before edits run"
-    : "На Bridge 8 до правок выполни";
+    ? "On Bridge 8/9 before edits run"
+    : "На Bridge 8/9 до правок выполни";
   const note = history
     ? en
-      ? "Save verified facts with session mark and finish or block. "
-      : "Фиксируй проверенное через session mark и в конце finish или block. "
+      ? "On Bridge 9 check session inbox at milestones and before closing. Answer every message with session reply ID TEXT. Save verified facts with session mark and finish or block. "
+      : "На Bridge 9 проверяй session inbox по этапам и перед завершением. Ответь на каждое сообщение через session reply ID TEXT. Фиксируй проверенное через session mark и в конце finish или block. "
     : en
       ? "No persistent task history or background jobs. "
       : "Без постоянной истории и фоновых заданий. ";

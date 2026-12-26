@@ -7,7 +7,8 @@ import secrets
 import sqlite3
 import time
 
-SCHEMA = """
+import dialog
+SCHEMA = dialog.SCHEMA + """
 CREATE TABLE IF NOT EXISTS runs (
  id TEXT PRIMARY KEY, task TEXT NOT NULL, started INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS task_runs ON runs(task,started);
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS receipts (
 CREATE INDEX IF NOT EXISTS by_run ON receipts(run,id);
 UPDATE receipts SET status='unknown' WHERE status='running';
 """
-OPS = {"prepare", "begin", "resume", "summary", "mark", "finish", "block"}
+OPS = {"inbox","post","prepare", "begin", "resume", "summary", "mark", "finish", "block"}
 
 
 def require(test, reason):
@@ -119,6 +120,11 @@ def dispatch(db, name, q):
             "SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1", (name,)
         ).fetchone()
         require(current and current[0] == run, "a different session has taken over")
+        if op in ("post","inbox"):
+            require(data["state"]=="active","session closed")
+            return dialog.inbox(db,name,q)
+        if op in ("finish","block"):
+            require(not dialog.rows(db,name),"Unanswered Studio messages. Run session inbox and session reply ID TEXT before closing.")
         if data.get("last_update") == q.get("update") and q.get("update"):
             return overview(db, name)
         require(
@@ -213,6 +219,15 @@ def settle(journal, receipt, raw, http, complete):
 
 def cli(args, path, send, read):
     local = json.loads(path.read_text()) if path.exists() else {}
+    if args and args[0] in ("inbox","reply","progress","image"):
+        require(local.get("run"),"no session selected")
+        op=args[0]
+        q=dict(op="inbox" if op=="inbox" else "post",kind=op,**local,nonce=secrets.token_hex(12))
+        if op=="reply":
+            require(len(args)>=3,"session reply NUMBER TEXT")
+            q["parent"]=int(args[1])
+        q["text"]=" ".join(args[2:] if op=="reply" else args[1:])
+        return print(json.dumps(send(q),ensure_ascii=False))
     match args:
         case ["begin", name, source]:
             q = dict(op="begin", id=name, spec=read(source), run=secrets.token_hex(16))

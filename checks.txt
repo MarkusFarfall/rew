@@ -1,0 +1,33 @@
+Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.
+Check texture density, roughness range, map color spaces and seams under neutral light.
+Verify ground contact, repetition, plausible scale and foreground/midground/background separation.
+Test camera framing at delivery aspect ratio, inspect clipping and subject contrast.
+Review shot continuity, framing, timing and edit transitions on a low-cost animatic.
+Render a representative frame before full output. Verify dimensions, noise and readability.
+Sample extremes and in-betweens. Inspect acceleration, foot sliding, collisions and loop seams.
+Test joint limits, skin weights and facial extremes. Preserve bind pose.
+Check deformation at joints and intersections across representative poses.
+Test short cache ranges and collision margins before a full bake.
+Check node inputs at defaults and extremes, seed repeatability and instance counts.
+Verify silhouette and palette at intended size, including shadow transitions.
+Check pivots, normals, UVs and budgets on a round trip through the target importer.
+Test registration, repeated invocation, undo and clean unregister on scratch data.
+Report nonmanifold edges in context, shading defects and scale with visual evidence.
+Inspect selection, active camera, dirty state and units without mutating the scene.
+Verify orientation, units, materials, animation clips and prefab references after import.
+Check target aspect ratios, anchors, text overflow, focus, clicks and existing bindings.
+Preserve sprite pivots and hitboxes. Test idle, click, rapid re-entry and return to idle.
+Test repeated enable/disable, duplicate subscriptions, missing references and restart.
+Inspect effect lifetime, cleanup, overdraw and readability during gameplay.
+Check actual pipeline and shader compatibility. Verify no pink materials or compile errors.
+Play from start through core interaction to outcome and retry. Verify state reset.
+Test sorting layers, pixel density, collider alignment and camera bounds.
+Test camera occlusion, frame-rate independence and control focus after UI use.
+Check reachability, spawn safety, world boundaries and navigation around obstacles.
+Test hit feedback, cooldowns, damage, death and respawn without duplicate events.
+Check inventory limits, duplicate rewards, quest transitions and persistence if requested.
+Exercise the defining mechanic with normal, failure and edge cases.
+Verify configured input system, device bindings, safe area and target constraints.
+Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.
+Check trigger timing, mixer routing, overlapping playback and volume peaks.
+Check interaction, viewport frame time, reset and cleanup of temporary objects.

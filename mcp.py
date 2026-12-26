@@ -14,7 +14,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 8.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 9.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
@@ -209,7 +209,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "8.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "9.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -424,8 +424,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"[678](?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x, 7.x or 8.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"[6789](?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x, 7.x or 9.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -739,7 +739,19 @@ def main() -> None:
         args = sys.argv[1:]
         if args[0] == "--backend" and len(args) >= 3:
             args = args[2:] + args[:2]
-        run(args[0], args[1:])
+        try:
+            run(args[0], args[1:])
+        finally:
+            if RUN_PATH.exists() and args[0]!="connect" and args[:2]!=["session","inbox"]:
+                try:
+                    local=load_json(RUN_PATH,{})
+                    base,token=load_env()
+                    req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})
+                    with urllib.request.build_opener(NoRedirect).open(req,timeout=4) as res:
+                        items=json.load(res)
+                    if items:print("STUDIO: reply with session reply ID TEXT before continuing:",json.dumps(items,ensure_ascii=False),file=sys.stderr)
+                except Exception:
+                    pass
     except (BridgeError, OSError, ValueError) as exc:
         sys.exit(f"ERROR: {exc}")
 

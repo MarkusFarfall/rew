@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v8.0.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v9.0.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -144,7 +144,12 @@ with tempfile.TemporaryDirectory() as t:
                     line = "MCP-CONNECT " + status["address"] + "#" + token
                     cli("connect", "-", stdin=line)
                     cli("session", "begin", "plane", "-", stdin=json.dumps(dict(task="Inspect scene", history=True, save=False, mode="edit")))
+                    ask("dialog", id="plane",kind="message",text="Scene?",nonce="b"*24)
                     cli("call", "unity.manage_scene", '{"action":"get_active"}')
+                    msg=ask("dialog", id="plane")["messages"][0]
+                    assert msg["delivered"]
+                    cli("session","reply",str(msg["seq"]),"Checked")
+                    assert not ask("dialog",id="plane")["pending"]
                     assert json.loads(cli("session", "status"))["recent_calls"][0]["status"] == "returned"
                     cli("connect", "-", stdin=line)
                     cli("session", "resume", "plane")

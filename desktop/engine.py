@@ -292,7 +292,7 @@ def stop():
 
 def journal(op, name=None, rev=None):
     if legacy:
-        if not str(state.get("version", "")).startswith(("7.","8.")):
+        if not str(state.get("version", "")).startswith(("7.","8.","9.")):
             raise ValueError(
                 "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
             )
@@ -310,7 +310,7 @@ def journal(op, name=None, rev=None):
 def shared():
     if not legacy:
         return b.EXCHANGE
-    if not str(state.get("version", "")).startswith(("7.","8.")):
+    if not str(state.get("version", "")).startswith(("7.","8.","9.")):
         raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
     path = Path(journal("folder"))
     if (
@@ -476,6 +476,19 @@ def command(q):
     action = q["action"]
     if action in ("nyx_save", "nyx_read", "nyx_delete"):
         return nyx_key(q)
+    if action == "updates":
+        if not shutil.which("gh"):
+            return ""
+        result=subprocess.run(["gh","release","list","--repo","MarkusFarfall/rew","--exclude-drafts","--exclude-pre-releases","--json","tagName"],capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,"GH_PROMPT_DISABLED":"1"})
+        if result.returncode:
+            return ""
+        versions=[tuple(map(int,m.groups())) for r in json.loads(result.stdout) if (m:=re.fullmatch(r"studio-v(\d+)\.(\d+)\.(\d+)",r["tagName"]))]
+        return ".".join(map(str,max(versions))) if versions else ""
+    if action == "dialog":
+        import dialog
+        if legacy or not DB.exists():
+            raise ValueError("Диалог доступен на собственном мосте Studio 3")
+        return dialog.studio(DB,q)
     if action == "trace":
         return trace_feed.query(q)
     if action == "status":
@@ -510,7 +523,7 @@ def command(q):
     if action == "task":
         conn=line()
         if q["spec"].get("history"):
-            if legacy and not str(state.get("version","")).startswith("8."):
+            if legacy and not str(state.get("version","")).startswith(("8.","9.")):
                 raise ValueError("Для истории запустите Bridge 8")
             work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
         return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))

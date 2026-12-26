@@ -27,6 +27,8 @@ import { TaskSource } from "../../src/tasks";
 import { call, Status, stamp } from "./api";
 import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
+import Dialog,{Updates} from "./Dialog";
+import {MessageCircle} from "lucide-react";
 
 const Builder = lazy(() => import("./builder"));
 const pages = [
@@ -37,6 +39,7 @@ const pages = [
   ["Новая задача", Sparkles],
   ["Скиллы", Library],
   ["Настройки", SlidersHorizontal],
+  ["Диалог", MessageCircle],
 ] as const;
 const Wave = memo(function Wave({ on }: { on: boolean }) {
   return (
@@ -274,15 +277,15 @@ function App() {
           Bridge Studio
         </div>
         <small>Рабочее место</small>
-        {[0, 1, 2, 3].map(nav)}
+        {[0, 7, 1, 2, 3].map(nav)}
         <small>Инструменты</small>
         {[4, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "8.0"}
-          <span>v2.0</span>
+          MCP Bridge {external ? s.version : "9.0"}
+          <span>v3.0</span>
         </div>
       </aside>
       <main>
@@ -314,6 +317,7 @@ function App() {
             </button>
           )}
         </header>
+        <Updates/>
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
           <section>
@@ -444,7 +448,7 @@ function App() {
               Порт {s.port}
             </footer>
           </section>
-        ) : page === 6 ? (
+        ) : page === 7 ? <Dialog start={()=>{setManual(false);go(4)}}/> : page === 6 ? (
           <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
@@ -464,7 +468,7 @@ function App() {
             source={source}
             unlink={() => link(undefined)}
             connected={ready}
-            canRemember={ready && (!external || !!s.version?.startsWith("8."))}
+            canRemember={ready && (!external || !!s.version?.match(/^[89]\./))}
             manual={() => setManual(true)}
             archive={() =>
               call("open", { group: "agent" }).catch((e) => say(String(e)))

@@ -15,6 +15,29 @@ class Sessions(unittest.TestCase):
     def send(self, op, **kw):
         return self.db.dispatch(dict(op=op, id="plane", **kw))
 
+    def test_dialog(self):
+        import dialog
+        self.send("begin",spec=self.spec,run="a"*32)
+        post=dict(id="plane",kind="change",text="paint black",nonce="1"*24)
+        dialog.studio(self.path,post)
+        dialog.studio(self.path,post)
+        self.db=work.Journal(self.path)
+        self.assertEqual(len(self.send("inbox",run="a"*32)),1)
+        with self.assertRaises(ValueError):
+            self.send("finish",run="a"*32,rev=2,data=self.progress)
+        self.send("resume",run="b"*32)
+        item=self.send("inbox",run="b"*32)[0]
+        reply=dict(kind="reply",parent=item["id"],text="done",nonce="2"*24)
+        with self.assertRaises(ValueError):
+            self.send("post",run="a"*32,**reply)
+        self.send("post",run="b"*32,**reply)
+        self.send("post",run="b"*32,**reply)
+        self.assertEqual(len(dialog.studio(self.path,dict(id="plane"))["messages"]),2)
+        self.assertFalse(self.send("inbox",run="b"*32))
+        self.send("finish",run="b"*32,rev=3,data=self.progress)
+        with self.assertRaises(ValueError):
+            dialog.studio(self.path,dict(post,nonce="3"*24))
+
     def test_interruption(self):
         self.send("prepare", spec=self.spec)
         self.assertEqual(self.send("summary")["data"]["state"], "prepared")

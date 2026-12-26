@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { analyze, estimate, models, Model } from "./nyx";
+import { sensitive, analyze, estimate, models, Model } from "./nyx";
 import type { Spec } from "./tasks";
 type Choice = Model | "local";
 type Result = Awaited<ReturnType<typeof analyze>> & { signature: string };
@@ -146,7 +146,51 @@ export function usePlanner(
               {error} Можно выбрать бесплатный локальный режим.
             </p>
           )}
-          {current && <p>{current.hints.skills.join(" · ")}</p>}
+          {current && (
+            <div className="nt-plan">
+              <strong>
+                ✓ Подбор готов · {current.hints.skills.length} навыков
+              </strong>
+              <p>{current.hints.skills.join(" · ")}</p>
+              {current.hints.plan &&
+                (
+                  ["goal", "priority", "steps", "checks", "reason"] as const
+                ).map((field, i) => (
+                  <label key={field}>
+                    {
+                      [
+                        "Результат",
+                        "Первый этап",
+                        "Порядок работы",
+                        "Как проверить",
+                        "Почему эти навыки",
+                      ][i]
+                    }
+                    <textarea
+                      rows={2}
+                      maxLength={600}
+                      value={current.hints.plan![field]}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (
+                          sensitive(value) ||
+                          (key.trim().length >= 12 &&
+                            value.includes(key.trim()))
+                        )
+                          return;
+                        save({
+                          ...current,
+                          hints: {
+                            ...current.hints,
+                            plan: { ...current.hints.plan!, [field]: value },
+                          },
+                        });
+                      }}
+                    />
+                  </label>
+                ))}
+            </div>
+          )}
         </>
       )}
     </div>

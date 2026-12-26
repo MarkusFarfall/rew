@@ -1,0 +1,52 @@
+"""Task mailbox. Only Studio's private pipe may post user instructions."""
+import json,re,time,sqlite3
+from contextlib import closing
+
+SCHEMA="""
+CREATE TABLE IF NOT EXISTS messages(
+ seq INTEGER PRIMARY KEY, task TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL,
+ created INTEGER NOT NULL, delivered INTEGER, parent INTEGER UNIQUE, nonce TEXT UNIQUE NOT NULL);
+CREATE INDEX IF NOT EXISTS conversation ON messages(task,seq);
+"""
+KINDS=("message","change","urgent","preview","save","pause","continue","stop")
+PENDING="SELECT m.* FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages r WHERE r.parent=m.seq)"
+def check(ok):
+    if not ok: raise ValueError("Check message, task state and session. Never send secrets.")
+def insert(db,name,q,agent=False):
+    kind=q["kind"]
+    check(kind in (("reply","progress","image") if agent else KINDS))
+    body=q.get("text","").strip()
+    check(0<len(body)<=2400 and not re.search(r"(?i)MCP-CONNECT|BRIDGE_TOKEN|sk-[\w-]{12,}|Bearer\s+\S+|https?://\S+#[\w-]{16,}",body))
+    if kind=="image":check(re.fullmatch(r"[\w .-]+\.(png|jpe?g|webp)",body,re.I))
+    parent=q.get("parent") if kind=="reply" else None
+    nonce=q["nonce"]
+    check(re.fullmatch("[a-f0-9]{24,32}",nonce))
+    prev=db.execute("SELECT task,kind,body,parent FROM messages WHERE nonce=?",(nonce,)).fetchone()
+    if prev:
+        check(tuple(prev)==(name,kind,body,parent))
+        return {"ok":True}
+    if kind=="reply":
+        check(db.execute(PENDING+" AND seq=?",(name,parent)).fetchone())
+        db.execute("UPDATE messages SET delivered=coalesce(delivered,?) WHERE seq=?",(time.time(),parent))
+    db.execute("INSERT INTO messages(task,kind,body,created,parent,nonce) VALUES(?,?,?,?,?,?)",(name,kind,body,time.time(),parent,nonce))
+    return {"ok":True}
+def rows(db,name):
+    return [dict(r) for r in db.execute(PENDING+" ORDER BY seq LIMIT 20",(name,))]
+def inbox(db,name,q):
+    if q["op"]=="post":return insert(db,name,q,True)
+    items=rows(db,name)
+    db.executemany("UPDATE messages SET delivered=coalesce(delivered,?) WHERE seq=?",[(time.time(),m["seq"]) for m in items])
+    return [{"id":m["seq"],"kind":m["kind"],"text":m["body"]} for m in items]
+def studio(path,q):
+    import sessions
+    name=q["id"]
+    with closing(sqlite3.connect(path)) as db,db:
+        db.row_factory=sqlite3.Row
+        db.execute("BEGIN IMMEDIATE")
+        info=sessions.overview(db,name)
+        if q.get("kind"):
+            check(info["data"].get("spec") and info["data"]["state"] in ("prepared","active"))
+            insert(db,name,q)
+        info["messages"]=[dict(r) for r in db.execute("SELECT * FROM messages WHERE task=? ORDER BY seq DESC LIMIT 150",(name,))][::-1]
+        info["pending"]=[r["seq"] for r in rows(db,name)]
+        return info
