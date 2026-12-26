@@ -65,7 +65,20 @@ def handoff(db,name):
     messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
     stats=[dict(r) for r in db.execute("""SELECT tool,status,count(*) calls FROM receipts JOIN runs ON runs.id=receipts.run WHERE runs.task=? AND receipts.started>? GROUP BY tool,status LIMIT 50""",(name,checkpoint or 0))]
     pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
-    return dict(last_checkpoint_ns=checkpoint,conversation=messages,activity_since_checkpoint=stats,unanswered=pending,
+    # Only share task-level notes. Never export private questions or API settings.
+    memory={}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='companion'").fetchone():
+        note=db.execute("SELECT priority FROM companion WHERE task=?",(name,)).fetchone()
+        if note and note[0]:memory["priority"]=note[0]
+        hint=db.execute("SELECT rev,answer FROM analyses WHERE task=? AND kind='summary' ORDER BY id DESC LIMIT 1",(name,)).fetchone()
+        if hint:memory["unverified_suggestion"]=dict(revision=hint[0],text=hint[1][:1600])
+    source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
+    if source and isinstance(source,dict):
+        previous=latest(db,source.get("id"),source.get("rev"))
+        if previous:
+            prev=json.loads(previous["body"])
+            memory["source_revision"]={k:prev[k] for k in ("verified","next","scene","issues","skills") if k in prev}
+    return dict(memory=memory,last_checkpoint_ns=checkpoint,conversation=messages,activity_since_checkpoint=stats,unanswered=pending,
         reminder="Replies are not evidence of completion. Review saved files and scene before replaying anything. Never inherit paid permissions.")
 
 

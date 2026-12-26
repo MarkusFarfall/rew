@@ -1,0 +1,152 @@
+.hub,
+.hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hub-card {
+  margin: 0;
+  width: 100%;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.hub-card h3,
+.hub-card summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: default;
+}
+.hub-card summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.hub-card summary:after {
+  content: "＋";
+  margin-left: auto;
+}
+.hub-card details[open] summary:after {
+  content: "−";
+}
+.hub-card details > * + * {
+  margin-top: 12px;
+}
+.hub-card p {
+  white-space: pre-wrap;
+  color: var(--text);
+  margin: 0;
+}
+.hub-card strong,
+.hub [role="status"] {
+  color: var(--accent);
+}
+.hub small {
+  display: block;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.hub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hub-row > small {
+  margin-left: auto;
+}
+.hub-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hub input[type="number"] {
+  width: 90px;
+}
+.hub input[type="password"] {
+  flex: 1;
+  min-width: 120px;
+}
+.hub textarea {
+  min-height: 64px;
+  resize: vertical;
+  width: 100%;
+  padding: 12px;
+}
+.hub progress {
+  accent-color: var(--accent);
+  height: 6px;
+  width: 100%;
+}
+.hub-stat {
+  display: grid;
+  grid-template-columns: 1fr 45px 70px;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.hub-stat small {
+  display: inline;
+}
+.hub-card img {
+  max-height: 160px;
+  object-fit: contain;
+}
+.hub-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.hub button {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 7px 10px;
+}
+.dm-tabs button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.dm-room .dm-tabs button,
+.dm-room .dm-tabs button[aria-pressed="true"] {
+  padding-inline: 7px;
+  gap: 5px;
+}
+.compare-view {
+  position: relative;
+  margin: 10px 0;
+}
+.compare-view img {
+  width: 100%;
+  display: block;
+  margin: 0 !important;
+  object-fit: contain;
+}
+.compare-view img + img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.compare-view i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid white;
+  box-shadow: 0 0 3px #000;
+}
+.frame-review input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+@media (max-width: 1260px) {
+  .dm-room .dm-tabs svg.lucide {
+    display: none;
+  }
+}

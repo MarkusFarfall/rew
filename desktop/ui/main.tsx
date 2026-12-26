@@ -296,8 +296,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "10.5"}
-          <span>v4.5.0</span>
+          MCP Bridge {external ? s.version : "11.0"}
+          <span>v5.0.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":""}>
@@ -506,7 +506,7 @@ function App() {
             source={source}
             unlink={() => link(undefined)}
             connected={ready}
-            canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10)\./))}
+            canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10|11)\./))}
             manual={() => setManual(true)}
             archive={() =>
               call("open", { group: "agent" }).catch((e) => say(String(e)))

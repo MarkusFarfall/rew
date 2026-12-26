@@ -16,7 +16,12 @@ type Review = {
   }[];
 };
 
-export function FrameReview() {
+export function FrameReview({
+  analyze,
+}: { analyze?: (jpeg: string) => void } = {}) {
+  const [images, pair] = useState<string[]>([]),
+    [split, slide] = useState(50);
+
   const [files, list] = useState<FileRow[]>(),
     [chosen, select] = useState<string[]>([]),
     [result, display] = useState<Review>(),
@@ -26,6 +31,7 @@ export function FrameReview() {
   async function load(compare = false) {
     wait(true);
     fail("");
+    pair([]);
     display(undefined);
     try {
       if (compare)
@@ -137,6 +143,58 @@ export function FrameReview() {
             alt="Выбранные кадры по порядку"
             src={"data:image/jpeg;base64," + result.jpeg}
           />
+          <div className="controls">
+            {analyze && (
+              <button onClick={() => analyze(result.jpeg)}>
+                К проверке в Haiku →
+              </button>
+            )}
+            {chosen.length === 2 && !images.length && (
+              <button
+                onClick={async () => {
+                  try {
+                    wait(true);
+                    pair(
+                      await Promise.all(
+                        chosen.map(
+                          async (name) =>
+                            (await call("preview", { name, group: "renders" }))
+                              .image,
+                        ),
+                      ),
+                    );
+                  } catch (e) {
+                    fail(String(e));
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              >
+                До и после
+              </button>
+            )}
+          </div>
+          {images.length === 2 && (
+            <>
+              <div className="compare-view">
+                <img src={images[0]} alt="Первый кадр" />
+                <img
+                  src={images[1]}
+                  style={{ clipPath: "inset(0 0 0 " + split + "%)" }}
+                  alt="Второй кадр"
+                />
+                <i style={{ left: split + "%" }} />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={split}
+                aria-label="Сравнить кадры"
+                onChange={(e) => slide(+e.target.value)}
+              />
+            </>
+          )}
           {result.frames.map((f) => (
             <div className="frame-info" key={f.index}>
               <b>

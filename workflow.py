@@ -141,12 +141,18 @@ def run(
                 "No passing tests confirmed. Inspect the returned summary."
             )
         return
-    if cmd == "unity" and len(args)==2 and args[0] in ("push","guard"):
+    if cmd == "unity" and len(args)==2 and args[0] in ("push","guard","restore"):
         import unity_delivery
         ready(ws,90,failed)
         return unity_delivery.run(ws,args,folder,upload,response_data,failed)
     if cmd == "unity" and args[:1] == ["build"] and len(args) >= 3:
         return build_once(ws, args[1], args[2:], failed)
+    if cmd=="unity" and args[:1] in (["review"],["clean"]):
+        import pipeline
+        ready(ws,90,failed)
+        if args[0]=="clean": return pipeline.clean(ws,response_data,failed)
+        if len(args)<2: raise ValueError("unity review NEW.jpg [camera ...]")
+        args=["shots",args[1],*(args[2:] or pipeline.cameras(ws,response_data,failed))]
     if cmd == "unity" and args[:1] == ["shots"] and len(args) >= 3:
         import secrets
 

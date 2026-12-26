@@ -1,4 +1,5 @@
 import {
+  Compass,
   Activity,
   ArrowDown,
   ArrowRight,
@@ -202,8 +203,16 @@ const titles: Record<string, string> = {
   done: "Завершено",
   blocked: "На паузе",
 };
-const tabs = ["Диалог", "Этапы", "Файлы", "Превью", "Диагностика"];
-const icons = [MessageCircle, ListChecks, FolderOpen, Images, Activity];
+import { ProjectHub } from "./ProjectHub";
+const tabs = ["Диалог", "Проект", "Этапы", "Файлы", "Превью", "Диагностика"];
+const icons = [
+  MessageCircle,
+  Compass,
+  ListChecks,
+  FolderOpen,
+  Images,
+  Activity,
+];
 const clock = (s: number) =>
   new Date(s * 1000).toLocaleTimeString("ru", {
     hour: "2-digit",
@@ -238,6 +247,7 @@ export default function Dialog({
     [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
     [search, filter] = useState(""),
+    [sheet, setSheet] = useState<{ id: string; jpeg: string }>(),
     [tab, view] = useState("Диалог"),
     [error, fail] = useState(""),
     [menu, showMenu] = useState(false),
@@ -543,6 +553,7 @@ export default function Dialog({
                 key={name}
                 aria-pressed={tab === name}
                 onClick={() => {
+                  setSheet(undefined);
                   view(name);
                   showMenu(false);
                   follow.current = true;
@@ -832,13 +843,37 @@ export default function Dialog({
           </>
         ) : (
           <div key={tab + id} className="dm-scroll dm-content">
-            {tab === "Диагностика" ? (
+            {tab === "Проект" ? (
+              <ProjectHub
+                connected={connected}
+                id={id}
+                data={t.data}
+                frame={sheet?.id === id ? sheet.jpeg : undefined}
+                onDraft={(value) => {
+                  const text = [draft.text, value].filter(Boolean).join("\n");
+                  if (text.length > 2400) {
+                    fail(
+                      "Не помещается в черновик. Скопируйте нужную часть вручную.",
+                    );
+                    return;
+                  }
+                  change({ ...draft, text, kind: "message" });
+                  view("Диалог");
+                  setSheet(undefined);
+                }}
+              />
+            ) : tab === "Диагностика" ? (
               <Diagnostics task={t} />
             ) : tab === "Файлы" ? (
               <ProjectFiles value={t.data.files || []} />
             ) : tab === "Превью" ? (
               <>
-                <FrameReview />
+                <FrameReview
+                  analyze={(jpeg) => {
+                    setSheet({ id, jpeg });
+                    view("Проект");
+                  }}
+                />
                 <div className="shots">
                   {!messages.some((m) => m.kind === "image") && (
                     <p>

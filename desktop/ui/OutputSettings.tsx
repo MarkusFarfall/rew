@@ -46,6 +46,6 @@ export function OutputSettings({legacy}:{legacy:boolean}) {
       </div>
     </>}
     {(error || prefs?.error) && <p role="alert" className="warn">{error || prefs?.error}</p>}
-    <p>Настройка действует при следующем запросе пути агентом 10.5. Уже созданные файлы останутся на месте.</p>
+    <p>Настройка действует при следующем запросе пути агентом 11.0. Уже созданные файлы останутся на месте.</p>
   </section>;
 }

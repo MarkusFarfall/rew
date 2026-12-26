@@ -335,7 +335,7 @@ def stop():
 
 def journal(op, name=None, rev=None):
     if legacy:
-        if not str(state.get("version", "")).startswith(("7.","8.","9.","10.")):
+        if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.")):
             raise ValueError(
                 "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
             )
@@ -353,7 +353,7 @@ def journal(op, name=None, rev=None):
 def shared():
     if not legacy:
         return b.EXCHANGE
-    if not str(state.get("version", "")).startswith(("7.","8.","9.","10.")):
+    if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.")):
         raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
     path = Path(journal("folder"))
     if (
@@ -514,14 +514,22 @@ def nyx_key(q):
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.ptr))
 
 
+from companion import Companion
+assistant=Companion(DB,lambda:nyx_key({"action":"nyx_read"}),lambda:command({"action":"skills"}))
+
 def command(q):
     global legacy, generation
     action = q["action"]
     if storage_error and action not in ("status","storage","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
     if action in ("nyx_save", "nyx_read", "nyx_delete"):
+        if action=="nyx_delete" and not storage_error:
+            assistant.disable_auto()
         return nyx_key(q)
     import services
+    if action=="companion":
+        if legacy or not DB.exists() or storage_error:raise ValueError("Нужна история на собственном мосте Studio")
+        return assistant.handle(q)
     if action=="snapshot":
         if not active():raise ValueError("Сначала запустите мост")
         return services.read_context(mcp,base(),cfg["token"],q["editors"])
@@ -610,7 +618,7 @@ def command(q):
     if action == "task":
         conn=line()
         if q["spec"].get("history"):
-            if legacy and not str(state.get("version","")).startswith(("8.","9.","10.")):
+            if legacy and not str(state.get("version","")).startswith(("8.","9.","10.","11.")):
                 raise ValueError("Для истории запустите Bridge 8")
             work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
         return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))
@@ -733,6 +741,8 @@ def main():
             )
             emit("Найден запущенный мост")
             refresh()
+    if not legacy and not storage_error:
+        threading.Thread(target=assistant.monitor,daemon=True).start()
     try:
         for raw in sys.stdin.buffer:
             try:

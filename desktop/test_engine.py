@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v10.5.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.0.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -77,6 +77,28 @@ with tempfile.TemporaryDirectory() as t:
                     "token"
                 ]
                 assert not ask("trace")
+                sample=dict(op="begin",id="hub",spec=dict(task="hub",mode="create",history=True),run="a"*32)
+                request=urllib.request.Request(status["address"]+"/work",data=json.dumps(sample).encode(),headers={"Authorization":"Bearer "+token})
+                with urllib.request.urlopen(request) as response:
+                    assert json.load(response)["rev"]==2
+                assert not ask("companion",id="hub")["settings"]["auto"]
+                ask("companion",id="hub",mode="save",priority="doors",limit=0,auto=False)
+                assert ask("companion",id="hub")["settings"]["priority"]=="doors"
+                import zipfile
+                sandbox=Path(t)/"workflow"
+                with zipfile.ZipFile(env["STUDIO_AGENT"]) as bundle:
+                    bundle.extractall(sandbox)
+                def invoke(*args, stdin=None):
+                    res=subprocess.run([sys.executable,"-B","mcp.py",*args],cwd=sandbox,input=stdin,
+                        encoding="utf8",env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=35)
+                    assert not res.returncode,(args[0],res.stderr.replace(token,"hidden")[:180])
+                    return res.stdout
+                invoke("connect","-",stdin="MCP-CONNECT "+status["address"]+"#"+token)
+                assert "doors" in invoke("session","resume","hub","--brief")
+                (sandbox/"steps.json").write_text(json.dumps(dict(id="check",steps=[["outputs"],["session","handoff","--brief"]])))
+                assert "doors" in invoke("workflow","run","steps.json")
+                assert len(json.loads(invoke("workflow","status","check"))["records"])==2
+                print("Packaged workflow + handoff OK")
                 if "--live" in sys.argv:
                     for idx, (tool, args) in enumerate(
                         [

@@ -2,6 +2,9 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
+  workflow help | run FILE.json | status ID | resume FILE.json
+  unity review NEW.jpg [camera ...] | blender review NEW.jpg
+  unity clean | unity restore @one.json
   connect -                      verify stdin before saving the connection
   --backend blender|unity        restrict discovery and commands to one editor
   brief | status                 health, tool counts, installed skills
@@ -17,7 +20,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 10.5, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 11.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -221,7 +224,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "10.5"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "11.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -453,8 +456,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10)(?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 10.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10|11)(?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 11.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -531,6 +534,11 @@ def run(cmd: str, args: list[str]) -> None:
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
     if scope and scope not in BACKENDS:
         raise BridgeError("Expected --backend blender or --backend unity")
+    if cmd == "workflow":
+        import pipeline
+        bound=load_json(RUN_PATH,{})
+        return pipeline.run(args,lambda c,a:run(c,a+(["--backend",scope] if scope else [])),RUN_PATH.parent,
+                            [scope,bound.get("id"),bound.get("run"),ENV_PATH.stat().st_mtime_ns if ENV_PATH.exists() else None])
     if cmd == "connect":
         return connect(args, scope)
     if cmd == "stage":
@@ -637,6 +645,17 @@ def run(cmd: str, args: list[str]) -> None:
     if run_id:
         for client in ws.clients.values():client.run_id=run_id
 
+    if cmd=="blender" and args[:1]==["review"]:
+        import secrets,exchange,work,inspect_blender
+        if scope=="unity" or len(args)!=2 or Path(args[1]).exists() or Path(args[1]).suffix.lower()!=".jpg":
+            raise ValueError("blender review NEW.jpg (requires Blender)")
+        label="model-"+secrets.token_hex(8)
+        out=work.request(base,token,dict(op="folder"),NoRedirect)
+        names=["renders/"+label+"_"+v+".png" for v in ("front","side","back","threequarter")]
+        print(json.dumps(names),flush=True)
+        if not show(ws.blender_code(f"exec({inspect_blender.VIEWS!r},dict(OUTPUT={out!r},LABEL={label!r}))")):
+            raise BridgeError("Check Blender before retrying")
+        return exchange.resilient_transfer(base,token,["review",args[1],*names],NoRedirect)
     if cmd in ("unity","blender","project","sources"):
         import workflow, exchange, work
         return workflow.run(ws,scope,cmd,args,show,tool_failed,
