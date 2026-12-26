@@ -1,3 +1,27 @@
+import {
+  Activity,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Bot,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  Clock3,
+  Copy,
+  FolderOpen,
+  Images,
+  ListChecks,
+  MessageCircle,
+  MessagesSquare,
+  PanelLeft,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import { useLayoutEffect } from "react";
+import type { Feed } from "./Alerts";
 import { ProjectFiles } from "./ProjectFiles";
 import { useEffect, useState, useRef } from "react";
 import { FrameReview } from "./FrameReview";
@@ -30,10 +54,10 @@ type Thread = {
     next: string;
     files?: string[];
     requirements?: string[];
-    plan?: {text:string;state:"done"|"doing"|"blocked"|"todo"}[];
+    plan?: { text: string; state: "done" | "doing" | "blocked" | "todo" }[];
   };
   diagnostics?: {
-    since?: {mark:boolean;calls:number;failed:number;unknown:number};
+    since?: { mark: boolean; calls: number; failed: number; unknown: number };
     started: number | null;
     calls: {
       id: number;
@@ -67,7 +91,13 @@ function Diagnostics({ task }: { task: Thread }) {
     : 0;
   return (
     <div className="nt-plan">
-      {d?.since && <p><b>{d.since.mark ? "После отметки прогресса" : "С начала сессии"}</b> · вызовов {d.since.calls} · ошибок {d.since.failed} · без подтверждения {d.since.unknown}</p>}
+      {d?.since && (
+        <p>
+          <b>{d.since.mark ? "После отметки прогресса" : "С начала сессии"}</b>{" "}
+          · вызовов {d.since.calls} · ошибок {d.since.failed} · без
+          подтверждения {d.since.unknown}
+        </p>
+      )}
       {d?.started && task.data.state === "active" && (
         <p>
           С начала сессии · {Math.floor((Date.now() - d.started) / 60000)} мин.{" "}
@@ -95,6 +125,15 @@ function Diagnostics({ task }: { task: Thread }) {
         {path ||
           "Последние 80 вызовов. В отчёте до 1000 записей без кода, ответов и переписки."}
       </p>
+      {(!calls.length ||
+        (only &&
+          !calls.some((c) => ["failed", "unknown"].includes(c.status)))) && (
+        <p>
+          {only
+            ? "Сбоев в последних вызовах нет."
+            : "Вызовов редактора пока нет."}
+        </p>
+      )}
       {calls
         .filter((c) => !only || ["failed", "unknown"].includes(c.status))
         .map((c) => (
@@ -106,7 +145,8 @@ function Diagnostics({ task }: { task: Thread }) {
             }}
           >
             <b>
-              №{c.id} · {new Date(c.started).toLocaleTimeString("ru")} · {c.tool}
+              №{c.id} · {new Date(c.started).toLocaleTimeString("ru")} ·{" "}
+              {c.tool}
             </b>
             <p>
               {
@@ -119,7 +159,10 @@ function Diagnostics({ task }: { task: Thread }) {
                   } as Record<string, string>
                 )[c.status]
               }{" "}
-              {c.status === "running" && " · " + Math.max(0,Math.floor((Date.now()-c.started)/1000)) + " с с начала запроса"}{" "}
+              {c.status === "running" &&
+                " · " +
+                  Math.max(0, Math.floor((Date.now() - c.started) / 1000)) +
+                  " с с начала запроса"}{" "}
               {c.seconds != null && " · " + c.seconds + " с"}{" "}
               {c.http ? " · HTTP " + c.http : ""}{" "}
               {c.request_bytes != null && " · " + c.request_bytes + " Б"}{" "}
@@ -145,216 +188,662 @@ function Preview({ name }: { name: string }) {
     />
   ) : null;
 }
+type Row = {
+  project: string;
+  title: string;
+  state: string;
+  ts: number;
+  rev: number;
+};
+const drafts = new Map<string, { text: string; kind: string }>();
+const titles: Record<string, string> = {
+  active: "В работе",
+  prepared: "Ожидает агента",
+  done: "Завершено",
+  blocked: "На паузе",
+};
+const tabs = ["Диалог", "Этапы", "Файлы", "Превью", "Диагностика"];
+const icons = [MessageCircle, ListChecks, FolderOpen, Images, Activity];
+const clock = (s: number) =>
+  new Date(s * 1000).toLocaleTimeString("ru", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const day = (s: number) =>
+  new Date(s * 1000).toLocaleDateString("ru", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 export default function Dialog({
   start,
   focus,
   onSelect,
   seen,
+  unread,
+  monitor,
+  connected,
+  works,
 }: {
   start: () => void;
   focus: string;
   onSelect: (id: string) => void;
   seen: (id: string, n: number) => void;
+  unread: string[];
+  monitor?: Feed;
+  connected: boolean;
+  works: () => void;
 }) {
-  const [tab, view] = useState("Диалог"),
-    [search, filter] = useState("");
-  const [list, set] = useState<
-      { project: string; title: string; state: string }[]
-    >([]),
+  const [list, set] = useState<Row[]>(),
     [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
-    [kind, pick] = useState("message"),
-    [text, write] = useState(""),
+    [search, filter] = useState(""),
+    [tab, view] = useState("Диалог"),
+    [error, fail] = useState(""),
+    [menu, showMenu] = useState(false),
     [busy, wait] = useState(false),
-    [error, fail] = useState("");
-  const feed = useRef<HTMLDivElement>(null);
+    [offline, readError] = useState(false),
+    [rail, toggle] = useState(() => window.innerWidth > 1070),
+    [find, query] = useState(""),
+    [finding, searching] = useState(false),
+    [bottom, pin] = useState(true),
+    [copied, copy] = useState(0),
+    [zoom, expand] = useState(""),
+    [draft, update] = useState(
+      drafts.get(focus) || { text: "", kind: "message" },
+    );
+  const { text, kind } = draft;
+  const feed = useRef<HTMLDivElement>(null),
+    input = useRef<HTMLTextAreaElement>(null),
+    follow = useRef(true),
+    revision = useRef(0);
+  const selected = list?.find((x) => x.project === id),
+    t = thread?.id === id ? thread : undefined;
+  const messages = t?.messages || [],
+    last = messages.at(-1)?.seq;
+  const visible = messages.filter(
+    (m) => !find || m.body.toLowerCase().includes(find.toLowerCase()),
+  );
+  const latest = Math.max(
+    0,
+    ...messages.filter((m) => !kinds[m.kind]).map((m) => m.seq),
+  );
+  const run = monitor?.runs.find((r) => r.task === id);
+  const editable = t && ["active", "prepared"].includes(t.data.state);
+  const body =
+    text.trim() ||
+    (["message", "change", "urgent"].includes(kind) ? "" : kinds[kind]);
+  const rows =
+    list?.filter((x) =>
+      (x.title + " " + x.project).toLowerCase().includes(search.toLowerCase()),
+    ) || [];
+  function change(v: typeof draft) {
+    update(v);
+    drafts.set(id, v);
+  }
+  function choose(key: string) {
+    if (busy) return;
+    revision.current++;
+    select(key);
+    onSelect(key);
+    view("Диалог");
+    update(drafts.get(key) || { text: "", kind: "message" });
+    showMenu(false);
+    fail("");
+    query("");
+    searching(false);
+    follow.current = true;
+    pin(true);
+    copy(0);
+    if (window.innerWidth <= 1070) toggle(false);
+  }
   useEffect(() => {
     let alive = true,
       reading = false;
     async function tick() {
-      if (reading) return;
+      if (reading || document.hidden) return;
       reading = true;
+      const stamp = revision.current;
       try {
-        const rows = await call("projects");
-        if (!alive) return;
-        set(rows);
-        if (!id && rows.length)
-          select(
-            (rows.find((x: any) => x.state === "active") || rows[0]).project,
-          );
-        if (id) {
-          const data = await call("dialog", { id });
-          if (alive) load(data);
+        const all = await call<Row[]>("projects");
+        if (!alive || stamp !== revision.current) return;
+        set(all);
+        if (!id && all.length) {
+          choose((all.find((x) => x.state === "active") || all[0]).project);
+          return;
         }
+        if (id) {
+          const data = await call<Thread>("dialog", { id });
+          if (alive && stamp === revision.current) load(data);
+        }
+        if (alive) readError(false);
       } catch {
-        if (alive)
-          fail(
-            "Диалог доступен при подключении к собственному мосту Studio 4.",
-          );
+        if (alive) readError(true);
       } finally {
         reading = false;
       }
     }
     tick();
     const timer = setInterval(tick, 3000);
+    document.addEventListener("visibilitychange", tick);
     return () => {
       alive = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
     };
   }, [id]);
-  const t = thread?.id === id ? thread : undefined;
-  const messages = t?.messages || [];
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [messages.at(-1)?.seq, id, tab]);
-  const latest = Math.max(
-    0,
-    ...messages.filter((m) => !kinds[m.kind]).map((m) => m.seq),
-  );
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (zoom) expand("");
+        else if (menu) showMenu(false);
+        else if (finding) {
+          searching(false);
+          query("");
+        } else if (window.innerWidth <= 1070) toggle(false);
+      }
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [zoom, menu, finding]);
+  function end() {
+    const f = feed.current;
+    if (f) f.scrollTop = f.scrollHeight;
+    follow.current = true;
+    pin(true);
+  }
+  useLayoutEffect(() => {
+    if (follow.current && !find) end();
+  }, [id, last, tab, find, !!t]);
+  useLayoutEffect(() => {
+    const el = feed.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (follow.current && !find) end();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [id, tab, !!t, find]);
+  useLayoutEffect(() => {
+    const a = input.current;
+    if (a) {
+      a.style.height = "auto";
+      a.style.height = Math.min(114, a.scrollHeight) + "px";
+    }
+  }, [text, tab, id, !!t]);
   useEffect(() => {
-    if (tab === "Диалог" && !document.hidden) seen(id, latest);
-  }, [id, latest, tab]);
-  const body =
-    text.trim() ||
-    (["message", "change", "urgent"].includes(kind) ? "" : kinds[kind]);
+    function read() {
+      if (tab === "Диалог" && bottom && !find && !document.hidden && latest)
+        seen(id, latest);
+    }
+    read();
+    document.addEventListener("visibilitychange", read);
+    return () => document.removeEventListener("visibilitychange", read);
+  }, [id, latest, tab, bottom, find]);
   async function send() {
-    if (!body || busy || !t) return;
+    if (!body || busy || !editable) return;
     if (sensitive(body)) return fail("Уберите ключи из сообщения.");
     wait(true);
+    revision.current++;
     try {
-      load(
-        await call("dialog", {
-          id,
-          kind,
-          text: body,
-          nonce: makeId().slice(2) + makeId().slice(2),
-        }),
-      );
-      write("");
-      pick("message");
+      const data = await call<Thread>("dialog", {
+        id,
+        kind,
+        text: body,
+        nonce: makeId().slice(2) + makeId().slice(2),
+      });
+      revision.current++;
+      follow.current = true;
+      pin(true);
+      query("");
+      searching(false);
+      load(data);
+      change({ text: "", kind: "message" });
       fail("");
     } catch {
-      fail(
-        "Сообщение не отправлено. Проверьте состояние задачи и отсутствие ключей.",
-      );
+      fail("Не удалось отправить. Текст сохранён. Проверьте статус задачи.");
     } finally {
       wait(false);
+      requestAnimationFrame(() => input.current?.focus());
     }
   }
+  function image(name: string) {
+    return (
+      <button className="dm-thumb" onClick={() => expand(name)}>
+        <Preview name={name} />
+        <span>{name}</span>
+      </button>
+    );
+  }
+  if (!list?.length)
+    return (
+      <section className="dm-blank">
+        <MessagesSquare />
+        <h2>
+          {offline
+            ? "Диалог недоступен"
+            : list
+              ? "Здесь появится переписка"
+              : "Загружаем задачи…"}
+        </h2>
+        <p>
+          {offline
+            ? "Проверьте подключение к собственному мосту Studio."
+            : "Создайте задачу с историей и передайте промт агенту. Его ответы и превью появятся здесь."}
+        </p>
+        <button className="primary" onClick={start}>
+          <Plus />
+          Новая задача
+        </button>
+      </section>
+    );
   return (
-    <section className="conversation">
-      {error && <p role="alert">{error}</p>}
-      {!list.length ? (
-        <div>
-          <h2>Начните с новой задачи</h2>
-          <p>
-            Включите «Запомнить задачу» и передайте промт агенту с клиентом 10.
-            После подключения здесь появятся его сообщения.
-          </p>
-          <button onClick={start}>Новая задача</button>
-        </div>
-      ) : (
+    <div className={"dm-shell " + (rail ? "with-rail" : "")}>
+      {rail && (
         <>
-          <div className="task-choice">
-            <input
-              placeholder="Фильтр задач"
-              value={search}
-              onChange={(e) => filter(e.target.value)}
-            />
-            <select
-              aria-label="Задача для диалога"
-              value={id}
-              disabled={busy}
-              onChange={(e) => {
-                select(e.target.value);
-                onSelect(e.target.value);
-                view("Диалог");
-                write("");
-                pick("message");
-                fail("");
-              }}
-            >
-              {list
-                .filter(
-                  (r) =>
-                    r.project === id ||
-                    [r.title, r.project]
-                      .join(" ")
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                )
-                .map((r) => (
-                  <option key={r.project} value={r.project}>
-                    {r.title} · {r.project}
-                  </option>
-                ))}
-            </select>
+          <button
+            className="dm-shade"
+            aria-label="Закрыть список"
+            onClick={() => toggle(false)}
+          />
+          <div className="dm-rail">
+            <div className="dm-row">
+              <strong>Задачи</strong>
+              <span>{list.length}</span>
+              <div className="flex" />
+              <button title="Новая задача" onClick={start}>
+                <Plus />
+              </button>
+            </div>
+            <label className="dm-filter">
+              <Search />
+              <input
+                placeholder="Найти задачу"
+                value={search}
+                onChange={(e) => filter(e.target.value)}
+              />
+            </label>
+            <div className="dm-scroll">
+              {rows.map((r) => (
+                <button
+                  className="dm-item"
+                  key={r.project}
+                  aria-current={r.project === id}
+                  disabled={busy}
+                  onClick={() => choose(r.project)}
+                >
+                  <span>
+                    <i data-state={r.state} />
+                    {unread.includes(r.project)
+                      ? "Новый ответ"
+                      : titles[r.state] || r.state}
+                    <time>
+                      {r.ts
+                        ? new Date(r.ts / 1e6).toLocaleDateString("ru", {
+                            day: "numeric",
+                            month: "short",
+                          })
+                        : ""}
+                    </time>
+                  </span>
+                  <b>{r.title || r.project}</b>
+                  {drafts.get(r.project)?.text && <em>Черновик</em>}
+                </button>
+              ))}
+              {!rows.length && <p>Задач не найдено</p>}
+            </div>
           </div>
-          {t && (
-            <>
-              <details>
-                <summary>
-                  Прогресс ·{" "}
-                  {(
-                    {
-                      active: "Сессия открыта",
-                      prepared: "Ожидает агента",
-                      done: "Готово",
-                      blocked: "Прервана",
-                    } as Record<string, string>
-                  )[t.data.state] || t.data.state}{" "}
-                  · В очереди {t.pending.length}
-                </summary>
-                <p>Проверено · {String(t.data.verified)}</p>
-                <p>Далее · {String(t.data.next)}</p>
-                {["requirements", "files"].map((k) => {
-                  const items = t.data[k as "files"];
-                  if (k === "files") return <ProjectFiles key={k} value={items || []} />;
-                  return Array.isArray(items) && items.length ? (
-                    <p key={k}>
-                      {k === "files" ? "Файлы" : "Этапы"} ·{" "}
-                      {items.map(String).join(" · ")}
-                    </p>
-                  ) : null;
-                })}
-              </details>
-              {Array.isArray(t.data.plan) && t.data.plan.length>0 && <details>
-                <summary>План · {t.data.plan.filter(x=>x.state==="done").length} из {t.data.plan.length} выполнено</summary>
-                {t.data.plan.map((item,i)=><p key={i}><b>{{done:"✓ Готово",doing:"В работе",blocked:"Пауза",todo:"Далее"}[item.state]}</b> · {item.text}</p>)}
-              </details>}
-              <div className="switcher">
-                {["Диалог", "Этапы", "Превью", "Диагностика"].map((label) => (
-                  <button
-                    key={label}
-                    aria-pressed={label === tab}
-                    onClick={() => view(label)}
-                  >
-                    {label}
-                  </button>
-                ))}
+        </>
+      )}
+      <div className="dm-room">
+        <div className="dm-row dm-title">
+          <button
+            aria-label="Список задач"
+            title="Список задач"
+            onClick={() => toggle(!rail)}
+          >
+            <PanelLeft />
+          </button>
+          <div className="dm-subject">
+            <h2 title={selected?.title}>{selected?.title || id}</h2>
+            <span>
+              <i data-state={run?.warning ? "blocked" : selected?.state} />
+              {run?.warning
+                ? "Долгая пауза"
+                : run?.busy
+                  ? "Редактор выполняет запрос"
+                  : run
+                    ? "На связи · " +
+                      (run.seconds < 60
+                        ? "только что"
+                        : Math.floor(run.seconds / 60) + " мин назад")
+                    : selected?.state === "active"
+                      ? "Сессия открыта"
+                      : titles[selected?.state || ""]}
+              {t?.pending.length ? " · Без ответа " + t.pending.length : ""}
+            </span>
+          </div>
+          <button
+            title="Поиск по сообщениям"
+            aria-pressed={finding}
+            onClick={() => {
+              view("Диалог");
+              searching(!finding);
+              query("");
+            }}
+          >
+            <Search />
+          </button>
+        </div>
+        <div className="dm-tabs">
+          {tabs.map((name, i) => {
+            const Icon = icons[i];
+            return (
+              <button
+                key={name}
+                aria-pressed={tab === name}
+                onClick={() => {
+                  view(name);
+                  showMenu(false);
+                  follow.current = true;
+                  query("");
+                  searching(false);
+                }}
+              >
+                <Icon />
+                {name}
+              </button>
+            );
+          })}
+        </div>
+        {offline && <p role="alert">Связь прервана. Повторяем подключение…</p>}
+        {error && <p role="alert">{error}</p>}
+        {!t ? (
+          <div className="dm-blank">Загрузка переписки…</div>
+        ) : tab === "Диалог" ? (
+          <>
+            {finding && (
+              <div className="dm-row dm-finder">
+                <Search />
+                <input
+                  autoFocus
+                  placeholder="Поиск в последних 150 сообщениях"
+                  value={find}
+                  onChange={(e) => query(e.target.value)}
+                />
+                <span>{visible.length}</span>
+                <button
+                  aria-label="Закрыть поиск"
+                  onClick={() => {
+                    searching(false);
+                    query("");
+                    follow.current = true;
+                  }}
+                >
+                  <X />
+                </button>
               </div>
-              {tab === "Диагностика" ? (
-                <Diagnostics key={id} task={t} />
-              ) : tab === "Этапы" ? (
-                <div className="timeline">
-                  {t.timeline?.map((r) => (
-                    <article key={r.rev}>
-                      <time>
-                        v{r.rev} · {new Date(r.ts / 1e6).toLocaleString("ru")}
-                      </time>
-                      <h3>{String(r.verified || "Начало работы")}</h3>
-                      <p>{String(r.next || "")}</p>
-                    </article>
-                  ))}
+            )}
+            <div className="dm-body">
+              <div
+                ref={feed}
+                className="dm-chat"
+                onLoad={() => {
+                  if (follow.current && !find) end();
+                }}
+                onScroll={(e) => {
+                  const f = e.currentTarget;
+                  follow.current =
+                    f.scrollHeight - f.clientHeight - f.scrollTop < 52;
+                  pin(follow.current);
+                }}
+              >
+                {!visible.length && (
+                  <div className="dm-blank">
+                    <MessagesSquare />
+                    <h3>{find ? "Совпадений нет" : "Напишите агенту"}</h3>
+                    <p>
+                      {find
+                        ? "Попробуйте другое слово."
+                        : "Здесь можно уточнить задачу, запросить кадр или попросить сохранить результат."}
+                    </p>
+                  </div>
+                )}
+                {visible.map((m, i) => {
+                  const mine = !!kinds[m.kind],
+                    reply = messages.find((x) => x.parent === m.seq),
+                    parent = messages.find((x) => x.seq === m.parent);
+                  const date = day(m.created),
+                    today = day(Date.now() / 1000);
+                  return (
+                    <div key={m.seq}>
+                      {(!i || day(visible[i - 1].created) !== date) && (
+                        <div className="dm-date">
+                          {date === today ? "Сегодня" : date}
+                        </div>
+                      )}
+                      <article
+                        className={mine ? "dm-post outgoing" : "dm-post"}
+                        id={"msg-" + m.seq}
+                      >
+                        {!mine && (
+                          <div className="dm-bot">
+                            <Bot />
+                          </div>
+                        )}
+                        <div className="dm-bubble">
+                          <div className="dm-meta">
+                            <b>
+                              {mine
+                                ? m.kind === "message"
+                                  ? "Вы"
+                                  : kinds[m.kind]
+                                : m.kind === "progress"
+                                  ? "Прогресс"
+                                  : "Агент"}
+                            </b>
+                            <time>{clock(m.created)}</time>
+                            <button
+                              title="Скопировать сообщение"
+                              onClick={() =>
+                                call("copy", { text: m.body, connect: false })
+                                  .then(() => copy(m.seq))
+                                  .catch((e) => fail(String(e)))
+                              }
+                            >
+                              {copied === m.seq ? <Check /> : <Copy />}
+                            </button>
+                          </div>
+                          {m.parent && (
+                            <button
+                              className="dm-quote"
+                              disabled={!parent}
+                              onClick={() => {
+                                follow.current = false;
+                                query("");
+                                requestAnimationFrame(() =>
+                                  document
+                                    .getElementById("msg-" + m.parent)
+                                    ?.scrollIntoView({ block: "center" }),
+                                );
+                              }}
+                            >
+                              {parent?.body ||
+                                "Ответ на сообщение №" + m.parent}
+                            </button>
+                          )}
+                          {m.kind === "image" ? (
+                            image(m.body)
+                          ) : (
+                            <div className="dm-text">{m.body}</div>
+                          )}
+                          {mine && (
+                            <div
+                              className="dm-delivery"
+                              title={
+                                m.delivered
+                                  ? "Доставлено за " +
+                                    Math.max(
+                                      0,
+                                      Math.round(m.delivered - m.created),
+                                    ) +
+                                    " с"
+                                  : ""
+                              }
+                            >
+                              {reply ? (
+                                <CheckCheck />
+                              ) : m.delivered ? (
+                                <Check />
+                              ) : (
+                                <Clock3 />
+                              )}
+                              {reply
+                                ? "Получен ответ"
+                                : m.delivered
+                                  ? "Доставлено клиенту"
+                                  : "В очереди"}
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    </div>
+                  );
+                })}
+              </div>
+              {!bottom && !find && (
+                <button className="dm-bottom" onClick={end}>
+                  <ArrowDown />К последним
+                </button>
+              )}
+            </div>
+            {editable ? (
+              <div className="dm-compose">
+                {menu && (
+                  <>
+                    <button
+                      className="dm-mask"
+                      aria-label="Закрыть команды"
+                      onClick={() => showMenu(false)}
+                    />
+                    <div className="dm-menu">
+                      {Object.entries(kinds).map(([v, n]) => (
+                        <button
+                          key={v}
+                          aria-pressed={v === kind}
+                          onClick={() => {
+                            pickKind(v);
+                          }}
+                        >
+                          {n}
+                          {v === kind && <Check />}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <div className="dm-input">
+                  <textarea
+                    ref={input}
+                    disabled={busy}
+                    maxLength={2400}
+                    rows={1}
+                    placeholder={
+                      kind === "message"
+                        ? "Написать агенту…"
+                        : "Комментарий к команде…"
+                    }
+                    value={text}
+                    onChange={(e) => change({ ...draft, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.key === "Enter" &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                  />
+                  <div className="dm-row">
+                    <button
+                      className="dm-kind"
+                      disabled={busy}
+                      aria-expanded={menu}
+                      onClick={() => showMenu(!menu)}
+                    >
+                      <SlidersHorizontal />
+                      {kinds[kind]}
+                      <ChevronDown />
+                    </button>
+                    {kind === "message" ? (
+                      <button
+                        className="dm-fast"
+                        title="Запросить превью"
+                        disabled={busy}
+                        onClick={() => pickKind("preview")}
+                      >
+                        <Images />
+                        Превью
+                      </button>
+                    ) : (
+                      <button
+                        aria-label="Сбросить команду"
+                        disabled={busy}
+                        onClick={() => pickKind("message")}
+                      >
+                        <X />
+                      </button>
+                    )}
+                    <div className="flex" />
+                    <span>
+                      {text.length > 2100
+                        ? text.length + "/2400"
+                        : "Ctrl + Enter"}
+                    </span>
+                    <button
+                      className="dm-send"
+                      title="Отправить"
+                      aria-label="Отправить"
+                      disabled={!body || busy}
+                      onClick={send}
+                    >
+                      <ArrowUp />
+                    </button>
+                  </div>
                 </div>
-              ) : tab === "Превью" ? (
-                <>
-                <FrameReview key={id}/>
+                <p>
+                  {!connected
+                    ? "Мост отключён. Сообщения останутся в очереди."
+                    : kind === "pause" || kind === "stop"
+                      ? "Это просьба агенту. Он увидит её при следующей проверке."
+                      : "Агент получит сообщение при следующем обращении к мосту."}
+                </p>
+              </div>
+            ) : (
+              <div className="dm-row dm-closed">
+                Сессия закрыта
+                <button onClick={works}>
+                  Мои работы <ArrowRight />
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div key={tab + id} className="dm-scroll dm-content">
+            {tab === "Диагностика" ? (
+              <Diagnostics task={t} />
+            ) : tab === "Файлы" ? (
+              <ProjectFiles value={t.data.files || []} />
+            ) : tab === "Превью" ? (
+              <>
+                <FrameReview />
                 <div className="shots">
                   {!messages.some((m) => m.kind === "image") && (
                     <p>
-                      Запросите превью в диалоге. Агент должен отправить
-                      изображение через session image.
+                      Запросите превью в диалоге или выберите кадры из
+                      обменника.
                     </p>
                   )}
                   {messages
@@ -362,103 +851,84 @@ export default function Dialog({
                     .reverse()
                     .map((m) => (
                       <figure key={m.seq}>
-                        <Preview name={m.body} />
-                        <figcaption>
-                          {m.body} ·{" "}
-                          {new Date(m.created * 1000).toLocaleString("ru")}
-                        </figcaption>
+                        {image(m.body)}
+                        <figcaption>{clock(m.created)}</figcaption>
                       </figure>
                     ))}
                 </div>
-                </>
-              ) : (
-                <>
-                  <div ref={feed} className="mail">
-                    {!messages.length && (
-                      <p>
-                        Агент проверяет сообщения после команд. Во время рендера
-                        ответ может задержаться. Закрытый чат не получает
-                        уведомлений.
-                      </p>
-                    )}
-                    {messages.map((m) => {
-                      const user = !!kinds[m.kind];
-                      return (
-                        <div key={m.seq} className={user ? "mine" : ""}>
-                          <small>
-                            {user
-                              ? "Вы · " + kinds[m.kind]
-                              : m.parent
-                                ? "Ответ на №" + m.parent
-                                : "Агент"}{" "}
-                            ·{" "}
-                            {new Date(m.created * 1000).toLocaleTimeString(
-                              "ru",
-                            )}{" "}
-                            {user && " · №" + m.seq}
-                          </small>
-                          <div>{m.body}</div>
-                          {m.kind === "image" && <Preview name={m.body} />}
-                          {user && (
-                            <small>
-                              {messages.some((x) => x.parent === m.seq)
-                                ? "Получен ответ"
-                                : m.delivered
-                                  ? "Доставлено клиенту"
-                                  : "В очереди"}
-                                {m.delivered ? " · доставка "+Math.max(0,Math.round(m.delivered-m.created))+" с" : ""}
-                                {messages.find(x=>x.parent===m.seq) && " · всего "+Math.max(0,Math.round(messages.find(x=>x.parent===m.seq)!.created-m.created))+" с"}
-                            </small>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {["prepared", "active"].includes(t.data.state) ? (
+              </>
+            ) : (
+              <>
+                <div className="dm-progress">
+                  <h3>Проверено</h3>
+                  <p>{t.data.verified || "Пока нет отметок"}</p>
+                  <h3>Далее</h3>
+                  <p>{t.data.next || "—"}</p>
+                  {t.data.plan?.length ? (
                     <>
-                      <div className="controls">
-                        {Object.entries(kinds).map(([v, n]) => (
-                          <button
-                            key={v}
-                            disabled={busy}
-                            aria-pressed={kind === v}
-                            onClick={() => pick(v)}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="compose">
-                        <textarea
-                          disabled={busy}
-                          maxLength={2400}
-                          placeholder="Сообщение агенту · Ctrl + Enter"
-                          value={text}
-                          onChange={(e) => write(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.ctrlKey && e.key === "Enter") send();
-                          }}
-                        />
-                        <button disabled={!body || busy} onClick={send}>
-                          Отправить
-                        </button>
-                      </div>
-                      <small>
-                        Команды выполняет агент при следующей проверке. После
-                        паузы может потребоваться новый чат через «Мои работы».
-                      </small>
+                      <h3>
+                        План ·{" "}
+                        {t.data.plan.filter((x) => x.state === "done").length}{" "}
+                        из {t.data.plan.length}
+                      </h3>
+                      {t.data.plan.map((x, i) => (
+                        <p key={i}>
+                          <b>
+                            {
+                              {
+                                done: "✓ Готово",
+                                doing: "В работе",
+                                blocked: "Пауза",
+                                todo: "Далее",
+                              }[x.state]
+                            }
+                          </b>{" "}
+                          · {x.text}
+                        </p>
+                      ))}
                     </>
-                  ) : (
-                    <p>
-                      Сессия закрыта. Продолжение доступно в «Моих работах».
-                    </p>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </>
+                  ) : null}
+                  {t.data.requirements?.length ? (
+                    <>
+                      <h3>Требования</h3>
+                      {t.data.requirements.map((x, i) => (
+                        <p key={i}>{String(x)}</p>
+                      ))}
+                    </>
+                  ) : null}
+                </div>
+                <div className="timeline">
+                  {t.timeline?.map((r) => (
+                    <article key={r.rev}>
+                      <time>
+                        Версия {r.rev} ·{" "}
+                        {new Date(r.ts / 1e6).toLocaleString("ru")}
+                      </time>
+                      <h3>{r.verified || "Начало работы"}</h3>
+                      <p>{r.next}</p>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {zoom && (
+        <button
+          className="dm-zoom"
+          aria-label="Закрыть изображение"
+          onClick={() => expand("")}
+        >
+          <X />
+          <Preview name={zoom} />
+        </button>
       )}
-    </section>
+    </div>
   );
+  function pickKind(v: string) {
+    showMenu(false);
+    change({ ...draft, kind: v });
+    input.current?.focus();
+  }
 }

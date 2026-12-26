@@ -1,6 +1,7 @@
 import { ProjectFiles } from "./ProjectFiles";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
+  MessageCircle, Layers3, ArrowDownWideNarrow,
   FolderOpen,
   ArrowUpRight,
   Copy,
@@ -52,12 +53,14 @@ function size(n: number) {
 }
 const types = ["", "projects", "files", "jobs", "", "skills"];
 export function LibraryPage({
+  talk,
   follow,
   page,
   s,
   say,
   ready,
 }: {
+  talk: (id:string)=>void;
   follow: (source: TaskSource) => void;
   page: number;
   s: Status;
@@ -67,6 +70,7 @@ export function LibraryPage({
   const [rows, set] = useState<Row[]>([]),
     [detail, show] = useState<Detail>(),
     [filter, search] = useState(""),
+    [stateFilter, setStateFilter]=useState(""), [oldest,sort]=useState(false),
     [group, choose] = useState("*"),
     [error, fail] = useState(""),
     [drag, setDrag] = useState(false),
@@ -155,12 +159,13 @@ export function LibraryPage({
   }
   const filtered = rows.filter(
     (r) =>
-      (group === "*" || r.group === group) &&
+      (!stateFilter || stateFilter===r.state) && (group === "*" || r.group === group) &&
       [r.name, r.title, r.id, r.project, r.tool]
         .join(" ")
         .toLowerCase()
         .includes(filter.toLowerCase()),
   );
+  if (projects) filtered.sort((a,b)=>oldest?a.ts-b.ts:b.ts-a.ts);
   const copy = (text: string, connect = false) =>
     call("copy", { text, connect })
       .then(() => say("Скопировано"))
@@ -265,6 +270,8 @@ export function LibraryPage({
           · {filtered.length}
         </h2>
       </div>
+      {projects&&<div className="work-filter">{[["","Все"],["active","В работе"],["prepared","Ожидают"],["done","Готовые"],["blocked","На паузе"]].map(([key,label])=><button key={key} aria-pressed={key===stateFilter} onClick={()=>setStateFilter(key)}>{label}</button>)}
+      <button onClick={()=>sort(!oldest)}><ArrowDownWideNarrow/>{oldest?"Сначала старые":"Сначала новые"}</button></div>}
       <div className="card list">
         {loading ? (
           <div className="empty">Загрузка…</div>
@@ -283,7 +290,10 @@ export function LibraryPage({
                     : "Список пуст"}
           </div>
         ) : (
-          filtered.map((r, i) => (
+          projects ? filtered.map(r=><div className="work-entry" key={r.project}>
+          <button onClick={()=>open(r)}><Layers3/><div><b>{r.title||r.project}</b><span>{names[r.state]||r.state} · Версия {r.rev} · {when(r.ts)}</span></div></button>
+          <button title="Открыть диалог" aria-label="Открыть диалог" onClick={()=>talk(r.project)}><MessageCircle/></button>
+          </div>) : filtered.map((r, i) => (
             <button key={i} onClick={() => open(r)}>
               <File />
               <b>{projects ? r.title || r.project : jobs ? r.tool : r.name}</b>

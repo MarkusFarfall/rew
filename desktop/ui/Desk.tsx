@@ -128,9 +128,9 @@ export function Desk({
           </p>
         )}
         {rows.map((t) => (
-          <button key={t.project} onClick={() => open(t.project)}>
+          <button key={t.project} data-state={t.state} onClick={() => open(t.project)}>
             <span>
-              {unread.includes(t) ? "● Ответ" : states[t.state] || t.state}
+              {unread.includes(t) ? "Ответ" : states[t.state] || t.state}
             </span>
             <div>
               <b>{t.title || t.project}</b>

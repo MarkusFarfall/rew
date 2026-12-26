@@ -28,6 +28,7 @@ import { call, Status, stamp } from "./api";
 import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
 import "./workspace.css";
+import "./studio.css";
 import { Alerts, AgentStatus } from "./Alerts";
 import { Desk, useTasks } from "./Desk";
 import Dialog from "./Dialog";
@@ -264,11 +265,13 @@ function App() {
     return (
       <button
         key={i}
+        title={label}
+        aria-label={label}
         className={page === i ? "active" : ""}
         onClick={() => go(i)}
       >
         <Icon />
-        {label}
+        <span className="nav-label">{label}</span>
         {i === 7 && desk.unread.length > 0 && (
           <b className="count">{desk.unread.length}</b>
         )}
@@ -294,10 +297,10 @@ function App() {
         <div className="version">
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "10.5"}
-          <span>v4.4.0</span>
+          <span>v4.5.0</span>
         </div>
       </aside>
-      <main>
+      <main className={page===7?"chat-page":""}>
         <header>
           <h1>{pages[page][0]}</h1>
           <div className="flex" />
@@ -328,7 +331,7 @@ function App() {
         </header>
         <Updates running={!!s.active || !!s.legacy} settings={page===6} />
         {page===6 ? <Alerts model={desk} feed={s.monitor} open={id=>{focusTask(id);go(7)}}/> :
-          <AgentStatus feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>go(6)}/>}
+          page!==7 && <AgentStatus feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>go(6)}/>}
         {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>go(6)}>Настройки</button></p>}
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
@@ -469,6 +472,10 @@ function App() {
           </section>
         ) : page === 7 ? (
           <Dialog
+            unread={desk.unread.map(x=>x.project)}
+            monitor={s.monitor}
+            connected={ready}
+            works={()=>go(1)}
             focus={focus}
             onSelect={focusTask}
             seen={desk.seen}
@@ -481,6 +488,7 @@ function App() {
           <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
+            talk={id=>{focusTask(id);go(7)}}
             follow={(src) => {
               link(src);
               setManual(false);
