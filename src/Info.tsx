@@ -8,22 +8,17 @@ const STEPS: [string, string][] = [
 
 export function Guide() {
   return (
-    <section className="rounded-2xl border border-stone-300 bg-white p-4 sm:p-6">
-      <h2 className="font-display text-lg font-semibold">Как запускать</h2>
-      <ol className="mt-4 space-y-4">
-        {STEPS.map(([title, text], i) => (
-          <li key={title} className="flex gap-4">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-stone-900 font-mono text-sm text-white">{i + 1}</span>
-            <div>
-              <p className="font-semibold">{title}</p>
-              <p className="text-sm text-stone-600">{text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <p className="mt-5 rounded-lg bg-orange-50 p-3 text-sm text-orange-900">
-        Не знаешь, что выбрать? Бери «Универсальный»: он сам определяет тип запроса и работает даже без подключения к редакторам.
-      </p>
-    </section>
+    <div className="step-list">
+      {STEPS.map(([title, text], i) => (
+        <div className="step-item" key={title}>
+          <span className="step-num">{String(i + 1).padStart(2, "0")}</span>
+          <div className="step-body">
+            <span className="step-title">{title}</span>
+            <span className="step-desc">{text}</span>
+          </div>
+        </div>
+      ))}
+      <p className="step-desc">Если сомневаетесь, выберите «Универсальный». Этот профиль работает и без подключения к редактору.</p>
+    </div>
   );
 }

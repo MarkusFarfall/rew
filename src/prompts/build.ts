@@ -1,5 +1,6 @@
+import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
-import { Lang, Section, outputSection, quickStart, s } from "./shared";
+import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
 export const DEFAULT_KIT_URL = "https://filebin.net/lvbweg6z9eplgmxj/mcp-bridge-kit-v6.zip";
 
@@ -29,46 +30,45 @@ export type BuildInput = {
   connection: string;
 };
 
-// What survives in a thin prompt: priorities, the one-shot contract, the domain
-// rules, the profile's first subject-specific section and the report. The full
-// connect/tools/prepare blocks are replaced by a compact quick start.
-const KEEP_TITLES =
-  /ПРИОРИТЕТЫ|PRIORITIES|КУДА СОХРАНЯТЬ|OUTPUT LOCATION|РЕЖИМ РАБОТЫ|OPERATING CONTRACT|ПРОВЕРКА|VERIFY|ДОКАЖИ|PROVE IT WORKS|ОТЧЁТ|REPORT|ФОРМАТ ОТВЕТА|ANSWER FORMAT/i;
-const DOMAIN_TITLES = /^(BLENDER|UNITY)/i;
-// Meta blocks that thin mode replaces with the compact quick start.
-const DROP_TITLES =
-  /ПОДКЛЮЧЕНИЕ|CONNECT|ИНСТРУМЕНТЫ|TOOLS|ПОДГОТОВКА|PREPARE|КОГДА ЧТО-ТО НЕ РАБОТАЕТ|WHEN SOMETHING FAILS|ОБЯЗАТЕЛЬНО ПРОЧИТАЙ|MANDATORY SKILLS|ФИНАЛ|FINISH/i;
-
-export function thinSections(sections: Section[]): Section[] {
-  const title = (sec: Section) => `${sec.title.ru} ${sec.title.en}`;
-  const isKeep = (sec: Section) =>
-    KEEP_TITLES.test(title(sec)) || DOMAIN_TITLES.test(sec.title.ru) || DOMAIN_TITLES.test(sec.title.en);
-  const firstSpecific = sections.findIndex((sec) => !isKeep(sec) && !DROP_TITLES.test(title(sec)));
-  const out = sections.filter((sec, i) => isKeep(sec) || i === firstSpecific);
-  const idx = out.findIndex((sec) => /ПРИОРИТЕТЫ|PRIORITIES/i.test(title(sec)));
-  out.splice(idx + 1, 0, quickStart);
-  return out;
+export function thinSections(sections: Section[], kitUrl = DEFAULT_KIT_URL): Section[] {
+  return sections.flatMap((section) => {
+    if ([TOOLS, PREPARE, RECOVERY].includes(section)) return [];
+    if (!section.title.en.startsWith("CONNECT (")) return [section];
+    return [s(quickStart.title.ru, quickStart.title.en,
+      quickStart.body.ru + "\n" + kitUrl + "\nНе раскрывай MCP-CONNECT в отчётах и файлах.",
+      quickStart.body.en + "\n" + kitUrl + "\nKeep MCP-CONNECT out of reports and files.")];
+  });
 }
 
 export function getSections({ profile, options }: Pick<BuildInput, "profile" | "options">): Section[] {
-  const base = profile.sections({ ...options, kitUrl: options.kitUrl.trim() || DEFAULT_KIT_URL });
-  let list = options.mode === "thin" ? thinSections(base) : base;
-  list.splice(1, 0, outputSection(options.save, options.outDir));
-  const depth = depthSection(options.depth);
-  if (depth) list.splice(2, 0, depth);
-  return list;
+  const kitUrl = options.kitUrl.trim() || DEFAULT_KIT_URL;
+  const audit = profile.id === "audit";
+  const config = { ...options, kitUrl, save: !audit && options.save };
+  const base = profile.sections(config).map(section =>
+    section === BLENDER ? blenderRules(config.save) : section);
+  const list = options.mode === "thin" ? thinSections(base, kitUrl) : base;
+  if (!audit) {
+    list.splice(1, 0, outputSection(options.save, options.outDir));
+    const depth = depthSection(options.depth);
+    if (depth) list.splice(2, 0, depth);
+  }
+  const modules = moduleSections(profile.id, config);
+  list.splice(list.findIndex(section => section.title.en.startsWith("OPERATING CONTRACT")) + 1, 0, ...modules);
+  const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");
+  return list.map(({ title, body }) => s(title.ru, title.en,
+    body.ru.split("{{OUT}}").join(dir), body.en.split("{{OUT}}").join(dir)));
 }
 
-export function buildPrompt(input: BuildInput): string {
+export function buildPrompt(input: BuildInput, sections = getSections(input)): string {
   const { profile, lang, task, connection } = input;
   const ru = lang === "ru";
   const parts = [`# ${ru ? "РОЛЬ" : "ROLE"}\n${profile.role[lang]}`];
-  getSections(input).forEach((sec, i) => {
+  sections.forEach((sec, i) => {
     parts.push(`# ${i + 1}. ${sec.title[lang]}\n${sec.body[lang]}`);
   });
   const conn = connection.trim() || (ru ? "<вставь сюда строку MCP-CONNECT из START.bat>" : "<paste the MCP-CONNECT line from START.bat here>");
   const taskText = task.trim() || (ru ? "<напиши задачу здесь>" : "<write your task here>");
   parts.push(`---\nCONNECTION LINE:\n${conn}\n\nTASK:\n${taskText}`);
-  const outDir = (input.options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");
-  return parts.join("\n\n").split("{{OUT}}").join(outDir);
+
+  return parts.join("\n\n");
 }

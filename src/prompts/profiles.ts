@@ -19,6 +19,13 @@ import { blenderVideo, unityVideo } from "./videoProfiles";
 const r = String.raw;
 
 export type Options = {
+  modules: Record<string, string[]>;
+  extraSkills: string;
+  engine: "auto" | "unity" | "blender";
+  choices: Record<string, string>;
+  duration: number;
+  fps: number;
+  resolution: string;
   scene: boolean;
   still: boolean;
   video: boolean;
@@ -41,6 +48,14 @@ export type Profile = {
   role: L;
   sections: (o: Options) => Section[];
 };
+
+function editorRules(o: Options): Section[] {
+  if (o.engine === "unity") return [UNITY];
+  if (o.engine === "blender") return [blenderRules(o.save)];
+  return [s("ВЫБОР РЕДАКТОРА", "EDITOR SELECTION",
+    "Определи редактор по задаче и открытому проекту. Применяй только его правила.",
+    "Infer the editor from the task and open project. Apply only its rules."), BLENDER, UNITY];
+}
 
 const standard = (o: Options, domain: Section[], specific: Section[], end: Section[]): Section[] => [
   PRIORITY,
@@ -238,7 +253,7 @@ C. Unity: no console errors; "after" captures from the same viewpoints; test log
 D. Fix all P0 (geometry, joints, support, scale, errors, unmet requirement) and P1 (plastic, noise, garish colours, primitives, bad light) and re-shoot the same views. Do not judge details under ~30 px: move closer.
 E. If a defect survives several different attempts, report it honestly instead of hiding it with a waiver.`,
         ),
-        s(
+        o.save ? s(
           "ФИНАЛ",
           "FINISH",
           r`
@@ -255,7 +270,7 @@ Blender (if used): remove only your temporary objects; save a copy to {{OUT}}/mc
   and wait for a fresh file; do not restart it because of a timeout. View it: look with {"image":"<full path to the png on the PC>"}.
 Unity (if used): scene saved, console clean, final screenshot taken.
 Walk the checklist. The work is not finished until you have an image captured AFTER the last change.`,
-        ),
+        ) : s("ФИНАЛ", "FINISH", "Покажи результат в редакторе и проверь чек-лист без записи.", "Show the editor preview and verify the checklist in memory."),
       ],
       [report("Числа: объекты, материалы, треугольники; QC FAIL/WARN; waivers с причинами; scene_audit; консоль Unity.", "Numbers: objects, materials, triangles; QC FAIL/WARN; waivers with reasons; scene_audit; Unity console.")],
     ),
@@ -374,9 +389,9 @@ const unityUI: Profile = {
 (UI Toolkit: UXML для структуры, USS-переменные для токенов, flex вместо абсолютных координат, PanelSettings Scale With Screen Size.)
 Поведение:
 - Состояния normal / hover / pressed / selected / disabled у всего интерактивного.
-- Навигация клавиатурой и геймпадом: первый выбранный элемент, логичный порядок, Esc/B = назад.
+
 - Пустые, длинные и переполненные состояния: длинные строки, 0 и 999999, локализация на +40% длины.
-- Анимации 120–250 мс, ease-out, не блокируют ввод, учитывают timeScale = 0 на паузе.
+
 - Код вида отделён от логики игры: View с [SerializeField] ссылками и событиями.`,
           r`
 Grid and rhythm:
@@ -392,21 +407,21 @@ Structure (uGUI):
 (UI Toolkit: UXML for structure, USS variables for tokens, flex instead of absolute coordinates, PanelSettings Scale With Screen Size.)
 Behaviour:
 - normal / hover / pressed / selected / disabled states on everything interactive.
-- Keyboard and gamepad navigation: first selected element, logical order, Esc/B = back.
+
 - Empty, long and overflow states: long strings, 0 and 999999, +40% localisation length.
-- Animations 120–250 ms, ease-out, never block input, work with timeScale = 0 when paused.
+
 - View code separated from game logic: a View with [SerializeField] references and events.`,
         ),
         s(
           "ПРОВЕРКА ПИКСЕЛЕЙ",
           "PIXEL VERIFICATION",
           r`
-- Матрица разрешений: 1920×1080, 1280×720, 2560×1080 (21:9), а для мобильных 1080×1920 с safe area. Размер Game View меняется через execute_code (GameViewSizes) — после проверки верни прежний.
+- Проверь целевой размер Game View и верни исходное разрешение.
 - На каждом снимке ищи: наложения, обрезанный текст, неровные отступы и базовые линии, растянутые спрайты, размытость, элементы за краем.
 - Числа подтверждай: прочитай RectTransform (anchors, sizeDelta) или get_visual_tree, а не только смотри на картинку. Мелкие детали разглядывай на большом разрешении (1600–2560).
 - В Play Mode прокликай путь: открыть, переключить вкладки, изменить значения, закрыть, повторить. Проверь события и консоль. Выйди из Play Mode.`,
           r`
-- Resolution matrix: 1920×1080, 1280×720, 2560×1080 (21:9), plus 1080×1920 with safe area for mobile. Change the Game View size via execute_code (GameViewSizes) and restore it afterwards.
+- Check target Game View size and restore the original resolution.
 - In every capture look for overlaps, clipped text, uneven gaps and baselines, stretched sprites, blur, off-screen elements.
 - Confirm numbers: read RectTransforms (anchors, sizeDelta) or get_visual_tree, not only the picture. Inspect fine detail at high resolution (1600–2560).
 - In Play Mode walk the flow: open, switch tabs, change values, close, repeat. Check events and console. Exit Play Mode.`,
@@ -425,7 +440,7 @@ const unityCode: Profile = {
   tagline: { ru: "Геймплей, физика, архитектура, с тестами в Play Mode", en: "Gameplay, physics, architecture, tested in Play Mode" },
   area: "unity",
   example: { ru: "Сделай двойной прыжок с coyote time и буфером ввода", en: "Add a double jump with coyote time and input buffering" },
-  keywords: ["прыж", "jump", "механик", "скрипт", "script", "c#", "враг", "enemy", "физик", "physics", "геймплей", "gameplay", "персонаж"],
+  keywords: ["прыж", "jump", "механик", "скрипт", "script", "c#", "враг", "enemy", "физик", "physics", "геймплей", "gameplay"],
   role: {
     ru: r`Ты — senior Unity gameplay-программист в Agent Mode. Через MCP Bridge Kit v6 работаешь в живом проекте. Пишешь маленький, читаемый, настраиваемый код, который вписывается в существующую архитектуру, и доказываешь, что механика работает в игре.`,
     en: r`You are a senior Unity gameplay programmer in Agent Mode. Through MCP Bridge Kit v6 you work in the live project. You write small, readable, tunable code that fits the existing architecture, and you prove the mechanic works in the running game.`,
@@ -439,12 +454,12 @@ const unityCode: Profile = {
           "ИЗУЧИ КОД ПРЕЖДЕ ЧЕМ ПИСАТЬ",
           "READ THE CODE BEFORE WRITING",
           r`
-- Скиллы: unity-script-architecture, unity-physics-movement, unity-serialized-data.
+- Скиллы: unity-script-architecture, unity-serialized-data.
 - Найди связанные скрипты, префабы, сцены и точки входа. Пойми, кто кем владеет и кто подписан на события.
 - Какая система ввода (старая или Input System)? Есть ли asmdef, тесты, DI, пул объектов?
 - Сформулируй поведение как проверяемые условия: «прыжок через 80 мс после схода с края срабатывает, через 200 мс — нет».`,
           r`
-- Skills: unity-script-architecture, unity-physics-movement, unity-serialized-data.
+- Skills: unity-script-architecture, unity-serialized-data.
 - Find related scripts, prefabs, scenes and entry points. Learn ownership and event subscribers.
 - Which input system (legacy or Input System)? Any asmdefs, tests, DI, object pooling?
 - State behaviour as checkable conditions: "a jump 80 ms after leaving a ledge fires, after 200 ms it does not".`,
@@ -454,28 +469,28 @@ const unityCode: Profile = {
           "CODE STANDARD",
           r`
 - Один класс — одна ответственность. Настройки — [SerializeField] private с Tooltip и разумными значениями, общие данные — ScriptableObject.
-- Ввод читай в Update, физику применяй в FixedUpdate. Без GetComponent, Find и аллокаций в горячем цикле.
+- Для режима «Только C#» оставь привязки сцены без изменений. Ввод читай в Update, физику применяй в FixedUpdate. Без GetComponent, Find и аллокаций в горячем цикле.
 - Подписка в OnEnable, отписка в OnDisable. Никаких молчаливых catch и заглушек.
 - Не переименовывай сериализованные поля без FormerlySerializedAs.
-- Скрипт, который создал, прикрепи и заполни ссылки в инспекторе — не оставляй пользователю.`,
+`,
           r`
 - One class, one responsibility. Tunables are [SerializeField] private with Tooltip and sensible defaults; shared data goes in ScriptableObjects.
-- Read input in Update, apply physics in FixedUpdate. No GetComponent, Find or allocations in hot loops.
+- For a code-only request leave scene bindings unchanged. Read input in Update, apply physics in FixedUpdate. No GetComponent, Find or allocations in hot loops.
 - Subscribe in OnEnable, unsubscribe in OnDisable. No silent catch blocks or stubs.
 - Do not rename serialized fields without FormerlySerializedAs.
-- Attach scripts you create and fill their Inspector references yourself.`,
+`,
         ),
         s(
           "ДОКАЖИ, ЧТО РАБОТАЕТ",
           "PROVE IT WORKS",
           r`
 1. Компиляция без ошибок и новых предупреждений.
-2. Чистую логику покрой EditMode-тестами (активируй группу testing, run_tests и get_test_job).
+2. Прогони доступные тесты затронутой логики.
 3. Play Mode: проверь каждое условие из формулировки, читая значения через execute_code или логи с префиксом [VERIFY]; включая края — спам кнопки, пауза, перезагрузка сцены, низкий FPS.
 4. Удали временные логи, выйди из Play Mode, снова проверь консоль.`,
           r`
 1. Compiles with no errors and no new warnings.
-2. Cover pure logic with EditMode tests (activate testing, run_tests and get_test_job).
+2. Run available tests for affected logic.
 3. Play Mode: check every stated condition by reading values via execute_code or [VERIFY]-prefixed logs; include edges: button spam, pause, scene reload, low FPS.
 4. Remove temporary logs, exit Play Mode, check the console again.`,
         ),
@@ -490,60 +505,20 @@ const pipeline: Profile = {
   id: "pipeline",
   icon: "🔁",
   name: { ru: "Ассет: Blender → Unity", en: "Asset: Blender → Unity" },
-  tagline: { ru: "Игровой ассет с правильным масштабом, пивотом и материалами", en: "Game-ready asset with correct scale, pivot and materials" },
+  tagline: { ru: "Перенос модели, материалы и игровые компоненты", en: "Game-ready asset with correct scale, pivot and materials" },
   area: "both",
   example: { ru: "Сделай low-poly сундук и поставь префабом в сцену", en: "Make a low-poly chest and place it as a prefab" },
   keywords: ["экспорт", "export", "импорт", "import", "ассет", "asset", "fbx", "glb", "префаб", "prefab", "low-poly", "перенес"],
   role: {
-    ru: r`Ты — technical artist в Agent Mode. Через MCP Bridge Kit v6 создаёшь или дорабатываешь ассет в Blender и доставляешь его в Unity так, чтобы он сразу был готов к игре: префаб, материалы, коллайдер, правильный масштаб.`,
-    en: r`You are a technical artist in Agent Mode. Through MCP Bridge Kit v6 you create or refine an asset in Blender and deliver it to Unity game-ready: prefab, materials, collider, correct scale.`,
+    ru: "Ты technical artist. Подготовь ассет из выбранного источника для текущего проекта Unity.",
+    en: "You are a technical artist. Prepare the selected source asset for the current Unity project.",
   },
-  sections: (o) =>
-    standard(
-      o,
-      [BLENDER, UNITY],
-      [
-        s(
-          "БЮДЖЕТ И ПОДГОТОВКА АССЕТА",
-          "BUDGET AND ASSET PREP",
-          r`
-- Скиллы: blender-to-unity, engine-export-presets, unity-prefabs.
-- Заранее задай бюджет по платформе и роли: треугольники, число материалов, размер текстур.
-- Пивот там, где объект реально стоит или вращается (низ по центру; дверь — на петле). Scale/rotation применены, имена на английском, без лишних слотов материалов.
-- Нормали и топология чистые, UV без нежелательных пересечений. Процедурные материалы НЕ переносятся — запеки в текстуры.`,
-          r`
-- Skills: blender-to-unity, engine-export-presets, unity-prefabs.
-- Set a budget up front by platform and role: triangles, material count, texture size.
-- Pivot where the object really stands or rotates (bottom centre; a door on its hinge). Scale/rotation applied, English names, no spare material slots.
-- Clean normals and topology, UVs without unwanted overlaps. Procedural materials do NOT transfer: bake them to textures.`,
-        ),
-        s(
-          "ПЕРЕНОС",
-          "HAND-OFF",
-          r`
-- GLB (нужен glTFast) для рига, анимации, PBR, emission, прозрачности; FBX для простой геометрии (apply_unit_scale=True, bake_space_transform=True). Экспортируй только нужное (use_selection).
-- import_model_file лежит в группе asset_gen: активируй её. Это локальный импорт; платные генераторы из этой группы вызывай, только если платная генерация РАЗРЕШЕНА в РЕЖИМЕ РАБОТЫ, иначе заменяй их процедурным подходом. Для FBX с ригом укажи animation_type.
-- В Unity измерь Renderer.bounds и приведи к реальному размеру: FBX из Blender нередко приходит в 100× больше. Лучше исправить на стороне экспорта/импорта, чем масштабом в сцене.
-- Материалы под текущий пайплайн (никаких розовых), восстанови emission и карты нормалей (тип Normal map), проверь sRGB у не-цветовых карт.
-- Префаб в папке проекта, простой коллайдер, LOD при необходимости.`,
-          r`
-- GLB (needs glTFast) for rigs, animation, PBR, emission, transparency; FBX for plain geometry (apply_unit_scale=True, bake_space_transform=True). Export only what is needed (use_selection).
-- import_model_file is in the asset_gen group: activate it. It is a local import; call the paid generators in that group only if paid generation is ALLOWED in the OPERATING CONTRACT, otherwise replace them with a procedural approach. Set animation_type for rigged FBX.
-- In Unity measure Renderer.bounds and normalise to real size: Blender FBX often arrives 100× too big. Prefer fixing export/import settings over scene scaling.
-- Materials for the current pipeline (no pink), restore emission and normal maps (Normal map type), check sRGB off for non-colour maps.
-- Prefab in the project folder, simple collider, LODs if needed.`,
-        ),
-        s(
-          "ПРОВЕРКА ПАРИТЕТА",
-          "PARITY CHECK",
-          r`
-Сними ассет в Blender и в Unity с одного ракурса и сравни: размер, ориентацию (+Z вперёд), цвет, блеск, грани. Поставь рядом капсулу 1.8 м как эталон масштаба (потом удали). Blender: qc FAIL = 0. Unity: консоль чистая, префаб без missing-ссылок.`,
-          r`
-Capture the asset in Blender and in Unity from the same angle and compare size, orientation (+Z forward), colour, gloss, edges. Place a 1.8 m capsule as a scale reference (delete it afterwards). Blender: qc FAIL = 0. Unity: clean console, prefab without missing references.`,
-        ),
-      ],
-      [report("Треугольники, материалы, текстуры, итоговый размер в метрах, путь префаба.", "Triangles, materials, textures, final size in metres, prefab path.")],
-    ),
+  sections: (o) => standard(o,
+    ["file", "imported"].includes(o.choices.pipeline) ? [UNITY] : [BLENDER, UNITY],
+    [s("ПОДГОТОВКА И ПЕРЕНОС", "PREPARE AND TRANSFER",
+      "Определи бюджет треугольников, текстур и материалов по платформе. Проверь пивот, масштаб, нормали и UV. Для Blender экспортируй только нужные объекты в поддерживаемом проектом формате FBX или GLB. Для готового файла используй импорт проекта. Уже импортированный объект дорабатывай на месте. Сверь Renderer.bounds в метрах, ориентацию, шейдеры, sRGB, normal maps и внешний вид с исходником. Проверь консоль и ссылки. При запрете записи дай параметры переноса в ответе.",
+      "Set platform budgets for triangles, textures and materials. Inspect pivot, scale, normals and UVs. From Blender export selected objects only as project-supported FBX or GLB. Import an existing file through the project importer. Work on existing imports in place. Compare Renderer.bounds in metres, orientation, shaders, sRGB, normal maps and appearance with source. Inspect console and references. When saving is disabled give transfer settings inline.")],
+    [report("Бюджет и фактические размеры, материалы, проверенные пути.", "Budget, actual size, materials and verified paths.")]),
 };
 
 /* ───────────────────────── LOOKDEV ───────────────────────── */
@@ -563,29 +538,22 @@ const lookdev: Profile = {
   sections: (o) =>
     standard(
       o,
-      [BLENDER, UNITY],
+      editorRules(o),
       [
         s(
           "ДИАГНОЗ ДО ЛЕЧЕНИЯ",
           "DIAGNOSE BEFORE TREATING",
           r`
-- Сними «до» из основной камеры и двух ракурсов. Ничего не удаляй: настройки света и материалы сохрани копиями (суффикс _orig), чтобы можно было сравнить и откатить.
+- Сними «до» из основной камеры и двух ракурсов. Ничего не удаляй: фиксируй исходные значения в памяти, чтобы можно было сравнить и откатить.
 - Назови проблемы конкретно: нет направления света, всё одной яркости, roughness везде одинакова, чёрный металл без отражений, пересвет, неверный color space, нет контактных теней.`,
           r`
-- Capture "before" from the main camera and two angles. Delete nothing: duplicate lights and materials (suffix _orig) so you can compare and roll back.
+- Capture "before" from the main camera and two angles. Delete nothing: note original values in memory so you can compare and roll back.
 - Name the problems concretely: no light direction, flat values, uniform roughness, black metal without reflections, clipping, wrong colour space, missing contact shadows.`,
         ),
         s(
-          "ПОРЯДОК РАБОТЫ",
-          "WORKING ORDER",
-          r`
-1. Экспозиция и view transform. 2. Окружение (HDRI / skybox). 3. Ключевой свет: направление, мягкость, температура. 4. Заполнение и акценты. 5. Материалы: базовый цвет в физичном диапазоне (не чистый 0 и не чистый 1), metallic только 0 или 1, roughness с картой вариаций, нормали мягкие. 6. Постобработка в конце и умеренно.
-Unity: определи пайплайн; URP/HDRP — Volume с Tonemapping, reflection probes, при запекании — Lightmap static и проверка UV2 (скиллы unity-rendering, unity-lighting-vfx, unity-graphics).
-Меняй по одной группе параметров за шаг и сравнивай с предыдущим снимком.`,
-          r`
-1. Exposure and view transform. 2. Environment (HDRI / skybox). 3. Key light: direction, softness, temperature. 4. Fill and accents. 5. Materials: base colour in a physical range (never pure 0 or 1), metallic only 0 or 1, roughness with variation maps, gentle normals. 6. Post-processing last and restrained.
-Unity: identify the pipeline; URP/HDRP: Volume with Tonemapping, reflection probes; for baking, Lightmap static and check UV2 (unity-rendering, unity-lighting-vfx, unity-graphics skills).
-Change one group of parameters per step and compare with the previous capture.`,
+          "ПОРЯДОК РАБОТЫ", "WORK ORDER",
+          "Если дополнения не выбраны, исправь главную причину по задаче. Меняй по одной группе параметров и сравнивай с предыдущим кадром.",
+          "Without extras, address the primary cause in scope. Change one parameter group at a time and compare against the previous frame.",
         ),
         s(
           "ПРОВЕРКА",
@@ -596,7 +564,7 @@ Change one group of parameters per step and compare with the previous capture.`,
 Show before/after pairs from the same viewpoints. Check the focal point reads, volumes have depth, materials are distinguishable (wood, metal, fabric, glass), no clipping or noise. Check in the final engine, not only the preview.`,
         ),
       ],
-      [report("Какие источники и материалы изменены, ключевые значения (экспозиция, энергия, температура), как вернуть _orig.", "Which lights and materials changed, key values (exposure, energy, temperature), how to restore _orig.")],
+      [report("Какие источники и материалы изменены, ключевые значения (экспозиция, энергия, температура), как вернуть исходные значения.", "Which lights and materials changed, key values (exposure, energy, temperature), how to restore original values.")],
     ),
 };
 
@@ -617,7 +585,7 @@ const animation: Profile = {
   sections: (o) =>
     standard(
       o,
-      [BLENDER, UNITY],
+      editorRules(o),
       [
         s(
           "ДВИЖЕНИЕ",
@@ -665,20 +633,20 @@ const debug: Profile = {
   sections: (o) =>
     standard(
       o,
-      [BLENDER, UNITY],
+      editorRules(o),
       [
         s(
           "МЕТОД",
           "METHOD",
           r`
-Чини только в том редакторе, где живёт проблема. Сначала чекпойнт.
+Чини только в том редакторе, где живёт проблема. При разрешённой записи сначала сделай чекпойнт.
 1. Симптом: что ожидалось и что происходит. Unity: read_console целиком, первая ошибка важнее последующих; посмотри skills/unity-extra/SYMPTOMS.md (через skill-ref или чтение файла).
 2. Воспроизведи и запиши шаги. Не воспроизводится — добавь диагностику, а не «исправления наугад».
 3. 2–3 гипотезы по убыванию вероятности; для каждой — проверка, способная её опровергнуть.
 4. Исправь корневую причину, а не симптом (не глуши try/catch и не отключай объект).
 5. Повтори шаги воспроизведения: бага нет. Проверь соседнее поведение. Убери диагностику.`,
           r`
-Fix only in the editor where the problem lives. Checkpoint first.
+Fix only in the editor where the problem lives. Checkpoint first if saving is enabled.
 1. Symptom: expected versus actual. Unity: read the whole console; the first error matters more than later ones; see skills/unity-extra/SYMPTOMS.md (skill-ref or read the file).
 2. Reproduce and record the steps. If it does not reproduce, add diagnostics rather than speculative fixes.
 3. 2–3 hypotheses by likelihood, each with a test that can disprove it.
@@ -742,4 +710,127 @@ const audit: Profile = {
   ],
 };
 
-export const PROFILES: Profile[] = [universal, master, blenderScene, unityUI, unityCode, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];
+const gameplay: Profile[] = [
+  {
+    "id": "game",
+    "icon": "🎮",
+    "name": {
+      "ru": "Игра под ключ",
+      "en": "Playable game"
+    },
+    "tagline": {
+      "ru": "Игровой цикл, победа, проигрыш и перезапуск",
+      "en": "Game loop, win, loss and restart"
+    },
+    "example": {
+      "ru": "Собери игру на время со сбором кристаллов",
+      "en": "Build a timed crystal collection game"
+    },
+    "keywords": [
+      "игру",
+      "игра под",
+      "прототип",
+      "game prototype",
+      "make a game"
+    ],
+    "brief": {
+      "ru": "Собери один полностью играбельный уровень. Реализуй ввод, цель, обратную связь, старт, победу, проигрыш и сброс. Сыграй обе ветки и дважды перезапусти без дублирования объектов или событий.",
+      "en": "Build one playable level with input, objective, feedback, start, win, loss and reset. Play both outcomes and restart twice, checking for duplicate objects and events."
+    }
+  },
+  {
+    "id": "world",
+    "icon": "🌍",
+    "name": {
+      "ru": "Генератор миров",
+      "en": "World builder"
+    },
+    "tagline": {
+      "ru": "Локации, маршруты и ориентиры",
+      "en": "Locations, paths and landmarks"
+    },
+    "example": {
+      "ru": "Построй горную деревню с двумя путями к башне",
+      "en": "Build a mountain village with two paths to a tower"
+    },
+    "keywords": [
+      "локаци",
+      "ландшафт",
+      "террейн",
+      "terrain",
+      "worldbuilding",
+      "деревн"
+    ],
+    "brief": {
+      "ru": "Сначала задай реальные размеры и маршрут от старта к цели. Размести ориентиры и модульные зоны. Повторяемую генерацию привяжи к seed. Пройди оба направления, проверь зазоры, масштаб и видимость ориентиров.",
+      "en": "Set real dimensions and a route from spawn to goal. Place landmarks and modular zones. Seed procedural work. Traverse both ways and check gaps, scale and landmark visibility."
+    }
+  },
+  {
+    "id": "character",
+    "icon": "🧍",
+    "name": {
+      "ru": "Персонаж",
+      "en": "Player character"
+    },
+    "tagline": {
+      "ru": "Контроллер, камера и взаимодействие",
+      "en": "Controller, camera and interaction"
+    },
+    "example": {
+      "ru": "Добавь героя от третьего лица с прыжком",
+      "en": "Add a third-person hero with jump"
+    },
+    "keywords": [
+      "персонаж",
+      "контроллер",
+      "third person",
+      "третьего лица",
+      "player controller"
+    ],
+    "brief": {
+      "ru": "Настрой контроллер под систему ввода проекта, камеру и взаимодействие с объектом. Раздели ввод и движение. Проверь старт, остановку, углы, ступени, паузу, восстановление управления и отсутствие дрожания камеры.",
+      "en": "Wire project input, movement, camera and object interaction. Separate input from movement. Check start, stop, corners, steps, pause, control recovery and camera jitter."
+    }
+  },
+  {
+    "id": "ai",
+    "icon": "🧠",
+    "name": {
+      "ru": "ИИ противников",
+      "en": "Enemy AI"
+    },
+    "tagline": {
+      "ru": "Патруль, обнаружение и преследование",
+      "en": "Patrol, detection and pursuit"
+    },
+    "example": {
+      "ru": "Охранник патрулирует и ищет потерянную цель",
+      "en": "A guard patrols and searches for a lost target"
+    },
+    "keywords": [
+      "npc",
+      "патрул",
+      "преслед",
+      "enemy ai",
+      "ии враг",
+      "охранник"
+    ],
+    "brief": {
+      "ru": "Собери состояния патруля, обнаружения, погони, поиска и возврата. Вынеси радиусы, угол обзора и таймеры в Inspector. Проверь стену между целью и NPC, потерю цели, недоступную точку и сброс после отключения.",
+      "en": "Build patrol, detection, pursuit, search and return states. Expose ranges, field of view and timers. Test occlusion, lost targets, unreachable positions and reset after disable."
+    }
+  }
+].map(({ brief, ...info }) => ({
+  ...info,
+  area: "unity",
+  role: { ru: "Ты разработчик Unity. Специализация — " + info.name.ru, en: "You develop for Unity. Focus: " + info.name.en },
+  sections: (o: Options) => standard(o, [UNITY], [
+    s("РЕАЛИЗАЦИЯ", "IMPLEMENTATION", brief.ru, brief.en),
+    s("ПРОВЕРКА", "VERIFY",
+      "Сначала реализуй рабочий сценарий целиком. Подключи ссылки в Inspector, дождись компиляции. Прогони основной и граничный сценарии в Play Mode. Сверь значения, консоль и видимый результат, выйди из Play Mode.",
+      "Complete the core loop first. Wire Inspector references and wait for compilation. Run main and edge cases in Play Mode. Check values, console and visible results, then exit Play Mode."),
+  ], [report("Точка входа, управление, настройки и результаты прогонов.", "Entry point, controls, tunables and run results.")]),
+}));
+
+export const PROFILES: Profile[] = [universal, master, blenderScene, unityUI, unityCode, ...gameplay, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];

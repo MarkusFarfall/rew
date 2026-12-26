@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { Modules } from "./Modules";
+import { memo, useEffect, useRef, useMemo, useState } from "react";
 import { PROFILES, Options, Profile } from "./prompts/profiles";
 import { DEFAULT_KIT_URL, buildPrompt, getSections } from "./prompts/build";
 import { Lang } from "./prompts/shared";
 import { Guide } from "./Info";
 
-type Tab = "prompt" | "guide";
+import { logo, disk, downloadIcon, help, copyIcon } from "./Icons";
 
-const AREA: Record<Profile["area"], { label: string; cls: string }> = {
-  all: { label: "Всё", cls: "bg-emerald-100 text-emerald-800" },
-  blender: { label: "Blender", cls: "bg-orange-100 text-orange-800" },
-  unity: { label: "Unity", cls: "bg-sky-100 text-sky-800" },
-  both: { label: "Blender + Unity", cls: "bg-stone-200 text-stone-700" },
-};
+const tabs = { profiles: "Профили (" + PROFILES.length + ")", builder: "Конструктор", preview: "Промт" };
+const areas = { all: "Общий", unity: "Unity", blender: "Blender", both: "Оба" };
 
 const load = (key: string, fallback: string) => {
   try {
@@ -58,27 +55,31 @@ function download(name: string, text: string) {
 function suggest(task: string): Profile | null {
   const text = task.toLowerCase();
   if (text.trim().length < 6) return null;
+  const unity = /unity|юнити/.test(text);
+  const blender = /blender|блендер/.test(text);
   let best: Profile | null = null;
   let score = 0;
   for (const p of PROFILES) {
-    const hits = p.keywords.filter((k) => text.includes(k)).length;
+    if (unity && !blender && p.area === "blender") continue;
+    if (blender && !unity && p.area === "unity") continue;
+    const hits = p.keywords.filter(k => text.includes(k) && !["unity", "юнити", "blender", "блендер"].includes(k)).length;
     if (hits > score) {
       best = p;
       score = hits;
     }
   }
-  return best ?? PROFILES[0];
+  return best;
 }
 
 function Seg<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: [T, string][] }) {
   return (
-    <div className="inline-flex flex-wrap rounded-lg border border-stone-300 bg-white p-0.5">
+    <div className="segmented">
       {items.map(([v, label]) => (
         <button
           key={v}
           onClick={() => onChange(v)}
           aria-pressed={value === v}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${value === v ? "bg-stone-900 text-white" : "text-stone-600 hover:text-stone-900"}`}
+          className={value === v ? "seg-btn active" : "seg-btn"}
         >
           {label}
         </button>
@@ -87,23 +88,53 @@ function Seg<T extends string>({ value, onChange, items }: { value: T; onChange:
   );
 }
 
+function savedSettings(): Partial<Options> {
+  try {
+    const saved = JSON.parse(load("pf-options-v1", "{}"));
+    if (!saved?.modules || !saved.choices || typeof saved.extraSkills !== "string") return {};
+    return { ...saved, paid: false };
+  } catch {
+    return {};
+  }
+}
+
+const Signal = memo(function Signal({ variant }: { variant: string }) {
+  return (
+    <div className={"signal " + variant} aria-hidden="true">
+      {Array.from({ length: 36 }, (_, i) => (
+        <i key={i} style={{ transform: "rotate(" + (i * 5) + "deg) translateX(24px) rotateY(" + (i * 10) + "deg)" }} />
+      ))}
+    </div>
+  );
+});
+
 export default function App() {
   const [id, setId] = useState(() => load("pf-id", "universal"));
   const [lang, setLang] = useState<Lang>(() => (load("pf-lang", "ru") === "en" ? "en" : "ru"));
   const [task, setTask] = useState(() => load("pf-task", ""));
   const [connection, setConnection] = useState(""); // a password: never persisted
-  const [options, setOptions] = useState<Options>({
+  const [options, setOptions] = useState<Options>(() => ({
+    modules: {},
+    choices: {},
+    engine: "auto",
+    duration: 10,
+    fps: 30,
+    resolution: "1920×1080",
+    extraSkills: "",
     scene: false,
     still: false,
     video: false,
     paid: false,
     mode: "full",
     depth: "standard",
+    ...savedSettings(),
     save: load("pf-save", "1") === "1",
     outDir: load("pf-outdir", ""),
     kitUrl: DEFAULT_KIT_URL,
-  });
-  const [tab, setTab] = useState<Tab>("prompt");
+  }));
+  const [area, setArea] = useState("all");
+  const [tab, setTab] = useState("builder");
+  const column = (key: string) => tab === key ? "col mobile-active" : "col";
   const [toast, setToast] = useState("");
 
   useEffect(() => save("pf-id", id), [id]);
@@ -118,9 +149,10 @@ export default function App() {
   }, [toast]);
 
   const profile = PROFILES.find((p) => p.id === id) ?? PROFILES[0];
+  const visible = PROFILES.filter(p => area === "all" || p.area === area || p.area === "both" || p.area === "all");
   const input = { profile, lang, options, task, connection };
-  const full = useMemo(() => buildPrompt(input), [profile, lang, options, task, connection]);
-  const sections = getSections(input);
+  const sections = useMemo(() => getSections({ profile, options }), [profile, options]);
+  const full = buildPrompt(input, sections);
   const hint = suggest(task);
 
   const copy = async (text: string, msg: string) => setToast((await copyText(text)) ? msg : "Не удалось скопировать — выдели текст вручную");
@@ -136,252 +168,160 @@ export default function App() {
 
   const set = <K extends keyof Options>(k: K, v: Options[K]) => setOptions((o) => ({ ...o, [k]: v }));
 
+  const guide = useRef<HTMLDialogElement>(null);
+  const title = (p: Profile) => p.id === "blender" ? "Blender: реализм" : p.name.ru;
+  const tag = (p: Profile) => <span className={"tag tag-" + (p.area === "all" || p.area === "both" ? "neutral" : p.area)}>{areas[p.area]}</span>;
+  const preview = buildPrompt({ ...input, connection: connection.trim() ? "•••••• (скрыто на экране)" : "" }, sections);
+  const choose = (p: Profile) => {
+    setId(p.id);
+    setTab("builder");
+  };
+  const saveSettings = () => {
+    try {
+      const snapshot = { ...options, paid: false, kitUrl: DEFAULT_KIT_URL };
+      localStorage.setItem("pf-options-v1", JSON.stringify(snapshot));
+      setToast("Настройки сохранены в этом браузере");
+    } catch {
+      setToast("Браузер запретил сохранение настроек");
+    }
+  };
+
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-stone-900/10 bg-stone-900 text-stone-100">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-end justify-between gap-4 px-4 py-7 sm:px-8">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-orange-400">MCP Bridge Kit v6 · Blender ⇄ Unity</p>
-            <h1 className="mt-2 font-display text-2xl font-semibold sm:text-3xl">Мастерская промтов</h1>
-            <p className="mt-2 max-w-xl text-sm text-stone-400">
-              {PROFILES.length} инструкций для агента на русском и английском. Выбери профиль, впиши задачу, скопируй целиком.
-            </p>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="emblem" aria-hidden>{logo}</div>
+          <span className="brand-title">Мастерская промтов</span>
+          <span className="brand-ver">MCP Bridge Kit v6</span>
+        </div>
+        <div className="topbar-actions">
+          <div className="lang-toggle" role="group" aria-label="Язык промта">
+            {(["ru", "en"] as const).map(l => (
+              <button key={l} className={lang === l ? "lang-btn active" : "lang-btn"} aria-pressed={lang === l} onClick={() => setLang(l)}>{l.toUpperCase()}</button>
+            ))}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button onClick={downloadAll} className="rounded-lg border border-stone-600 px-4 py-2 text-sm hover:border-orange-400 hover:text-orange-300">
-              ⬇ Все промты (RU + EN)
-            </button>
-          </div>
+          <button className="btn btn-ghost" onClick={saveSettings} title="Сохранить настройки в браузере без пароля, ссылки и платной генерации" aria-label="Сохранить настройки">{disk}<span className="btn-text-hide-sm">Сохранить</span></button>
+          <button className="btn btn-ghost" id="all" onClick={downloadAll} title="Выгрузить 16 профилей на двух языках" aria-label="Выгрузить всё">{downloadIcon}<span className="btn-text-hide-sm">Выгрузить всё</span></button>
+          <button className="btn btn-ghost" aria-label="Инструкция" onClick={() => guide.current?.showModal()}>{help}<span className="btn-text-hide-sm">Инструкция</span></button>
         </div>
       </header>
-
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-8 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <nav aria-label="Профили" className="flex gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
-          {PROFILES.map((p) => {
-            const active = p.id === profile.id;
-            return (
-              <button
-                key={p.id}
-                onClick={() => {
-                  setId(p.id);
-                  setTab("prompt");
-                }}
-                aria-pressed={active}
-                className={`min-w-60 rounded-xl border p-3 text-left transition lg:min-w-0 ${
-                  active ? "border-stone-900 bg-white shadow-[4px_4px_0_0_#ea580c]" : "border-stone-300 bg-white/60 hover:border-stone-500"
-                }`}
-              >
-                <span className="flex items-center gap-2 font-semibold">
-                  <span aria-hidden>{p.icon}</span>
-                  {p.name.ru}
-                </span>
-                <span className="mt-1 block text-xs leading-snug text-stone-500">{p.tagline.ru}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="min-w-0 space-y-5">
-          <Seg<Tab>
-            value={tab}
-            onChange={setTab}
-            items={[
-              ["prompt", "Промт"],
-              ["guide", "Как запускать"],
-            ]}
-          />
-
-          {tab === "guide" && <Guide />}
-
-          {tab === "prompt" && (
-            <>
-              <section className="rounded-2xl border border-stone-300 bg-white p-4 sm:p-6">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="font-display text-lg font-semibold">
-                    {profile.icon} {profile.name.ru}
-                  </h2>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${AREA[profile.area].cls}`}>{AREA[profile.area].label}</span>
-                </div>
-
-                <label className="mt-4 block text-sm font-medium" htmlFor="task">
-                  Твоя задача <span className="font-normal text-stone-500">— подставится в конец промта</span>
-                </label>
-                <textarea
-                  id="task"
-                  value={task}
-                  onChange={(e) => setTask(e.target.value)}
-                  rows={3}
-                  placeholder={`Например: ${profile.example.ru}`}
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 p-3 text-sm focus:border-orange-500 focus:outline-none"
-                />
-                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                  <button className="text-orange-700 underline underline-offset-2" onClick={() => setTask(profile.example[lang])}>
-                    вставить пример
-                  </button>
-                  {hint && hint.id !== profile.id && (
-                    <button className="rounded-full bg-orange-100 px-3 py-1 text-orange-900 hover:bg-orange-200" onClick={() => setId(hint.id)}>
-                      Под эту задачу лучше: {hint.icon} {hint.name.ru} →
+      <nav className="mobile-tabs" aria-label="Разделы конструктора">
+        {Object.entries(tabs).map(([key, label]) => (
+          <button key={key} className={tab === key ? "mobile-tab active" : "mobile-tab"} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>
+        ))}
+      </nav>
+      <main className="workspace">
+        <section className={column("profiles")} aria-label="Профили">
+          <div className="profiles-panel">
+            <div className="panel-head">
+              <div className="panel-title-row"><span className="panel-title">Профили</span><span className="count-badge">{visible.length}</span></div>
+              <div className="filter-bar" role="group" aria-label="Фильтр движка">
+                {(["all", "blender", "unity"] as const).map(key => (
+                  <button className={area === key ? "filter-pill active" : "filter-pill"} key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{key === "all" ? "Все" : areas[key]}</button>
+                ))}
+              </div>
+            </div>
+            <div className="profile-list">
+              {visible.map(p => (
+                <button key={p.id} className={profile === p ? "profile-card active" : "profile-card"} aria-pressed={profile === p} onClick={() => choose(p)}>
+                  <span className="profile-card-top"><span className="profile-name">{title(p)}</span>{tag(p)}</span>
+                  <span className="profile-desc">{p.tagline.ru}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className={column("builder")} aria-label="Конструктор">
+          <div className="builder-panel" key={profile.id}>
+            <div className="builder-header">
+              <Signal variant={profile.area} />
+              <div className="builder-title-wrap">
+                <div className="builder-title-line"><h1 className="builder-title">{title(profile)}</h1>{tag(profile)}</div>
+                <p className="builder-sub">{profile.tagline.ru}</p>
+              </div>
+            </div>
+            <div className="form-group">
+              <div className="label-row">
+                <label className="form-label" htmlFor="task">Задача или пример</label>
+                {task ? <button className="label-action" onClick={() => setTask("")}>Очистить</button> :
+                  <button className="label-action" onClick={() => setTask(profile.example[lang])}>Вставить пример</button>}
+              </div>
+              <textarea id="task" className="task-input" value={task} onChange={e => setTask(e.target.value)} placeholder={profile.example[lang]} />
+              {hint && hint !== profile && <button className="label-action" onClick={() => { setArea("all"); choose(hint); }}>Подойдёт профиль «{title(hint)}» →</button>}
+            </div>
+            {profile.id === "blender" && (
+              <div className="form-group">
+                <div className="label-row"><span className="form-label">Добавить к модели</span><span className="options-box-hint">Независимый выбор</span></div>
+                <div className="chips-wrap">
+                  {([["scene", "Окружение"], ["still", "Рендер кадра"], ["video", "Видео"]] as const).map(([key, label]) => (
+                    <button className={options[key] ? "module-chip selected" : "module-chip"} aria-pressed={options[key]} key={key} onClick={() => set(key, !options[key])}>
+                      <span className="play-badge" aria-hidden>✓</span>{label}
                     </button>
-                  )}
-                </div>
-
-                <label className="mt-4 block text-sm font-medium" htmlFor="conn">
-                  Строка MCP-CONNECT <span className="font-normal text-stone-500">— необязательно; это пароль, сайт её не сохраняет и не отправляет</span>
-                </label>
-                <input
-                  id="conn"
-                  type="password"
-                  autoComplete="off"
-                  value={connection}
-                  onChange={(e) => setConnection(e.target.value)}
-                  placeholder="MCP-CONNECT https://…#…"
-                  className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 p-2.5 font-mono text-sm focus:border-orange-500 focus:outline-none"
-                />
-
-                {profile.id === "blender" && (
-                  <fieldset className="mt-5 rounded-xl border border-stone-200 p-4">
-                    <legend className="px-1 text-sm font-semibold">Что добавить к реалистичной модели</legend>
-                    <div className="flex flex-wrap gap-4 text-sm">
-                      {([["scene", "Сцена и окружение"], ["still", "Рендер кадра"], ["video", "Видео"]] as const).map(([key, label]) => (
-                        <label key={key} className="flex cursor-pointer items-center gap-2">
-                          <input type="checkbox" className="size-4 accent-orange-600" checked={options[key]}
-                            onChange={(event) => set(key, event.target.checked)} />
-                          {label}
-                        </label>
-                      ))}
-                    </div>
-                    <p className="mt-2 text-xs text-stone-600">
-                      Без галочек — только модель с PBR-материалами. Видео можно выбрать отдельно.
-                      {!options.save && " Сохранение отключено — результат останется в Blender."}
-                    </p>
-                  </fieldset>
-                )}
-
-                <div className="mt-5 flex flex-wrap items-end gap-x-8 gap-y-4">
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Язык промта</p>
-                    <Seg<Lang>
-                      value={lang}
-                      onChange={setLang}
-                      items={[
-                        ["ru", "Русский"],
-                        ["en", "English"],
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Глубина</p>
-                    <Seg<Options["depth"]>
-                      value={options.depth}
-                      onChange={(v) => set("depth", v)}
-                      items={[
-                        ["fast", "Быстро"],
-                        ["standard", "Обычно"],
-                        ["max", "Максимум"],
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <p className="mb-1 text-sm font-medium">Тип промта</p>
-                    <Seg<Options["mode"]>
-                      value={options.mode}
-                      onChange={(v) => set("mode", v)}
-                      items={[
-                        ["full", "Полный"],
-                        ["thin", "Тонкий"],
-                      ]}
-                    />
-                    <p className="mt-1 text-xs text-stone-500">Тонкий — только ключевые разделы и проверка, на 25–45% короче.</p>
-                  </div>
-                  {profile.id !== "audit" && (
-                    <div className="space-y-1.5 text-sm">
-                      <label className="flex cursor-pointer items-center gap-2">
-                        <input type="checkbox" className="size-4 accent-orange-600" checked={options.paid} onChange={(e) => set("paid", e.target.checked)} />
-                        Разрешить платную генерацию
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-4 rounded-lg border border-stone-300 bg-stone-50 p-3">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                    <input type="checkbox" className="size-4 accent-orange-600" checked={options.save} onChange={(e) => set("save", e.target.checked)} />
-                    Сохранять результат на диск
-                  </label>
-                  {options.save && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <label className="text-sm" htmlFor="outdir">Папка для результата</label>
-                      <input
-                        id="outdir"
-                        value={options.outDir}
-                        onChange={(e) => set("outDir", e.target.value)}
-                        placeholder="D:/my-renders"
-                        className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white p-2 font-mono text-xs focus:border-orange-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-                  <p className="mt-2 text-xs text-stone-500">
-                    {options.save
-                      ? "Пустая строка = ~/Downloads. Путь попадёт в промт и перекроет все прочие пути сохранения."
-                      : "Агент не будет ничего писать на диск: покажет результат и подскажет, куда сохранить в следующем чате."}
-                  </p>
-                </div>
-
-                <details className="mt-4 text-sm">
-                  <summary className="cursor-pointer text-stone-500">Ссылка на архив набора</summary>
-                  <input
-                    aria-label="Ссылка на архив"
-                    value={options.kitUrl}
-                    onChange={(e) => set("kitUrl", e.target.value)}
-                    className="mt-2 w-full rounded-lg border border-stone-300 bg-stone-50 p-2 font-mono text-xs"
-                  />
-                  <p className="mt-1 text-xs text-stone-500">Текущая ссылка filebin истекает 31.12.2026. Надёжнее прикладывать zip прямо в чат.</p>
-                </details>
-              </section>
-
-              <section className="overflow-hidden rounded-2xl bg-stone-900 text-stone-200">
-                <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-stone-700 bg-stone-900 px-4 py-3">
-                  <p className="font-mono text-xs text-stone-400">
-                    {lang.toUpperCase()} · {sections.length} разделов · {full.length.toLocaleString("ru-RU")} символов
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => download(`prompt-${profile.id}-${lang}.md`, buildPrompt({ ...input, connection: "" }))}
-                      className="rounded-lg border border-stone-600 px-3 py-1.5 text-sm hover:border-stone-300"
-                      title="В файл строка подключения не попадает"
-                    >
-                      Скачать .md
-                    </button>
-                    <button onClick={() => copy(full, "Промт скопирован")} className="rounded-lg bg-orange-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-orange-500">
-                      Копировать всё
-                    </button>
-                  </div>
-                </div>
-                <div className="max-h-[75vh] space-y-6 overflow-y-auto p-4 font-mono text-[13px] leading-relaxed sm:p-6">
-                  <Block title={`# ${lang === "ru" ? "РОЛЬ" : "ROLE"}`} body={profile.role[lang]} />
-                  {sections.map((sec, i) => (
-                    <Block key={`${profile.id}-${i}`} title={`# ${i + 1}. ${sec.title[lang]}`} body={sec.body[lang]} />
                   ))}
-                  <Block title="---" body={full.slice(full.lastIndexOf("---\nCONNECTION LINE:") + 4).replace(connection.trim() || "\0", "•••••• (скрыто на экране, копируется)")} />
                 </div>
-              </section>
-            </>
-          )}
-        </div>
+                <span className="mcp-sub">Без дополнений — только модель с PBR-материалами.</span>
+              </div>
+            )}
+            <Modules id={profile.id} options={options} set={set} />
+            <div className="controls-grid">
+              <div className="form-group">
+                <span className="form-label">Формат промта</span>
+                <Seg<Options["mode"]> value={options.mode} onChange={v => set("mode", v)} items={[["full", "Полный"], ["thin", "Тонкий"]]} />
+              </div>
+              {profile.id !== "audit" && <div className="form-group">
+                <span className="form-label">Глубина проработки</span>
+                <Seg<Options["depth"]> value={options.depth} onChange={v => set("depth", v)} items={[["fast", "Быстро"], ["standard", "Обычно"], ["max", "Максимум"]]} />
+              </div>}
+            </div>
+            <div className="mcp-bar">
+              <div className="mcp-info">
+                <label className="mcp-title" htmlFor="conn">MCP-CONNECT (необязательно)</label>
+                <span className="mcp-sub">Пароль попадёт только в скопированный промт. Он не сохраняется в браузере и файлах.</span>
+              </div>
+              <input id="conn" className="field" type="password" autoComplete="off" placeholder="MCP-CONNECT https://…" value={connection} onChange={e => setConnection(e.target.value)} />
+            </div>
+            {profile.id !== "audit" && <div className="mcp-bar">
+              <label><input type="checkbox" checked={options.save} onChange={e => set("save", e.target.checked)} />Сохранять результат на диск</label>
+              {options.save && <input className="field" aria-label="Папка для экспорта" placeholder="~/Downloads" value={options.outDir} onChange={e => set("outDir", e.target.value)} />}
+              <label><input type="checkbox" checked={options.paid} onChange={e => set("paid", e.target.checked)} />Разрешить платную генерацию</label>
+            </div>}
+            <details className="options-box">
+              <summary>Ссылка на архив MCP Bridge Kit</summary>
+              <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
+              <p className="mcp-sub">Срок действия стандартной ссылки — до 31.12.2026. Можно приложить ZIP к чату.</p>
+            </details>
+          </div>
+        </section>
+        <section className={column("preview")} aria-label="Предпросмотр">
+          <div className="preview-panel">
+            <div className="preview-head">
+              <span className="panel-title">Живой предпросмотр</span>
+              <span className="count-badge">{full.length.toLocaleString("ru-RU")} симв.</span>
+            </div>
+            <div className="preview-meta">
+              {tag(profile)}<span className="tag tag-neutral">{lang.toUpperCase()}</span>
+              <span className="tag tag-neutral">{options.mode === "full" ? "Полный" : "Тонкий"}</span>
+              <span className="tag tag-blender">MCP v6</span>
+            </div>
+            <div className="preview-output" key={profile.id + lang} tabIndex={0}>
+              {preview.split(/^(# .+)$/gm).map((part, index) =>
+                index % 2 ? <strong key={index}>{part}</strong> : part)}
+            </div>
+            <div className="preview-footer">
+              <button className="btn btn-primary" onClick={() => copy(full, "Промт скопирован")}>{copyIcon} Копировать промт</button>
+              <button className="btn btn-control" id="download" onClick={() => download("prompt-" + profile.id + "-" + lang + ".md", buildPrompt({ ...input, connection: "" }, sections))}>{downloadIcon} Скачать .md</button>
+            </div>
+          </div>
+        </section>
       </main>
-
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 flex justify-center px-4">
-        {toast && <div className="rounded-full bg-stone-900 px-5 py-2.5 text-sm text-white shadow-xl ring-1 ring-orange-500">{toast}</div>}
-      </div>
-    </div>
-  );
-}
-
-function Block({ title, body }: { title: string; body: string }) {
-  return (
-    <div>
-      <h3 className="mb-1.5 font-semibold text-orange-400">{title}</h3>
-      <p className="whitespace-pre-wrap break-words">{body}</p>
+      <dialog ref={guide} className="modal" aria-labelledby="guideTitle" onClick={e => { if (e.target === e.currentTarget) guide.current?.close(); }}>
+        <div className="modal-head">
+          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6</h2>
+          <button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>×</button>
+        </div>
+        <Guide />
+      </dialog>
+      <div role="status" className={toast ? "toast show" : "toast"}>{toast}</div>
     </div>
   );
 }
