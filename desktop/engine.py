@@ -1,0 +1,574 @@
+"""Studio's private pipe. Only the original Bridge API is exposed to the tunnel."""
+
+import sys, os, subprocess, threading, time, json, shutil, secrets
+import urllib.request, re, zipfile, base64, io, ctypes
+from pathlib import Path
+
+
+ROOT = Path(os.environ["STUDIO_DATA"]).resolve()
+ROOT.mkdir(exist_ok=True, parents=True)
+CONFIG = Path(
+    os.environ.get("STUDIO_CONFIG", Path(os.environ["APPDATA"]) / "BridgeStudio")
+)
+os.environ.update(MCP_BRIDGE_HOME=str(CONFIG), MCP_BRIDGE_NO_CLIPBOARD="1")
+import bridge_proxy as b
+import mcp, exchange, work
+
+b.HERE = ROOT
+b.EXCHANGE = ROOT / "exchange"
+b.LOGS_DIR = ROOT / "logs"
+b.LOGS_DIR.mkdir(exist_ok=True)
+DB = ROOT / "projects.sqlite3"
+exchange.prepare(b.EXCHANGE)
+AGENT = Path(os.environ["STUDIO_AGENT"])
+OLD = Path(os.environ["APPDATA"]) / "mcp-bridge"
+FOLDERS = ("", *exchange.FOLDERS)
+settings = CONFIG / "studio.json"
+state = {"events": [], "editors": {}, "checking": False, "address": "", "started": 0}
+child = None
+legacy = False
+cfg = {}
+generation = 0
+
+
+def emit(kind):
+    state["events"] = [dict(text=kind, at=int(time.time()))] + state["events"][:39]
+
+
+def own_process_tree():
+    # Windows x64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Only our host and
+    # its descendants join the job. Existing editors and servers stay outside.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    ptr = ctypes.c_void_p
+    kernel.CreateJobObjectW.restype = ptr
+    kernel.SetInformationJobObject.argtypes = [ptr, ctypes.c_int, ptr, ctypes.c_ulong]
+    kernel.AssignProcessToJobObject.argtypes = [ptr, ptr]
+    job = kernel.CreateJobObjectW(None, None)
+    info = ctypes.create_string_buffer(144)
+    ctypes.c_uint32.from_buffer(info, 16).value = 0x2000
+    if (
+        not job
+        or not kernel.SetInformationJobObject(job, 9, info, 144)
+        or not kernel.AssignProcessToJobObject(job, -1)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    # Keep the handle open until process exit.
+    return job
+
+
+def host():
+    own_process_tree()
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+
+    # Keep the host independent of the GUI's working directory and console.
+    def close_on_eof():
+        sys.stdin.buffer.readline()
+        b.STOPPING.set()
+
+    threading.Thread(target=close_on_eof, daemon=True).start()
+    sys.argv = ["bridge_proxy.py"]
+    b.main()
+
+
+def get(url, token=""):
+    req = urllib.request.Request(
+        url, headers={"Authorization": "Bearer " + token} if token else {}
+    )
+    with urllib.request.build_opener(
+        mcp.NoRedirect(), urllib.request.ProxyHandler({})
+    ).open(req, timeout=1.5) as r:
+        return json.loads(r.read(16384))
+
+
+def base():
+    return "http://127.0.0.1:" + str(cfg["proxy_port"])
+
+
+def connected():
+    try:
+        return get(base() + "/ping", cfg["token"]).get("ok") is True
+    except Exception:
+        return False
+
+
+def active():
+    return legacy or child is not None and child.poll() is None
+
+
+def line():
+    url = state["address"]
+    if not url or not active() or not connected():
+        raise ValueError("Подключение ещё не готово. Обновите статус.")
+    return "MCP-CONNECT " + url + "#" + cfg["token"]
+
+
+def legacy_address():
+    try:
+        addr, token = mcp.parse_connection(
+            (OLD / "CONNECT.txt").read_text(encoding="utf-8-sig")
+        )
+        if token == cfg["token"] and addr.startswith(("https://", base())):
+            return addr
+    except OSError:
+        pass
+    return ""
+
+
+def refresh():
+    if state["checking"] or not active():
+        return
+    state["checking"] = True
+    epoch = generation
+    address, token = base(), cfg["token"]
+
+    def probe(name):
+        class Probe(mcp.MCPClient):
+            def _save_session(self, sid):
+                self.session_id = sid
+
+        start = time.monotonic()
+        result = dict(status="offline", count=0)
+        try:
+            client = Probe(address, token, name)
+            client.ready = False
+            tools = client.list_all("tools")
+            result.update(status="plugin", count=len(tools))
+            tool, args = (
+                ("get_scene_info", {})
+                if name == "blender"
+                else ("manage_scene", {"action": "get_active"})
+            )
+            res = client.rpc("tools/call", {"name": tool, "arguments": args})
+            data = res.get("structuredContent") or {}
+            if not res.get("isError") and data.get("success") is not False:
+                if name == "unity":
+                    if not (data.get("data") or {}).get("isLoaded"):
+                        raise ValueError()
+                elif not re.search(
+                    r"\bScene\b", str(data.get("result") or res.get("content"))
+                ):
+                    raise ValueError()
+                result.update(
+                    status="ready", ms=round(1000 * (time.monotonic() - start))
+                )
+        except Exception:
+            pass
+        if epoch == generation:
+            state["editors"][name] = result
+
+    def run():
+        threads = [
+            threading.Thread(target=probe, args=(n,), daemon=True) for n in mcp.BACKENDS
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(12)
+        if epoch == generation:
+            state["checking"] = False
+            emit("Проверка редакторов завершена")
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def watch(proc, epoch):
+    for raw in proc.stdout:
+        if epoch != generation:
+            return
+        text = raw.decode("utf8", "replace").strip()
+        if text.startswith("MCP-CONNECT "):
+            addr, token = mcp.parse_connection(text)
+            if token == cfg["token"]:
+                state["address"] = addr
+                emit("Адрес подключения получен")
+                refresh()
+        elif "Tunnel stopped" in text:
+            state["address"] = ""
+            emit("Восстановление туннеля")
+        elif "reconnected with the same" in text:
+            state["address"] = b.CONNECT_PATH.read_text().split("#")[0].split()[-1]
+        elif "Downloading the official" in text:
+            emit("Загрузка Cloudflare")
+        elif "uvx not found" in text:
+            emit("Для запуска серверов установите uv")
+        elif "PORT CONFLICT" in text:
+            emit("Конфликт портов редакторов")
+        elif "not installed" in text or "Download failed" in text:
+            emit("Туннель недоступен. Проверьте установку провайдера")
+        elif "/mcp" in text and "->" in text and not state["checking"]:
+            match = re.search(
+                r"(blender|unity)\s+\w+\s+->\s+(\d+)\s+\((\d+) ms\)", text
+            )
+            if match:
+                name, code, ms = match.groups()
+                emit(f"{name.title()} · HTTP {code} · {ms} мс")
+    if generation == epoch:
+        state["address"] = ""
+        emit("Мост завершил работу. Проверьте порты и настройки")
+
+
+def options():
+    return {
+        "port": 8787,
+        "tunnel": "cloudflared",
+        "auto": True,
+        "blender": 8000,
+        "unity": 8080,
+        **b.read_json(settings),
+    }
+
+
+def start():
+    global cfg, child, generation
+    if active():
+        return
+    opts = options()
+    if b.port_open("127.0.0.1", opts["port"]):
+        raise ValueError(
+            "Порт занят. Закройте старый мост или измените порт в настройках."
+        )
+    cfg = dict(
+        b.DEFAULT_CONFIG,
+        token=secrets.token_urlsafe(24),
+        proxy_port=opts["port"],
+        tunnel=opts["tunnel"],
+        auto_start_backends=opts["auto"],
+    )
+    for editor in mcp.BACKENDS:
+        cfg[editor + "_url"] = "http://127.0.0.1:" + str(opts[editor])
+    b.save_config(cfg)
+    generation += 1
+    state.update(address="", started=int(time.time()), editors={}, checking=False)
+    argv = (
+        [sys.executable]
+        + ([] if getattr(sys, "frozen", False) else [__file__])
+        + ["--host"]
+    )
+    child = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        creationflags=b.NO_WINDOW,
+        env=dict(os.environ, PYTHONUTF8="1"),
+    )
+    threading.Thread(target=watch, args=(child, generation), daemon=True).start()
+    emit("Запуск моста")
+
+
+def stop():
+    global generation, child
+    if legacy:
+        raise ValueError("Этот мост запущен отдельно. Закройте его окно.")
+    generation += 1
+    if child and child.poll() is None:
+        child.stdin.close()
+        try:
+            child.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+    child = None
+    state.update(address="", started=0, editors={}, checking=False)
+    emit("Мост остановлен")
+
+
+def journal(op, name=None, rev=None):
+    if legacy:
+        if not str(state.get("version", "")).startswith("7."):
+            raise ValueError(
+                "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
+            )
+        return work.request(
+            base(), cfg["token"], dict(op=op, id=name, rev=rev), mcp.NoRedirect
+        )
+    if not DB.exists():
+        return []
+    # Journal initialization is reserved for host startup; it marks interrupted jobs.
+    store = object.__new__(work.Journal)
+    store.path = DB
+    return store.dispatch(dict(op=op, id=name, rev=rev))
+
+
+def shared():
+    if not legacy:
+        return b.EXCHANGE
+    if not str(state.get("version", "")).startswith("7."):
+        raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
+    path = Path(journal("folder"))
+    if (
+        not path.is_absolute()
+        or path.name != "exchange"
+        or not path.is_dir()
+        or path.is_symlink()
+    ):
+        raise ValueError("Папка внешнего моста недоступна")
+    return path
+
+
+def folder(name):
+    if name not in FOLDERS:
+        raise ValueError("Недопустимая папка")
+    root = shared()
+    dest = root / name
+    if dest.resolve() != dest.absolute() or not dest.is_dir():
+        raise ValueError("Папка недоступна")
+    return dest
+
+
+def listing():
+    root = shared()
+    rows = []
+    for group in FOLDERS:
+        d = folder(group)
+        for f in d.iterdir():
+            if (
+                f.is_file()
+                and not f.is_symlink()
+                and f.stat().st_nlink == 1
+                and exchange.valid(f.name)
+            ):
+                s = f.stat()
+                rows.append(
+                    dict(
+                        name=f.name,
+                        group=group,
+                        size=s.st_size,
+                        modified=int(s.st_mtime),
+                    )
+                )
+    return sorted(rows, key=lambda x: -x["modified"])
+
+
+def preview(q):
+    from PIL import Image, ImageOps
+
+    name = q["name"]
+    if not exchange.valid(name):
+        raise ValueError("Файл недоступен")
+    f = folder(q["group"]) / name
+    if f.is_symlink() or f.stat().st_nlink != 1:
+        raise ValueError("Ссылка недоступна")
+    if f.suffix.lower() in (".glb", ".gltf", ".mp4", ".webm"):
+        if f.stat().st_size > 16 * 1024**2:
+            raise ValueError(
+                "Для предпросмотра модели или видео нужно до 16 МиБ. Откройте папку в проводнике."
+            )
+        data = base64.b64encode(f.read_bytes()).decode()
+        if f.suffix.lower() in (".glb", ".gltf"):
+            return dict(model=data)
+        return dict(video="data:video/" + f.suffix[1:].lower() + ";base64," + data)
+    if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+        with Image.open(f) as im:
+            if im.width * im.height > 40000000:
+                raise ValueError("Слишком большое изображение")
+            im.thumbnail((1000, 700))
+            buf = io.BytesIO()
+            ImageOps.exif_transpose(im).convert("RGBA").save(buf, "PNG")
+            return dict(
+                image="data:image/png;base64,"
+                + base64.b64encode(buf.getvalue()).decode()
+            )
+    if f.suffix.lower() in (
+        ".txt",
+        ".md",
+        ".cs",
+        ".json",
+        ".py",
+        ".log",
+        ".xml",
+        ".csv",
+        ".shader",
+        ".yaml",
+        ".obj",
+    ):
+        with f.open("rb") as stream:
+            return dict(text=stream.read(65536).decode("utf-8-sig", "replace"))
+    raise ValueError("Для этого формата откройте папку в проводнике")
+
+
+def import_files(q):
+    dest = folder(q["group"])
+    paths = [Path(f) for f in q["paths"]]
+    if not 1 <= len(paths) <= 100:
+        raise ValueError("До 100 файлов за раз")
+    for f in paths:
+        if (
+            not exchange.valid(f.name)
+            or not f.is_file()
+            or f.is_symlink()
+            or (dest / f.name).exists()
+        ):
+            raise ValueError("Проверьте имя и убедитесь, что файла ещё нет в папке")
+        if f.stat().st_size > exchange.LIMIT:
+            raise ValueError("Максимум 8 ГиБ на файл")
+
+    def copy():
+        for f in paths:
+            tmp = dest / (secrets.token_hex(12) + ".partial~")
+            try:
+                with f.open("rb") as src, tmp.open("xb") as out:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                tmp.rename(dest / f.name)
+                emit("Файл добавлен в обменник")
+            except OSError:
+                emit("Не удалось скопировать файл")
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    threading.Thread(target=copy, daemon=True).start()
+
+
+def command(q):
+    global legacy, generation
+    action = q["action"]
+    if action == "status":
+        if legacy:
+            if not connected():
+                generation += 1
+                legacy = False
+                state.update(address="", editors={}, checking=False)
+                emit("Внешний мост отключён")
+            else:
+                state["address"] = legacy_address()
+        if not active() and state["editors"]:
+            state.update(editors={}, checking=False, address="")
+        return dict(
+            **state,
+            active=active(),
+            legacy=legacy,
+            options=options(),
+            uv=bool(b.find_exe("uvx")),
+            path=str(ROOT),
+            port=cfg.get("proxy_port") if active() else options()["port"],
+        )
+    if action == "start":
+        return start()
+    if action == "stop":
+        return stop()
+    if action == "restart":
+        stop()
+        return start()
+    if action == "refresh":
+        return refresh()
+    if action == "copy":
+        data = q.get("text", "")
+        if q.get("connect", True):
+            conn = line()
+            data = data.replace("{{BRIDGE_CONNECT}}", conn) if data else conn
+        if not data:
+            raise ValueError("Нет текста")
+        return clipboard(data)
+    if action == "save":
+        opts = q["options"]
+        ports = [opts[p] for p in ("port", "blender", "unity")]
+        if len(set(ports)) < 3 or not all(
+            type(p) == int and 1024 <= p <= 65535 for p in ports
+        ):
+            raise ValueError("Укажите три разных порта от 1024 до 65535")
+        if opts["tunnel"] not in (*b.TUNNELS, "none"):
+            raise ValueError("Неизвестный туннель")
+        CONFIG.mkdir(exist_ok=True, parents=True)
+        settings.write_text(json.dumps(opts), encoding="utf8")
+        return
+    if action in ("projects", "jobs", "history", "load", "result"):
+        return journal(action, q.get("id"), q.get("rev"))
+    if action == "files":
+        return listing()
+    if action == "preview":
+        return preview(q)
+    if action == "import":
+        return import_files(q)
+    if action == "open":
+        group = q["group"]
+        os.startfile(
+            str(
+                ROOT
+                if group == "data"
+                else AGENT.parent
+                if group == "agent"
+                else folder(group)
+            )
+        )
+        return
+    if action == "skills":
+        with zipfile.ZipFile(AGENT) as z:
+            return [n.split("/")[-2] for n in z.namelist() if n.endswith("/SKILL.md")]
+    if action == "skill":
+        with zipfile.ZipFile(AGENT) as z:
+            n = next(
+                n for n in z.namelist() if n.endswith("/" + q["name"] + "/SKILL.md")
+            )
+            return z.read(n).decode("utf8", "replace")
+    raise ValueError("Неизвестная команда")
+
+
+def clipboard(text):
+    # Unicode clipboard without shell, process arguments or temporary files.
+    from ctypes import wintypes as w
+
+    kernel, user = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
+    kernel.GlobalAlloc.restype = kernel.GlobalLock.restype = w.HANDLE
+    kernel.GlobalLock.argtypes = kernel.GlobalUnlock.argtypes = (
+        kernel.GlobalFree.argtypes
+    ) = [w.HANDLE]
+    user.SetClipboardData.argtypes = [w.UINT, w.HANDLE]
+    user.SetClipboardData.restype = w.HANDLE
+    data = (text + "\0").encode("utf-16-le")
+    user.OpenClipboard.argtypes = [w.HWND]
+    if not user.OpenClipboard(int(os.environ.get("STUDIO_WINDOW", "0"))):
+        raise ValueError("Буфер обмена занят")
+    handle = None
+    try:
+        handle = kernel.GlobalAlloc(2, len(data))
+        if not handle:
+            raise OSError()
+        ptr = kernel.GlobalLock(handle)
+        if not ptr:
+            raise OSError()
+        ctypes.memmove(ptr, data, len(data))
+        kernel.GlobalUnlock(handle)
+        if not user.EmptyClipboard() or not user.SetClipboardData(13, handle):
+            raise OSError()
+        handle = None
+    finally:
+        if handle:
+            kernel.GlobalFree(handle)
+        user.CloseClipboard()
+
+
+def main():
+    global cfg, legacy
+    old = b.read_json(OLD / "bridge.config.json")
+    if (
+        old.get("token")
+        and type(old.get("proxy_port")) == int
+        and not os.getenv("STUDIO_ISOLATED")
+    ):
+        cfg = old
+        if b.port_open("127.0.0.1", cfg["proxy_port"]) and connected():
+            legacy = True
+            state.update(
+                address=legacy_address(), version=get(base() + "/health").get("version")
+            )
+            emit("Найден запущенный мост")
+            refresh()
+    try:
+        for raw in sys.stdin.buffer:
+            try:
+                reply = {"value": command(json.loads(raw))}
+            except ValueError as exc:
+                reply = {"error": str(exc)[:180]}
+            except Exception as exc:
+                reply = {"error": "Операция недоступна · " + type(exc).__name__}
+            print(json.dumps(reply), flush=True)
+    finally:
+        if not legacy:
+            stop()
+
+
+if __name__ == "__main__":
+    if "--host" in sys.argv:
+        host()
+    else:
+        main()

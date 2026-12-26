@@ -1,5 +1,7 @@
 # Мастерская промтов — Blender и Unity MCP
 
+**[Bridge Studio 1.0 для Windows x64](https://github.com/MarkusFarfall/rew/releases/tag/studio-v1.0.0)** · [Запуск, хранение проектов и сборка](desktop/README.md)
+
 Одностраничный сайт (React + Vite + Tailwind) — конструктор промтов для агента,
 который управляет Blender и Unity через набор **MCP Bridge Kit v7.0**.
 

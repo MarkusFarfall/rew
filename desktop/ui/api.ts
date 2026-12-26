@@ -1,0 +1,64 @@
+declare global {
+  interface Window {
+    __TAURI__: {
+      core: { invoke: <T>(name: string, opts: unknown) => Promise<T> };
+      event: {
+        listen: (
+          name: string,
+          fn: (arg: { payload: { paths: string[] } }) => void,
+        ) => Promise<() => void>;
+      };
+    };
+  }
+}
+export function call<T = any>(action: string, fields: object = {}): Promise<T> {
+  return window.__TAURI__.core.invoke<T>("studio", {
+    query: { action, ...fields },
+  });
+}
+export const folders: Record<string, string> = {
+  "": "Общие",
+  references: "Референсы",
+  assets: "Ассеты",
+  exports: "Экспорт",
+  renders: "Рендеры",
+};
+export type Notify = (text: string) => void;
+export type Status = {
+  active: boolean;
+  checking: boolean;
+  legacy: boolean;
+  version?: string;
+  started: number;
+  port: number;
+  address: string;
+  path: string;
+  uv: boolean;
+  options: {
+    port: number;
+    auto: boolean;
+    tunnel: string;
+    blender: number;
+    unity: number;
+  };
+  events: { text: string; at: number }[];
+  editors: Record<string, { status: string; count: number; ms?: number }>;
+};
+export const stamp = (sec: number) =>
+  new Date(sec * 1000).toLocaleTimeString("ru");
+export const when = (ts: number) =>
+  new Date(ts / 1e6).toLocaleString("ru", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+export const names: Record<string, string> = {
+  active: "В работе",
+  done: "Готово",
+  blocked: "Пауза",
+  running: "Выполняется",
+  failed: "Ошибка",
+  returned: "Ответ получен",
+  unknown: "Проверить сцену",
+};

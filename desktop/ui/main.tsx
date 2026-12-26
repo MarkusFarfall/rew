@@ -1,0 +1,491 @@
+import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  FolderOpen,
+  Layers3,
+  SlidersHorizontal,
+  Activity,
+  Sparkles,
+  Library,
+  PlugZap,
+  Power,
+  ArrowUpRight,
+  Copy,
+  RefreshCw,
+  ShieldCheck,
+  Check,
+  ArrowRight,
+  Monitor,
+  Link2,
+  Info,
+  Orbit,
+  ExternalLink,
+} from "lucide-react";
+import { call, Status, stamp } from "./api";
+import { LibraryPage, Preferences } from "./panels";
+import "./style.css";
+
+const Builder = lazy(() => import("./builder"));
+const pages = [
+  ["Обзор", LayoutDashboard],
+  ["Проекты", Layers3],
+  ["Файлы", FolderOpen],
+  ["Задачи", Activity],
+  ["Генератор", Sparkles],
+  ["Скиллы", Library],
+  ["Настройки", SlidersHorizontal],
+] as const;
+const Wave = memo(function Wave({ on }: { on: boolean }) {
+  return (
+    <svg
+      className={"wave " + (on ? "live" : "")}
+      viewBox="0 0 640 244"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="tint">
+          <stop stopColor="#7553f5" stopOpacity="0" />
+          <stop offset=".37" stopColor="#7958ed" />
+          <stop offset=".63" stopColor="#c4adff" />
+          <stop offset="1" stopColor="#6d8dff" />
+        </linearGradient>
+        <radialGradient id="halo">
+          <stop stopColor="#a488ff" stopOpacity=".48" />
+          <stop offset="1" stopColor="#705bfa" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="402" cy="127" rx="205" ry="180" fill="url(#halo)" />
+      {Array.from({ length: 48 }, (_, i) => (
+        <path
+          key={i}
+          d={`M0 ${100 + i * 3} C180 ${365 - i * 6} 212 ${-100 + i * 8} 380 ${109 + i * 0.6} S556 ${234 - i * 6} 680 ${38 + i * 4}`}
+          stroke="url(#tint)"
+          strokeWidth={i % 9 === 0 ? 1.4 : 0.75}
+          opacity={0.3 + Math.sin(i / 15) * 0.63}
+          fill="none"
+        />
+      ))}
+      <g transform="translate(390 121)">
+        <circle
+          r="71"
+          fill="#14132b"
+          opacity=".42"
+          stroke="#c3bcff"
+          strokeOpacity=".42"
+        />
+        <circle r="57" fill="#1b1935" stroke="#ded7ff" strokeOpacity=".7" />
+        <g className="orbit">
+          <circle
+            r="81"
+            stroke="#ddd3ff"
+            strokeDasharray="1 9"
+            opacity=".7"
+            fill="none"
+          />
+          <circle cx="81" r="4" fill="white" />
+          <circle cx="-71" r="3" fill="#c6b6ff" />
+        </g>
+        <g transform="rotate(-32)" fill="none" strokeWidth="8">
+          <rect
+            x="-32"
+            y="-17"
+            width="43"
+            height="34"
+            rx="16"
+            stroke="#9272ff"
+          />
+          <rect
+            x="-10"
+            y="-17"
+            width="43"
+            height="34"
+            rx="16"
+            stroke="#e0dcff"
+          />
+        </g>
+      </g>
+    </svg>
+  );
+});
+function Editor({ name, s }: { name: string; s: Status }) {
+  const e = s.editors[name.toLowerCase()],
+    ok = e?.status === "ready",
+    blend = name === "Blender";
+  return (
+    <div className="editor card">
+      <div className={"editoricon " + (blend ? "orange" : "white")}>
+        {blend ? (
+          <Orbit size={31} />
+        ) : (
+          <svg
+            width="30"
+            height="30"
+            viewBox="0 0 30 30"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.3"
+            strokeLinejoin="round"
+          >
+            <path d="M15 2 27 9v13l-12 7-12-7V9Z M3 9l12 7 12-7M15 16v13" />
+            <path d="M10 6l5 3 5-3M8 24v-6l-5-3M22 24v-6l5-3" />
+          </svg>
+        )}
+      </div>
+      <div>
+        <h3>{name}</h3>
+        <span>
+          {!s.active
+            ? "После запуска моста"
+            : !e
+              ? s.checking
+                ? "Проверяем сцену…"
+                : "Ожидание запуска"
+              : ok
+                ? e.count + " инструментов"
+                : e.status === "plugin"
+                  ? "Проверьте плагин в редакторе"
+                  : "Сервер не отвечает"}
+        </span>
+      </div>
+      <div className={"pill " + (ok && s.active ? "green" : "")}>
+        <i />
+        {!s.active
+          ? "Ожидание"
+          : ok
+            ? "Готов"
+            : s.checking
+              ? "Проверка"
+              : "Нет связи"}
+      </div>
+    </div>
+  );
+}
+function App() {
+  const [s, set] = useState<Status>(),
+    [page, go] = useState(0),
+    [msg, notify] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, fail] = useState(""),
+    [confirm, setConfirm] = useState(""),
+    [theme, setTheme] = useState(localStorage.getItem("theme") || "dark");
+  const timer = useRef<number>(0);
+  function say(text: string) {
+    notify(text);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => notify(""), 4200);
+  }
+  async function update() {
+    try {
+      set(await call<Status>("status"));
+      fail("");
+    } catch (e) {
+      fail(String(e));
+    }
+  }
+  useEffect(() => {
+    update();
+    let n = 0;
+    const t = setInterval(() => {
+      if (!document.hidden) {
+        update();
+        if (++n % 20 === 0) call("refresh").catch(() => {});
+      }
+    }, 2500);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  useEffect(() => {
+    document.querySelector("main")?.scrollTo(0, 0);
+  }, [page]);
+  async function perform(action: string, params = {}, success = "") {
+    setBusy(true);
+    setConfirm("");
+    try {
+      await call(action, params);
+      if (success) say(success);
+      await update();
+    } catch (e) {
+      say(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!s)
+    return (
+      <div className="loading">
+        <Link2 />
+        {error || "Открываем Bridge Studio…"}
+      </div>
+    );
+  const ready = !!s.address && s.active,
+    local = s.address.startsWith("http://127."),
+    external = s.legacy,
+    online = Object.values(s.editors).filter(
+      (e) => e.status === "ready",
+    ).length;
+  const title = !s.active
+    ? "Запустите мост"
+    : !ready
+      ? "Подключаемся…"
+      : local
+        ? "Локальный режим"
+        : online
+          ? "Мост работает"
+          : "Ожидание редактора";
+  const hint = !s.active
+    ? "Соедините агента с Blender и Unity, чтобы он мог работать в открытых редакторах."
+    : !ready
+      ? "Проверяем серверы и получаем адрес подключения."
+      : local
+        ? "Подключение доступно только на этом компьютере."
+        : online
+          ? "Скопируйте подключение и вставьте его в чат с агентом."
+          : "Запустите редактор с плагином MCP и обновите проверку.";
+  const nav = (i: number) => {
+    const [label, Icon] = pages[i];
+    return (
+      <button
+        key={i}
+        className={page === i ? "active" : ""}
+        onClick={() => go(i)}
+      >
+        <Icon />
+        {label}
+      </button>
+    );
+  };
+  const copy = () => perform("copy", {}, "Подключение скопировано");
+  return (
+    <>
+      <aside>
+        <div className="brand">
+          <div className="brandmark">
+            <Link2 />
+          </div>
+          Bridge Studio
+        </div>
+        <small>Рабочее место</small>
+        {[0, 1, 2, 3].map(nav)}
+        <small>Инструменты</small>
+        {[4, 5].map(nav)}
+        <div className="flex" />
+        {nav(6)}
+        <div className="version">
+          <i className={ready ? "lit" : ""} />
+          MCP Bridge {external ? s.version : "7.0"}
+          <span>v1.0</span>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <h1>{pages[page][0]}</h1>
+          <div className="flex" />
+          {external && (
+            <span className="external">
+              <ExternalLink />
+              Внешний мост
+            </span>
+          )}
+          <button
+            disabled={busy || s.checking || !s.active}
+            onClick={() => perform("refresh", {}, "Проверяем редакторы")}
+            title="Повторно проверить состояние редакторов"
+          >
+            <RefreshCw className={s.checking ? "spin" : ""} />
+            Проверить
+          </button>
+          {s.active && !external && (
+            <button
+              className="power"
+              title="Остановить мост"
+              disabled={busy}
+              onClick={() => setConfirm("stop")}
+            >
+              <Power />
+            </button>
+          )}
+        </header>
+        {error && <p className="warn">{error}</p>}
+        {page === 0 ? (
+          <section>
+            <div className="hero">
+              <Wave on={ready} />
+              <div className="heroinner">
+                <div className={"tag " + (ready ? "green" : "")}>
+                  <i />
+                  {ready
+                    ? local
+                      ? "На этом ПК"
+                      : "Подключение активно"
+                    : s.active
+                      ? "Запускается"
+                      : "Мост выключен"}
+                </div>
+                <h2>{title}</h2>
+                <p>{hint}</p>
+                <div className="line">
+                  <button
+                    className="primary"
+                    disabled={busy || (s.active && !ready)}
+                    onClick={s.active ? copy : () => perform("start")}
+                  >
+                    {ready ? <Copy /> : <PlugZap />}
+                    {ready
+                      ? "Скопировать подключение"
+                      : s.active
+                        ? "Подождите…"
+                        : "Запустить мост"}
+                  </button>
+                  {!s.active && (
+                    <button className="glass" onClick={() => go(6)}>
+                      <SlidersHorizontal />
+                      {s.options.tunnel === "none"
+                        ? "Только на ПК"
+                        : "Через интернет"}
+                    </button>
+                  )}
+                  {ready && (
+                    <button className="glass" onClick={() => go(4)}>
+                      <Sparkles />
+                      Создать промт
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            {external && (
+              <div className="notice">
+                <Info />
+                Мост уже запущен отдельно. Чтобы управлять им здесь, закройте
+                старое окно запуска.
+              </div>
+            )}
+            <div className="heading">
+              <h2>Редакторы</h2>
+              <span>
+                {s.active
+                  ? online + " из 2 подключено"
+                  : "Достаточно одного редактора"}
+              </span>
+            </div>
+            <div className="grid">
+              <Editor s={s} name="Blender" />
+              <Editor s={s} name="Unity" />
+            </div>
+            <div className="grid lower">
+              <div>
+                <div className="heading">
+                  <h2>Быстрый доступ</h2>
+                </div>
+                <div className="card shortcuts">
+                  {[
+                    [4, "Собрать промт", "Выбрать профиль и описать задачу"],
+                    [2, "Обмен файлами", "Передать ассеты или референсы"],
+                    [1, "Продолжить проект", "Вернуться к сохранённому этапу"],
+                  ].map(([n, a, b]) => {
+                    const Icon = pages[Number(n)][1];
+                    return (
+                      <button key={n} onClick={() => go(Number(n))}>
+                        <Icon />
+                        <div>
+                          <strong>{a}</strong>
+                          <span>{b}</span>
+                        </div>
+                        <ArrowUpRight />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <div className="heading">
+                  <h2>{s.events.length ? "Активность" : "Первый запуск"}</h2>
+                  <button className="link" onClick={() => go(3)}>
+                    Все события <ArrowRight />
+                  </button>
+                </div>
+                <div className="card events">
+                  {s.events.length ? (
+                    s.events.slice(0, 4).map((e, i) => (
+                      <div key={i}>
+                        <Check />
+                        <span>{e.text}</span>
+                        <time>{stamp(e.at)}</time>
+                      </div>
+                    ))
+                  ) : (
+                    <ol className="steps">
+                      <li>Откройте Blender или Unity с плагином MCP.</li>
+                      <li>Запустите мост и дождитесь отметки «Готов».</li>
+                      <li>
+                        Создайте промт и отправьте его агенту вместе с ZIP из
+                        раздела «Скиллы».
+                      </li>
+                    </ol>
+                  )}
+                </div>
+              </div>
+            </div>
+            <footer>
+              <ShieldCheck />
+              Только для доверенного агента. Строка подключения даёт доступ к
+              редакторам.
+              <span className="flex" />
+              <Monitor />
+              Порт {s.port}
+            </footer>
+          </section>
+        ) : page === 6 ? (
+          <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
+        ) : page === 4 ? (
+          <Suspense fallback={<p>Загружаем профили…</p>}>
+            <Builder ready={ready} say={say} />
+          </Suspense>
+        ) : (
+          <LibraryPage
+            key={page + String(external)}
+            {...{ page, s, say, ready }}
+          />
+        )}
+      </main>
+      {msg && (
+        <div className="toast" role="status">
+          {msg}
+        </div>
+      )}
+      {confirm && (
+        <div className="backdrop" onMouseDown={() => setConfirm("")}>
+          <div className="modal small" onMouseDown={(e) => e.stopPropagation()}>
+            <h2>
+              {confirm === "restart"
+                ? "Перезапустить мост?"
+                : "Остановить мост?"}
+            </h2>
+            <p>
+              Связь с агентом прервётся. Дождитесь окончания активных операций.
+              При запуске вы получите новый ключ.
+            </p>
+            <div className="line">
+              <button
+                autoFocus
+                onClick={() => setConfirm("")}
+                onKeyDown={(e) => e.key === "Escape" && setConfirm("")}
+              >
+                Отмена
+              </button>
+              <button className="primary" onClick={() => perform(confirm)}>
+                {confirm === "restart" ? "Перезапустить" : "Остановить"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

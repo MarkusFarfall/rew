@@ -1,0 +1,9 @@
+node_modules/
+desktop/target/
+desktop/web/
+desktop/binaries/
+desktop/gen/
+desktop/release/
+desktop/*.log
+__pycache__/
+cargo.log
