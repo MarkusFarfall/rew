@@ -158,11 +158,12 @@ assert.deepEqual(selected("game",applyPreset("game",pack[1],legacy)),[])
 assert.equal(picked("animation",legacy).length,2)
 assert(selected("animation",legacy).includes("poseLoop"))
 
-for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) {
-  const options={...blank,mode}
+for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) for(const save of [true,false]) {
+  const options={...blank,mode,save}
   const text=buildPrompt({profile,options,lang,task:"test",connection:""})
   assert(text.includes("batch --unity") && text.includes("batch --serial"),profile.id+" "+lang+" "+mode)
-  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v6.6.zip"),profile.id+" "+mode)
-  assert(!text.includes("mcp-bridge-kit-v6")&&!text.includes("44ff36f94af4417b87f3"))
+  assert(text.includes("work load ID") && (text.includes("work save ID") === Boolean(options.save && profile.id!=="audit")))
+  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v7.0.zip"),profile.id+" "+mode)
+  assert(!text.includes("mcp-bridge-kit-v")&&!text.includes("44ff36f94af4417b87f3"))
 }
 console.log("Agent ZIP references OK")

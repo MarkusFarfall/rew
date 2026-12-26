@@ -20,7 +20,15 @@ def digest(path):
     return h.hexdigest()
 
 
+FOLDERS = ("references","assets","exports","renders")
+
+
 def prepare(root):
+    for directory in [root] + [root / f for f in FOLDERS]:
+        ensure_directory(directory)
+
+
+def ensure_directory(root):
     root.mkdir(exist_ok=True)
     if root.is_symlink() or root.resolve() != root.absolute():
         raise ValueError("exchange must be a real directory")
@@ -41,9 +49,11 @@ def serve(handler, root):
         if not (0 <= size <= CHUNK and 0 <= offset <= LIMIT):
             raise ValueError("invalid range")
         prepare(root)
+        base = root
+        directories = [root] + [root / f for f in FOLDERS]
         if action == "list":
             with LOCK:
-                names = sorted(f.name for f in root.iterdir() if valid(f.name)
+                names = sorted(f.relative_to(root).as_posix() for directory in directories for f in directory.iterdir() if valid(f.name)
                                and f.is_file() and not f.is_symlink() and f.stat().st_nlink == 1)
                 entries = []
                 for item in names[offset:offset+250]:
@@ -51,6 +61,11 @@ def serve(handler, root):
                     entries.append(dict(name=item, bytes=stat.st_size, modified=stat.st_mtime))
             return handler._json(200, dict(folder=str(root), files=entries, total=len(names)))
         name = unquote(name)
+        if "/" in name:
+            folder, name = name.split("/",1)
+            if folder not in FOLDERS:
+                raise ValueError("invalid folder")
+            root = base / folder
         if not valid(name):
             raise ValueError("use a simple filename with extension")
         handler.connection.settimeout(90)
@@ -92,7 +107,7 @@ def serve(handler, root):
                 elif action == "begin":
                     info = dict(offset=length)
                 elif action == "put" and offset == length and length + size <= LIMIT:
-                    if sum(f.stat().st_size for f in root.iterdir() if f.is_file()) + size > 16 * 1024**3:
+                    if sum(f.stat().st_size for directory in directories for f in directory.iterdir() if f.is_file() and not f.is_symlink()) + size > 16 * 1024**3:
                         raise ValueError("exchange full")
                     with part.open("ab") as stream:
                         stream.write(data)
@@ -116,14 +131,27 @@ def serve(handler, root):
     handler.wfile.write(block)
 
 
+def resilient_transfer(base, token, args, redirect):
+    import time
+    from http.client import IncompleteRead
+    for delay in (0, 1, 3, 6):
+        time.sleep(delay)
+        try:
+            return transfer(base,token,args,redirect)
+        except (ConnectionError, TimeoutError, urllib.error.URLError, IncompleteRead):
+            if delay == 6:
+                raise ValueError("Connection lost. Repeat file command to resume.") from None
+
+
 def transfer(base, token, args, redirect):
     import json
     browse = args in (["folder"], ["list"])
-    if not browse and not (len(args) == 2 and args[0] in ("put", "get", "view")
+    if not browse and not (len(args) == 2 and args[0] in ("put", "get", "view", "stat")
                            or len(args) == 3 and args[0] == "get"):
         raise ValueError("file folder | list | view NAME | put LOCAL | get NAME [LOCAL]")
     upload = args[0] == "put"
-    local = Path(args[-1])
+    local = Path(args[-1]) if upload or len(args)==3 else Path(args[-1]).name
+    local = Path(local)
     if upload:
         if local.stat().st_size > LIMIT:
             raise ValueError("file exceeds 8 GiB")
@@ -142,7 +170,9 @@ def transfer(base, token, args, redirect):
             with urllib.request.build_opener(redirect()).open(req, timeout=180) as response:
                 raw = response.read(CHUNK + 1)
         except urllib.error.HTTPError as error:
-            raise ValueError(f"HTTP {error.code}, use bridge 6.6: " +
+            if error.code in (502,503,504,524):
+                raise ConnectionError() from None
+            raise ValueError(f"HTTP {error.code}, use bridge 7.0: " +
                              error.read(256).decode(errors="replace")) from None
         return raw if action == "read" else json.loads(raw)
 
@@ -157,6 +187,8 @@ def transfer(base, token, args, redirect):
             cursor += len(page["files"])
             print(json.dumps(page, ensure_ascii=False))
         return
+    if args[0] == "stat":
+        return print(json.dumps(request("stat")))
     if args[0] == "view":
         return print(json.dumps(request("preview"), ensure_ascii=False))
     if upload:

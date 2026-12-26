@@ -8,8 +8,12 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   tools [filter] [--refresh]     list blender.* and unity.* tools
   describe <tool>                description and input schema
   call <tool> ['{json}' | @file.json | -]
+  work projects | save ID REV @file | load ID [REV] | history ID
+  work submit ID editor.tool @args | jobs | result ID | wait ID
+  doctor | checkpoint ID --backend blender | views ID --backend blender
+  scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 6.6, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 7.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
@@ -201,7 +205,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "6.6"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "7.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -416,8 +420,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"6(?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"[67](?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x or 7.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -529,14 +533,86 @@ def run(cmd: str, args: list[str]) -> None:
     base, token = load_env()
     if not base or not token:
         sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
+    if cmd == "work":
+        import work
+        return work.cli(base,token,args,NoRedirect,read_arguments)
     if cmd == "file":
         import exchange
         try:
-            return exchange.transfer(base, token, args, NoRedirect)
+            return exchange.resilient_transfer(base, token, args, NoRedirect)
         except (ValueError, OSError) as exc:
             raise BridgeError(str(exc)) from None
     ws = Workspace(base, token, scope)
 
+    if cmd == "doctor":
+        verify_connection(base,token)
+        errors = []
+        for backend in ws.clients:
+            start = time.monotonic()
+            try:
+                tools = ws.tools(backend,True)
+                if not tools:
+                    raise BridgeError("empty catalog")
+                tool, arguments = (("get_scene_info",{}) if backend=="blender" else
+                                   ("manage_scene",{"action":"get_active"}))
+                res = ws.client(backend).rpc("tools/call", {"name":tool,"arguments":arguments})
+                print(backend, len(tools), "tools", round(time.monotonic()-start,2), "s")
+                if not show(res):
+                    errors.append(backend)
+            except BridgeError as exc:
+                print(backend, str(exc))
+                errors.append(backend)
+        if errors:
+            raise BridgeError("Check editor and plugin: " + ", ".join(errors))
+        return
+    if cmd in ("checkpoint","views"):
+        import work, exchange, inspect_blender
+        if scope != "blender" or len(args)!=1:
+            raise BridgeError("checkpoint|views ID --backend blender")
+        label = work.key(args[0])
+        folder = work.request(base,token,dict(op="folder"),NoRedirect)
+        script = inspect_blender.CHECKPOINT if cmd=="checkpoint" else inspect_blender.VIEWS
+        code = f"exec({script!r},dict(OUTPUT={folder!r},LABEL={label!r}))"
+        if not show(ws.blender_code(code)):
+            raise BridgeError("check Blender before retrying")
+        if cmd=="checkpoint":
+            return exchange.resilient_transfer(base,token,["stat","exports/"+label+".blend"],NoRedirect)
+        for suffix in ("front","side","back","threequarter"):
+            name = label+"_"+suffix+".png"
+            exchange.resilient_transfer(base,token,["get","renders/"+name,name],NoRedirect)
+        return
+    if cmd == "scan":
+        import collections,difflib
+        if not scope or len(args) not in (1,2):
+            raise BridgeError("scan OUTPUT [BASELINE] --backend blender|unity")
+        def read_scene(name,**kwargs):
+            result = ws.client(scope).rpc("tools/call", {"name":name,"arguments":kwargs})
+            data = result.get("structuredContent") or {}
+            if result.get("isError") or data.get("success") is False:
+                raise BridgeError("failed: "+name)
+            return data.get("data",data.get("result",data or result.get("content")))
+        if scope=="unity":
+            scene = read_scene("manage_scene",action="get_active")
+            hierarchy = read_scene("manage_scene",action="get_hierarchy")
+            logs = read_scene("read_console",action="get",count=100,types=["error","warning"])
+            if not isinstance(logs,list):
+                raise BridgeError("Unexpected console response")
+            snapshot = dict(scene=scene,hierarchy=hierarchy,console=collections.Counter(map(str,logs)))
+        else:
+            snapshot = read_scene("get_scene_info")
+            if isinstance(snapshot,str):
+                snapshot = snapshot.splitlines()
+        text = json.dumps({scope:snapshot},ensure_ascii=False,indent=2,sort_keys=True).replace("\\n","\\n")
+        if len(args)==2:
+            old = Path(args[1]).read_text(encoding="utf8")
+            if scope not in json.loads(old):
+                raise BridgeError("baseline editor mismatch")
+            print("\\n".join(difflib.unified_diff(old.splitlines(),text.splitlines(),lineterm="")) or "No visible changes in sampled data")
+        else:
+            print(text)
+        with Path(args[0]).open("x",encoding="utf8") as output:
+            output.write(text)
+        return
     if cmd in ("status", "brief"):
         return status(base, token, scope)
     if cmd == "tools":

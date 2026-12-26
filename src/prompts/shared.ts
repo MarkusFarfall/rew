@@ -24,13 +24,13 @@ export const quickStart = s(
   "ПОДКЛЮЧЕНИЕ И КОМАНДЫ",
   "CONNECT AND COMMANDS",
   r`
-- Сначала используй приложенный mcp-agent-v6.6.zip, иначе скачай по ссылке ниже. Распакуй в новую папку и перейди туда, где лежит mcp.py. Мост уже на ПК, не запускай сервер. Прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
+- Сначала используй приложенный mcp-agent-v7.0.zip, иначе скачай по ссылке ниже. Распакуй в новую папку и перейди туда, где лежит mcp.py. Мост уже на ПК, не запускай сервер. Прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x / 7.x, ненулевое число инструментов нужного редактора.
 - Команды: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Для независимых чтений Unity используй batch --unity @reads.json. Для последовательных изменений используй batch --serial @steps.json. Ошибка останавливает очередь без отката. qc --report только с разрешением на запись.
 - Unity: если инструмента нет — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' и tools --refresh.
 - Не угадывай имена инструментов: сначала tools и describe. Изменяющие вызовы после таймаута не повторяй слепо — сначала осмотри сцену.`,
   r`
-- Prefer the attached mcp-agent-v6.6.zip, otherwise download from the URL below. Extract to a fresh directory and enter the directory containing mcp.py. The bridge runs on the PC. Do not start a server. Read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
+- Prefer the attached mcp-agent-v7.0.zip, otherwise download from the URL below. Extract to a fresh directory and enter the directory containing mcp.py. The bridge runs on the PC. Do not start a server. Read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x / 7.x and a non-zero tool count for the editor you need.
 - Commands: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
 - Use batch --unity @reads.json for independent Unity reads and batch --serial @steps.json for ordered changes. Failure stops the queue without rollback. Use qc --report only with permission to write.
 - Unity: if a tool is missing — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' and tools --refresh.
@@ -83,28 +83,28 @@ export const connect = (kitUrl: string): Section =>
     "ПОДКЛЮЧЕНИЕ (сделай первым)",
     "CONNECT (do this first)",
     r`
-Используй приложенный mcp-agent-v6.6.zip. Если его нет, скачай клиент по ссылке ниже без передачи MCP-CONNECT сайту загрузки:
+Используй приложенный mcp-agent-v7.0.zip. Если его нет, скачай клиент по ссылке ниже без передачи MCP-CONNECT сайту загрузки:
   ${kitUrl}
 Распакуй в новую приватную папку. В корне лежат mcp.py, AGENT_BRIEF.md и skills/. Выполняй команды рядом с mcp.py. Не запускай сервер, START.bat или туннель. Мост работает на ПК пользователя.
-Если скачивание недоступно, но приложен полный комплект v6, найди в нём папку с mcp.py и проверь наличие нужных скиллов.
+Если скачивание недоступно, но приложен полный комплект v6 или v7, найди в нём папку с mcp.py и проверь наличие нужных скиллов.
 Если нет доступного рабочего архива — не ищи замену в интернете и не жди пользователя: подготовь всё, что можно без набора (разбор, готовые скрипты, пошаговый план), и в отчёте напиши, что нужно приложить zip в следующем чате.
 Прочитай AGENT_BRIEF.md (нужен Python 3.10+), затем подключись строкой из блока CONNECTION LINE:
   python3 mcp.py connect - <<'LINE_END'
   <строка MCP-CONNECT>
 LINE_END
-Успех — это HEALTH OK, version 6.x и ненулевое число инструментов нужного редактора.
+Успех — это HEALTH OK, version 6.x / 7.x и ненулевое число инструментов нужного редактора.
 Строка подключения — пароль к компьютеру пользователя. Не повторяй её в ответах и не записывай в свои файлы, заметки, отчёты и архивы.`,
     r`
-Use the attached mcp-agent-v6.6.zip first. Otherwise download the client from the URL below without sending MCP-CONNECT to the download host:
+Use the attached mcp-agent-v7.0.zip first. Otherwise download the client from the URL below without sending MCP-CONNECT to the download host:
   ${kitUrl}
 Extract to a fresh private directory. The root contains mcp.py, AGENT_BRIEF.md and skills/. Run commands beside mcp.py. Do not launch a server, START.bat or tunnel. The bridge runs on the user's PC.
-If download is unavailable and a full v6 kit is attached, find its mcp.py directory and check required skills.
+If download is unavailable and a full v6 or v7 kit is attached, find its mcp.py directory and check required skills.
 If no working archive is available, do not search the web for a substitute and do not wait for the user: prepare everything possible without the kit (analysis, ready scripts, step plan) and state in the report that the zip must be attached in the next chat.
 Read AGENT_BRIEF.md (Python 3.10+ required), then connect with the line from the CONNECTION LINE block:
   python3 mcp.py connect - <<'LINE_END'
   <MCP-CONNECT line>
 LINE_END
-Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
+Success means HEALTH OK, version 6.x / 7.x and a non-zero tool count for the editor you need.
 The connection line is a password to the user's PC. Never repeat it in replies or write it into your files, notes, reports or archives.`,
   );
 

@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/c63fa21045144c0a94fa/mcp-agent-v6.6.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/b42f4d7de02e42348d65/mcp-agent-v7.0.zip";
 
-const KIT_SHA256 = "2387605efa7bf234ebd5cd51cfce3fe667f5a6b06d88195453149143536ec170";
+const KIT_SHA256 = "509b3d0a6a19ab641ac7ff843055d9176f23f44673025bd41476a6be77daa112";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -75,9 +75,14 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     const index = list.findIndex(section => section.title.en.startsWith("CONNECT"));
     if (index >= 0) {
       const { title, body } = list[index];
+      const memory = config.save
+        ? { ru: "На мосте 7.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
+            en: "On bridge 7.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
+        : { ru: "На мосте 7.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
+            en: "On bridge 7.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v6.6.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v6.6.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v7.0.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v7.0.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

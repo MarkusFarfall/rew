@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "6.6"
+BRIDGE_VERSION = "7.0"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -473,6 +473,9 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._authorized():
             return self._json(401, {"error": "unauthorized"})
+        if self.command == "POST" and self.path == "/work":
+            import work
+            return work.serve(self, self.server.journal)
         if self.command == "POST" and self.path == "/files":
             import exchange
             return exchange.serve(self, EXCHANGE)
@@ -612,6 +615,9 @@ def main() -> None:
         server = BridgeServer((cfg["proxy_host"], cfg["proxy_port"]), BridgeHandler)
     except OSError as exc:
         sys.exit(f"Port {cfg['proxy_port']} is busy ({exc}). Close the old bridge window.")
+
+    import work
+    server.journal = work.Journal(EXCHANGE.parent / "projects.sqlite3")
 
     def stop(*_) -> None:
         cleanup()

@@ -12,8 +12,8 @@ const __dirname = path.dirname(__filename);
 // https://vite.dev/config/
 export default defineConfig({
   define: {
-    __AGENT_DATA__: JSON.stringify("data:application/zip;base64," + readFileSync(path.join(__dirname, "mcp-agent-v6.6.zip")).toString("base64")),
-    __KIT_DATA__: JSON.stringify("data:application/zip;base64," + readFileSync(path.join(__dirname, "mcp-bridge-kit-v6.6.zip")).toString("base64")) },
+    __AGENT_DATA__: JSON.stringify("data:application/zip;base64," + readFileSync(path.join(__dirname, "mcp-agent-v7.0.zip")).toString("base64")),
+    __KIT_DATA__: JSON.stringify("data:application/zip;base64," + readFileSync(path.join(__dirname, "mcp-bridge-kit-v7.0.zip")).toString("base64")) },
   plugins: [react(), tailwindcss(), viteSingleFile()],
   resolve: {
     alias: {
