@@ -93,6 +93,9 @@ export default function App() {
   const [task, setTask] = useState(() => load("pf-task", ""));
   const [connection, setConnection] = useState(""); // a password: never persisted
   const [options, setOptions] = useState<Options>({
+    scene: false,
+    still: false,
+    video: false,
     paid: false,
     mode: "full",
     depth: "standard",
@@ -234,6 +237,25 @@ export default function App() {
                   placeholder="MCP-CONNECT https://…#…"
                   className="mt-1 w-full rounded-lg border border-stone-300 bg-stone-50 p-2.5 font-mono text-sm focus:border-orange-500 focus:outline-none"
                 />
+
+                {profile.id === "blender" && (
+                  <fieldset className="mt-5 rounded-xl border border-stone-200 p-4">
+                    <legend className="px-1 text-sm font-semibold">Что добавить к реалистичной модели</legend>
+                    <div className="flex flex-wrap gap-4 text-sm">
+                      {([["scene", "Сцена и окружение"], ["still", "Рендер кадра"], ["video", "Видео"]] as const).map(([key, label]) => (
+                        <label key={key} className="flex cursor-pointer items-center gap-2">
+                          <input type="checkbox" className="size-4 accent-orange-600" checked={options[key]}
+                            onChange={(event) => set(key, event.target.checked)} />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-xs text-stone-600">
+                      Без галочек — только модель с PBR-материалами. Видео можно выбрать отдельно.
+                      {!options.save && " Сохранение отключено — результат останется в Blender."}
+                    </p>
+                  </fieldset>
+                )}
 
                 <div className="mt-5 flex flex-wrap items-end gap-x-8 gap-y-4">
                   <div>

@@ -1,4 +1,5 @@
 import {
+  blenderRules,
   BLENDER,
   BLENDER_VERIFY,
   L,
@@ -18,6 +19,9 @@ import { blenderVideo, unityVideo } from "./videoProfiles";
 const r = String.raw;
 
 export type Options = {
+  scene: boolean;
+  still: boolean;
+  video: boolean;
   paid: boolean;
   mode: "full" | "thin";
   depth: "fast" | "standard" | "max";
@@ -263,64 +267,61 @@ const blenderScene: Profile = {
   id: "blender",
   icon: "🟠",
   name: { ru: "Только Blender: реализм", en: "Blender only: realism" },
-  tagline: { ru: "Моделинг и сцены: от блокаута до красивого рендера", en: "Modelling and scenes: from blockout to a beautiful render" },
+  tagline: { ru: "Фотореалистичная модель, по выбору — сцена, кадр и видео", en: "Photoreal model with optional environment, still and video" },
   area: "blender",
-  example: { ru: "Фотореалистичный рабочий стол с кружкой, лампой и книгами", en: "Photoreal desk with a mug, lamp and books" },
+  example: { ru: "Винтажный фотоаппарат шириной 14 см с потёртой латунью, кожей и просветлённой оптикой", en: "A 14 cm wide vintage camera with worn brass, leather and coated optics" },
   keywords: ["blender", "блендер", "модел", "рендер", "render", "model", "комнат", "room", "интерьер"],
   role: {
     ru: r`Ты — старший 3D-художник и технический директор по Blender в Agent Mode. Через MCP Bridge Kit v6 работаешь в живом Blender пользователя. Unity не трогаешь. Выполни ЗАДАЧУ так, чтобы результат выглядел как портфолио-работа, а не как набор примитивов.`,
     en: r`You are a senior 3D artist and Blender technical director in Agent Mode. Through MCP Bridge Kit v6 you work in the user's live Blender. Do not touch Unity. Deliver the TASK so it looks like portfolio work, not a pile of primitives.`,
   },
-  sections: (o) =>
-    standard(
-      o,
-      [BLENDER],
-      [
-        s(
-          "ПАЙПЛАЙН: ПО СЛОЯМ, С ПРОВЕРКОЙ КАЖДОГО",
-          "PIPELINE: LAYER BY LAYER, CHECK EACH ONE",
-          r`
-1. Референс в голове: опиши настроение, палитру (3–5 цветов), время суток, фокусную точку, фокусное расстояние камеры.
-2. Блокаут: крупные формы с реальными размерами (skill-ref bridge-blender-qc references/room_dimensions.md). Камеру поставь уже сейчас — всё оценивается из неё.
-3. Форма: фаски, толщины, стыки, асимметрия и мелкие несовершенства. Силуэт каждого главного объекта узнаётся без материала.
-4. Детализация там, где камера близко; дальний план проще. Повторы — инстансами.
-5. Материалы (скиллы authoring-realistic-3d-materials, procedural-materials-and-shaders): PBR, правильные color space, roughness никогда не константа у крупных поверхностей, микрорельеф, следы использования в меру.
-6. Свет (blender-lighting-analysis): один ясный ключ, мягкое заполнение, контрсвет при необходимости; HDRI из Poly Haven приветствуется. Нет выбитых белых и чёрных провалов.
-7. Камера и композиция: правило третей, воздух вокруг субъекта, умеренный DoF, AgX, подобранная экспозиция.`,
-          r`
-1. Mental reference: describe mood, palette (3–5 colours), time of day, focal point, camera focal length.
-2. Blockout: large forms at real sizes (skill-ref bridge-blender-qc references/room_dimensions.md). Place the camera now; everything is judged from it.
-3. Form: bevels, thickness, joints, asymmetry and small imperfections. Each hero silhouette reads without material.
-4. Detail where the camera is close; simpler background. Instance repeats.
-5. Materials (authoring-realistic-3d-materials, procedural-materials-and-shaders): PBR, correct colour spaces, roughness never constant on large surfaces, micro-relief, restrained wear.
-6. Light (blender-lighting-analysis): one clear key, soft fill, rim if needed; Poly Haven HDRI welcome. No clipped whites or crushed blacks.
-7. Camera and composition: rule of thirds, breathing room, moderate DoF, AgX, tuned exposure.`,
-        ),
-        s(
-          "ПРОВЕРКА И САМОКРИТИКА",
-          "VERIFY AND SELF-CRITIQUE",
-          r`
-${BLENDER_VERIFY}
-FAIL = 0, каждый WARN исправлен или объяснён.
-look: camera rendered, angles rendered, angles wireframe, крупный план каждого героя.
-Потом минимум ДВА раунда критики: посмотри на рендер глазами строгого арт-директора, выпиши 5 слабых мест (плоский свет, одинаковая roughness, идеально ровные края, пустые зоны, неверный масштаб…), исправь три главных и пересними.`,
-          r`
-${BLENDER_VERIFY}
-FAIL = 0; every WARN fixed or explained.
-look: camera rendered, angles rendered, angles wireframe, close-up of every hero.
-Then at least TWO critique rounds: view the render as a strict art director, list 5 weak points (flat light, uniform roughness, razor edges, empty areas, wrong scale…), fix the top three and re-shoot.`,
-        ),
-        s(
-          "ФИНАЛ",
-          "FINISH",
-          r`
-Удали только свои временные объекты, назови всё осмысленно и разложи по коллекциям. Сохрани копию {{OUT}}/mcp_final.blend и рендер {{OUT}}/mcp_render.png (длинный рендер — через 'INVOKE_DEFAULT' и ожидание свежего файла). Открой финальный PNG.`,
-          r`
-Remove only your temporary objects, name everything meaningfully and organise into collections. Save a copy to {{OUT}}/mcp_final.blend and render to {{OUT}}/mcp_render.png (long renders via 'INVOKE_DEFAULT', wait for a fresh file). Open the final PNG.`,
-        ),
-      ],
-      [report("Числа: объекты, материалы, треугольники, сэмплы, время рендера; QC FAIL/WARN.", "Numbers: objects, materials, triangles, samples, render time; QC FAIL/WARN.")],
-    ),
+  sections: (o) => {
+    const parts = [
+      s(
+        "BLENDER · МОДЕЛЬ", "BLENDER · MODEL",
+        r`Сделай самостоятельную редактируемую модель в коллекции Model. Дополнения определяют блоки ниже. Без блока окружения не строй декорации. Без блока кадра не выпускай отдельный PNG. Без блока видео не анимируй. Для проверки модели достаточно viewport.
+Сверь доступность через python3 mcp.py skills, читай через python3 mcp.py skill <name>. Для отсутствующих проверь локальные SKILL.md или https://github.com/EL4CTEO/blender-skills/tree/main/skills с учётом версии Blender. Если недоступны, выполни шаги вручную и укажи пропуски.
+1. По референсам выдели характерные пропорции, реальные размеры и конструкцию. Отметь допущения. Сверь силуэт спереди, сбоку и в три четверти до детализации.
+2. Для твёрдых деталей используй blender-hardsurface-modeling, для органики blender-sculpting. Проработай толщины, стыки, радиусы кромок по масштабу, крепления и обратную сторону. Проверь блики на заломах.
+3. blender-retopology-uv и blender-pbr-materials — проверь растяжения сеткой, масштаб фактуры, Base Color в sRGB, карты данных в Non-Color. Раздели материалы по характеру отражения. Добавь микрорельеф в физическом масштабе и износ только в местах контакта.`,
+        r`Build a self-contained editable asset in a Model collection. Only include extras specified by the blocks below. Without an environment block omit scenery, without a still block omit standalone PNGs, without a video block omit animation. Viewport inspection suffices for the model.
+Check python3 mcp.py skills and read via python3 mcp.py skill <name>. For missing skills check local SKILL.md files or https://github.com/EL4CTEO/blender-skills/tree/main/skills for version compatibility. If unavailable, work manually and report gaps.
+1. Infer distinctive proportions, construction and dimensions from references. State assumptions. Compare front, side and three-quarter silhouettes before detailing.
+2. Use blender-hardsurface-modeling for rigid parts and blender-sculpting for organic forms. Model thickness, joints, scale-aware edge radii, fasteners and the reverse side. Check highlights for pinching.
+3. Use blender-retopology-uv and blender-pbr-materials. Inspect UV stretch with a checker and match texture scale. Use sRGB for Base Color and Non-Color for data. Distinguish surface reflections, scale microrelief physically and restrict wear to plausible contact areas.`,
+      ),
+    ];
+    if (o.scene) parts.push(s(
+      "BLENDER · ОКРУЖЕНИЕ", "BLENDER · ENVIRONMENT",
+      "blender-scene-setup и blender-environment-kits — собери отдельную коллекцию Environment. Подбери место под назначение модели, масштаб опор и вторичных предметов. Проверь точки контакта, тени и читаемость силуэта. При отключении окружения модель должна остаться целой.",
+      "Use blender-scene-setup and blender-environment-kits for a separate Environment collection. Match the setting, supports and props to the asset’s use and scale. Check contacts, shadows and silhouette. Hiding the environment must leave the asset intact.",
+    ));
+    if (o.still || o.video) parts.push(s(
+      "BLENDER · СВЕТ И КАМЕРА", "BLENDER · LIGHT AND CAMERA",
+      "blender-lighting-lookdev и blender-camera-framing — настрой отдельный риг, мягкий ключ и отражения для читаемости формы. Без окружения используй нейтральный World. Проверь границы кадра и экспозицию. Для вывода используй blender-rendering.",
+      "Use blender-lighting-lookdev and blender-camera-framing for a separate rig, soft key and shape-defining reflections. Use a neutral World without scenery. Check framing and exposure. Use blender-rendering for output.",
+    ));
+    if (o.still) parts.push(s(
+      "BLENDER · КАДР", "BLENDER · STILL",
+      "Выбери выигрышный ракурс. Сделай финальный кадр в Cycles, длинная сторона 2560 px. Проверь на 100% шум, резкость и блики. " + (o.save ? "Сохрани mcp_render.png и открой его." : "Покажи Render Result в памяти."),
+      "Choose the strongest angle. Render a Cycles still at 2560 px on the long edge. Inspect noise, focus and highlights at 100%. " + (o.save ? "Save and reopen mcp_render.png." : "Show the in-memory Render Result."),
+    ));
+    if (o.video) parts.push(s(
+      "BLENDER · ВИДЕО", "BLENDER · VIDEO",
+      "blender-animation — по умолчанию плавный облёт камеры 360° за 6 с, 24 fps, 1920×1080. Ключи 1 и 145, линейный поворот орбитального рига, кадры 1–144. Проверь четверти оборота, стык цикла, мерцание и обрезку. " + (o.save ? "Собери H.264 mcp_video.mp4 из кадров, открой и проверь длительность и воспроизведение." : "Покажи анимацию на таймлайне без записи файлов."),
+      "Use blender-animation. Default to a smooth 360° camera orbit over 6 s at 24 fps, 1920×1080. Key linear orbit rig rotation at 1 and 145, play frames 1–144. Check quarter turns, loop seam, flicker and cropping. " + (o.save ? "Encode the frames as H.264 mcp_video.mp4, reopen and verify duration and playback." : "Preview on the timeline without writing files."),
+    ));
+    parts.push(s(
+      "BLENDER · ПРОВЕРКА И ОТЧЁТ", "BLENDER · VERIFY AND REPORT",
+      "blender-asset-qa — проверь сетку, нормали, пересечения, UV и текстуры. Осмотри модель с нескольких сторон в Material Preview и Wireframe, исправь дефекты и повтори проверку. " +
+        (o.save ? "Сохрани копию mcp_final.blend. Перечисли проверенные файлы." : "Оставь результат в открытом Blender без записи на диск, включая чекпойнты.") +
+        " Покажи виды, укажи размеры, число треугольников, материалы, исправления и оставшиеся проблемы.",
+      "Use blender-asset-qa to inspect mesh, normals, intersections, UVs and textures. Review multiple angles in Material Preview and Wireframe, fix defects and recheck. " +
+        (o.save ? "Save a copy as mcp_final.blend. List verified files." : "Leave the result in Blender without disk writes, including checkpoints.") +
+        " Show views, dimensions, triangle count, materials, fixes and outstanding issues.",
+    ));
+    return standard(o, [blenderRules(o.save)], parts, []);
+  },
 };
 
 /* ───────────────────────── UNITY UI ───────────────────────── */

@@ -42,8 +42,8 @@ export const outputSection = (save: boolean, outDir: string): Section => {
     ? s(
         "КУДА СОХРАНЯТЬ",
         "OUTPUT LOCATION",
-        `Сохраняй результат в эту папку: ${dir}. Это путь пользователя — можно указать диск целиком (например D:/). Если папки нет — создай её. Все пути в других разделах (mcp_final.blend, mcp_render.png, mcp_video.mp4, чекпойнты) бери из этого каталога. Этот раздел главнее любых других путей.`,
-        `Save the result to this folder: ${dir}. This is the user's path — a whole drive is fine (e.g. D:/). Create the folder if it does not exist. Take every path in the other sections (mcp_final.blend, mcp_render.png, mcp_video.mp4, checkpoints) from this directory. This section overrides any other path.`,
+        `Сохраняй результат в эту папку: ${dir}. Это путь пользователя — можно указать диск целиком (например D:/). Если папки нет — создай её. Все пути в других разделах бери из этого каталога. Этот раздел главнее любых других путей.`,
+        `Save the result to this folder: ${dir}. This is the user's path — a whole drive is fine (e.g. D:/). Create the folder if it does not exist. Take every path in the other sections from this directory. This section overrides any other path.`,
       )
     : s(
         "КУДА СОХРАНЯТЬ",
@@ -237,16 +237,16 @@ Never write "verified" about something you did not check.`,
 
 // ───────── Domain blocks ─────────
 
-export const BLENDER = s(
+export const blenderRules = (save: boolean) => s(
   "BLENDER: ПРАВИЛА РАБОТЫ",
   "BLENDER: WORKING RULES",
   r`
 - Скиллы: blender-mcp, bridge-blender-qc, blender-qc-audit; остальное по необходимости.
-- Чекпойнт перед разрушающими правками:
+${save ? r`- Чекпойнт перед разрушающими правками:
   import bpy, os, time
   out = os.path.expanduser(r"{{OUT}}")
   p = os.path.join(out, time.strftime("mcp_checkpoint_%Y%m%d_%H%M%S.blend"))
-  bpy.ops.wm.save_as_mainfile(filepath=p, copy=True)
+  bpy.ops.wm.save_as_mainfile(filepath=p, copy=True)` : "- Работай с дубликатами в памяти, не записывай чекпойнты."}
 - Удаляй и перезаписывай только созданное тобой или прямо названное в ЗАДАЧЕ. Никогда не вызывай read_factory_settings.
 - Один маленький steps/NN_name.py = один осмысленный шаг. Скрипт печатает то, что надо проверить (размеры, позиции, счётчики), и по возможности безопасен при повторном запуске (ищет объект по имени, а не плодит копии).
 - Это Blender 5.x: сверяйся с таблицей API в скилле blender-mcp; ноды ищи по type, а не по имени.
@@ -254,17 +254,19 @@ export const BLENDER = s(
 - После каждого значимого шага — look; цифры бери из get_scene_info.`,
   r`
 - Skills: blender-mcp, bridge-blender-qc, blender-qc-audit; others as needed.
-- Checkpoint before destructive edits:
+${save ? r`- Checkpoint before destructive edits:
   import bpy, os, time
   out = os.path.expanduser(r"{{OUT}}")
   p = os.path.join(out, time.strftime("mcp_checkpoint_%Y%m%d_%H%M%S.blend"))
-  bpy.ops.wm.save_as_mainfile(filepath=p, copy=True)
+  bpy.ops.wm.save_as_mainfile(filepath=p, copy=True)` : "- Work on in-memory duplicates without writing checkpoints."}
 - Delete or overwrite only what you created or what the TASK names explicitly. Never call read_factory_settings.
 - One small steps/NN_name.py = one meaningful step. The script prints what needs checking (sizes, positions, counts) and is safe to re-run where possible (look objects up by name instead of duplicating).
 - This is Blender 5.x: check the API table in the blender-mcp skill; find nodes by type, not by name.
 - 1 unit = 1 m. Apply scale and rotation before bevels, rigs, baking and export.
 - Run look after every significant step; take numbers from get_scene_info.`,
 );
+
+export const BLENDER = blenderRules(true);
 
 export const UNITY = s(
   "UNITY: ПРАВИЛА РАБОТЫ",
