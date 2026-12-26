@@ -25,7 +25,14 @@ def reveal(name):
     subprocess.Popen([str(Path(os.environ["SystemRoot"])/"explorer.exe"), "/select,", str(path)])
 
 
-def find(names, workspace, parent):
+def find(names, workspace, parent, task=None):
+    import output_policy
+    bases=[]
+    settings=output_policy.status(workspace)
+    if not settings.get("error"):
+        base=Path(settings["base"])
+        if task and re.fullmatch(r"[\w-]{1,80}",task):bases.append(base/task)
+        bases.append(base)
     results = [[] for _ in names]
     wanted = {}
     for i, name in enumerate(names):
@@ -33,7 +40,7 @@ def find(names, workspace, parent):
         if present(p):
             results[i].append(str(p))
         elif not p.anchor and p.name and ".." not in p.parts:
-            for base in (workspace / "exchange", workspace / "Projects", workspace):
+            for base in dict.fromkeys([*bases,workspace/"exchange",workspace/"Projects",workspace]):
                 if present(base / p):
                     results[i].append(str(base / p))
         if p.name and not results[i]:
@@ -76,7 +83,7 @@ def lookup(q, workspace):
     jobs[key] = (now, None)
     def search():
         try:
-            result = find(q["names"], workspace, q.get("parent"))
+            result = find(q["names"], workspace, q.get("parent"), q.get("task"))
         except Exception:
             result = dict(error="Не удалось проверить пути. Выберите доступную локальную папку.")
         jobs[key] = (now, result)

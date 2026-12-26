@@ -15,6 +15,22 @@ class Sessions(unittest.TestCase):
     def send(self, op, **kw):
         return self.db.dispatch(dict(op=op, id="plane", **kw))
 
+    def test_studio_decision(self):
+        import dialog
+        from unittest.mock import patch
+        with patch.object(sessions,"STUDIO_APPROVAL",True):
+            self.send("begin",spec=self.spec,run="a"*32)
+            report=self.send("block",run="a"*32,rev=2,data=self.progress,decision="approve")
+            self.assertEqual(report["data"]["state"],"active")
+            with self.assertRaises(ValueError):
+                dialog.studio(self.path,dict(id="plane",rev=2,decision="approve"))
+            dialog.studio(self.path,dict(id="plane",rev=3,decision="keep"))
+            self.assertNotIn("close_request",self.send("summary")["data"])
+            self.send("finish",run="a"*32,rev=3,data=self.progress)
+            dialog.studio(self.path,dict(id="plane",kind="message",text="Wait",nonce="3"*24))
+            with self.assertRaises(ValueError):
+                dialog.studio(self.path,dict(id="plane",rev=4,decision="approve"))
+
     def test_dialog(self):
         import dialog
         self.send("begin",spec=self.spec,run="a"*32)

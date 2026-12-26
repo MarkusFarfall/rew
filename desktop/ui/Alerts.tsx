@@ -40,6 +40,7 @@ export function Alerts({model,feed,open}:Props) {
       <button onClick={()=>act("alarm_test")}><Volume2/>Проверить сигнал</button>
       {alerts && <button onClick={()=>act("alarm_mute")}>{feed?.muted?"Возобновить":"Тишина на 30 минут"}</button>}
     </div>
+    <label className="line">Громкость · {options.volume}%<input style={{width:"55%",accentColor:"var(--accent)"}} type="range" min={0} max={100} value={options.volume} onChange={e=>change({...options,volume:+e.target.value})}/></label>
     <details className="tone-panel"><summary>Звуки по событиям · 6 сигналов</summary>
       <p>Кнопка с динамиком проигрывает пример даже при выключенных уведомлениях.</p>
       {Object.entries({quiet:["Нет запросов · "+options.minutes+" мин","echo"],lost:["Мост отключился","drop"],back:["Агент вернулся","dew"],done:["Задача завершена","rise"],blocked:["Агенту нужна помощь","pulse"],reply:["Ответ в диалоге","glass"],long:["Долгая операция","pulse"],image:["Новое превью","dew"],progress:["Прогресс","glass"]}).map(([id,[label,fallback]])=>{

@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.0.0/mcp-agent-v11.0.zip";
+export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.0.2/mcp-agent-v11.1.zip";
 
-export const KIT_SHA256 = "185e254ac5271ca5fb1ed1a778d0e79e8df31375568f7c5561cc6ca479c2a4a4";
+export const KIT_SHA256 = "6169b1acf23417bde361f767264c15facf4165b265302f2f20b2339e9dee5670";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -81,8 +81,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
         : { ru: "На мосте 7.x / 8.x / 9.x / 10.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
             en: "On bridge 7.x / 8.x / 9.x / 10.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v11.0.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v11.0.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v11.1.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v11.1.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

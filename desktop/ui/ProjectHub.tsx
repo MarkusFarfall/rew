@@ -73,6 +73,8 @@ export function ProjectHub({
     [pending, wait] = useState(false),
     [ai, section] = useState(!!frame),
     [include, attach] = useState(!!frame);
+  const [destination,setDestination]=useState<string>()
+  useEffect(()=>{call("output_task",{id}).then(v=>setDestination(v.project||"Папка недоступна")).catch(e=>say(String(e)))},[id])
   const settings = state?.settings;
   const rows = state?.tools || [];
   const total = rows.reduce((s, r) => s + r.calls, 0);
@@ -303,7 +305,9 @@ export function ProjectHub({
           </section>
           <section className="hub-card">
             <h3>Результаты</h3>
-            <ProjectFiles value={d.files || []} />
+            <small>Папка для новых отдельных результатов</small><code>{destination}</code>
+            <button onClick={()=>act(async()=>{const v=await call("output_task",{id,prepare:true});if(!v.project)throw Error("Папка недоступна");setDestination(v.project);await call("reveal_output",{path:v.project})})}>Создать или показать в проводнике</button>
+            <ProjectFiles task={id} value={d.files || []} />
           </section>
           <section className="hub-card">
             <h3>

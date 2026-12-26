@@ -138,10 +138,13 @@ def serve(handler, journal):
               "remove credentials")
         if q.get("op") in sessions.OPS:
             check(not re.search(r"(?i)(?:bearer\s+|(?:api[_-]?key|password|token)\s*[:=]\s*)[\w.-]{6,}",raw),"remove secrets before saving")
-        if q.get("op")=="outputs":
+        if q.get("op") in ("outputs","deliver"):
             import output_policy
             try:
-                result=output_policy.outputs(journal.path.parent,q.get("id"))
+                if q["op"]=="deliver":
+                    result=output_policy.deliver(journal.path.parent,q.get("id"),q.get("name"))
+                else:
+                    result=output_policy.outputs(journal.path.parent,q.get("id"),q.get("prepare") is True)
             except (OSError,RuntimeError):
                 raise ValueError("Output folder unavailable. Do not substitute another disk.")
         else:

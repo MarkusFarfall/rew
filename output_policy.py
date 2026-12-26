@@ -75,7 +75,7 @@ def save(root, mode, custom=None):
     return status(root)
 
 
-def outputs(root, task):
+def outputs(root, task, prepare=False):
     if not isinstance(task,str) or not re.fullmatch(r"[\w-]{1,80}", task) or re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d",task):
         raise ValueError("Invalid task ID")
     if not (root / PREFS).exists():
@@ -85,8 +85,43 @@ def outputs(root, task):
     ok = not settings.get("error")
     if ok and (dest.is_symlink() or dest.resolve() != dest.absolute() or (dest.exists() and not dest.is_dir())):
         ok = False
+    if ok and prepare:
+        try:
+            dest.mkdir(exist_ok=True)
+            directory(root,dest)
+            with tempfile.TemporaryFile(dir=dest):
+                pass
+        except (ValueError,OSError,RuntimeError):
+            ok=False
     return dict(mode=settings["mode"], project=str(dest) if ok else None,
                 exchange=str(root / "exchange"), free_bytes=settings.get("free"),
-                note="Use mode rules in AGENT.md. Keep runtime dependencies within the editor project."
+                note="Write standalone deliverables directly to project on the editor PC. For finished exchange exports use deliver exports/file.ext. Keep runtime dependencies within the editor project."
                 if ok else "Destination unavailable. Do not silently substitute another disk. Continue independent work and report this.")
 
+
+
+def deliver(root,task,name):
+    import exchange
+    if not isinstance(name,str) or not name.startswith("exports/") or not exchange.valid(name[8:]):
+        raise ValueError("Expected exports/filename.ext")
+    src=root/"exchange"/name
+    if src.suffix.lower() not in (".blend",".fbx",".glb",".gltf",".obj",".usd",".usdz",".stl",".png",".jpg",".jpeg",".webp",".exr",".mp4",".webm",".wav",".zip",".txt",".md",".pdf"):
+        raise ValueError("Unsupported export format")
+    if not src.is_file() or src.resolve()!=src.absolute() or src.stat().st_nlink!=1:
+        raise ValueError("Missing or linked export")
+    info=outputs(root,task,True)
+    if not info["project"]: raise ValueError(info["note"])
+    dest=Path(info["project"])/src.name
+    if dest.exists() or dest.is_symlink():raise ValueError("Choose a fresh versioned export name")
+    if src.stat().st_size+16777216>info["free_bytes"]:raise ValueError("Insufficient space")
+    tmp=dest.with_name(".transfer-"+secrets.token_hex(14))
+    try:
+        with tmp.open("xb") as out,src.open("rb") as stream:
+            shutil.copyfileobj(stream,out,1048576)
+        digest=exchange.digest(tmp)
+        if exchange.digest(src)!=digest: raise ValueError("Export changed during transfer")
+        if os.name=="nt":tmp.rename(dest)
+        else:os.link(tmp,dest)
+        return dict(path=str(dest),sha256=digest)
+    finally:
+        tmp.unlink(missing_ok=True)

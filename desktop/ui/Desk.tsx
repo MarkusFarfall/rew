@@ -23,6 +23,7 @@ export function useTasks() {
   const [alarmError,fail] = useState("");
   const [options,change] = useState(()=>({
     minutes:Number(localStorage.getItem("alarmMinutes"))||3,
+    volume:Number(localStorage.getItem("alarmVolume")??80),
     tones: (()=>{try{return JSON.parse(localStorage.getItem("alarmTones")||"{}")||{}}catch{return {}}})() as Record<string,string>,
     audio:localStorage.getItem("alarmSound")!=="no",
     updates:localStorage.getItem("alarmUpdates")==="yes"
@@ -53,6 +54,7 @@ export function useTasks() {
   }, []);
   useEffect(() => {
     localStorage.setItem("desktopAlerts", alerts ? "yes" : "no");
+    localStorage.setItem("alarmVolume",String(options.volume));
     localStorage.setItem("alarmTones",JSON.stringify(options.tones));
     localStorage.setItem("alarmMinutes", String(options.minutes));
     localStorage.setItem("alarmSound", options.audio?"yes":"no");

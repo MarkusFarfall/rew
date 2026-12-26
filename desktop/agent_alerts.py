@@ -34,7 +34,7 @@ TONES={
 }
 DEFAULTS=dict(quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
 
-def sound(kind):
+def sound(kind, volume=100):
     tone=DEFAULTS.get(kind,kind)
     notes=TONES[tone]
     rate = 22050
@@ -48,7 +48,7 @@ def sound(kind):
                 continue
             phase = math.tau * freq * (x + .0007*(1-math.exp(-45*x)))
             v += min(1,x*220)*math.exp(-(23 if tone=="pulse" else 16 if tone=="dew" else 10)*x)*(math.sin(phase)+.22*math.sin(2.07*phase))
-        raw.extend(struct.pack("<h",int(v*9300)))
+        raw.extend(struct.pack("<h",int(v*9300*volume/100)))
     buf = io.BytesIO()
     with wave.open(buf,"wb") as w:
         w.setparams((1,2,rate,0,"NONE",""))
@@ -125,6 +125,7 @@ class Monitor:
             minutes=q.get("minutes",8)
             self.options=dict(enabled=q.get("enabled") is True,minutes=minutes if minutes in (3,5,8,15,30) else 8,
                               audio=q.get("audio",True) is True,updates=q.get("updates") is True)
+            self.options["volume"]=min(100,max(0,int(q.get("volume",80))))
             selected=q.get("tones",{})
             self.options["tones"]={k:v for k,v in selected.items() if k in DEFAULTS and v in (*TONES,"off")}
             if not self.started:
@@ -181,6 +182,8 @@ class Monitor:
                 del self.runs[task]
                 self.add("done" if op=="finish" else "blocked",task,now=now)
                 return
+            if op in ("request_finish","request_block"):
+                self.add("done" if op=="request_finish" else "blocked",task,hint="Диалог открыт. Подтвердите завершение или оставьте его открытым.",now=now)
             if op=="start":
                 r["busy"]+=1
             if op=="end":
@@ -234,7 +237,7 @@ class Monitor:
             if tone!="off" and (preview or self.options["audio"]):
                 try:
                     import winsound
-                    winsound.PlaySound(sound(tone),winsound.SND_MEMORY)
+                    winsound.PlaySound(sound(tone,self.options.get("volume",80)),winsound.SND_MEMORY)
                 except Exception:
                     self.error="Не удалось воспроизвести сигнал. Проверьте вывод звука Windows."
             try:
@@ -250,11 +253,13 @@ def observe_host(bridge, work):
     def send(op,task="",run=""):
         print("STUDIO_SIGNAL "+json.dumps([op,task,run]),flush=True)
 
+    work.sessions.STUDIO_APPROVAL=True
     dispatch=work.Journal.dispatch
     def monitored(journal,q,execute=None):
         result=dispatch(journal,q,execute)
         op=q.get("op")
-        if op in ("begin","resume","mark","finish","block","post","inbox"):
+        if op in ("finish","block"):op="request_"+op
+        if op in ("begin","resume","mark","request_finish","request_block","post","inbox"):
             send(q["kind"] if op=="post" else op,q.get("id",""),q.get("run",""))
         return result
     work.Journal.dispatch=monitored

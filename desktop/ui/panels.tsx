@@ -469,7 +469,7 @@ export function LibraryPage({
                           } as Record<string, string>
                         )[k] || k}
                       </small>
-                      {k === "files" ? <ProjectFiles value={v} /> : k === "spec" ? (
+                      {k === "files" ? <ProjectFiles task={detail.project} value={v} /> : k === "spec" ? (
                         <details>
                           <summary>Посмотреть настройки</summary>
                           <pre>{JSON.stringify(v, null, 2)}</pre>

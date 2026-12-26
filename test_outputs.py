@@ -28,6 +28,23 @@ class OutputPolicy(unittest.TestCase):
         self.assertIsNone(policy.outputs(self.root, "test")["project"])
         self.assertFalse(folder.exists())
 
+    def test_delivery(self):
+        target=self.root.parent/"Папка для работы"
+        target.mkdir()
+        policy.save(self.root,"custom",str(target))
+        source=self.root/"exchange"/"exports"/"car.glb"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"v1")
+        result=policy.deliver(self.root,"sample","exports/car.glb")
+        self.assertEqual(Path(result["path"]),target/"sample/car.glb")
+        source.write_bytes(b"v2")
+        for bad in ["exports/car.glb","exports/../car.glb","exports/run.cmd"]:
+            with self.assertRaises(ValueError): policy.deliver(self.root,"sample",bad)
+        self.assertEqual(Path(result["path"]).read_bytes(),b"v1")
+        from desktop.agent_alerts import sound
+        self.assertFalse(any(sound("quiet",0)[44:]))
+        self.assertNotEqual(sound("quiet",50),sound("quiet",100))
+
     def test_invalid_destinations(self):
         exchange = self.root / "exchange"
         exchange.mkdir()

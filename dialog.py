@@ -44,6 +44,19 @@ def studio(path,q):
         db.row_factory=sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
         info=sessions.overview(db,name)
+        if q.get("decision"):
+            data=info["data"]
+            check(info["rev"]==q.get("rev") and data.get("close_request") in ("finish","block") and data["state"]=="active")
+            check(q["decision"] in ("approve","keep"))
+            if q["decision"]=="approve":
+                check(not rows(db,name))
+                data["state"]="done" if data["close_request"]=="finish" else "blocked"
+                data.pop("close_request")
+                db.execute("INSERT INTO revisions VALUES(?,?,?,?,?)",(name,info["rev"]+1,time.time_ns(),data["state"],json.dumps(data)))
+            else:
+                data.pop("close_request")
+                db.execute("UPDATE revisions SET body=? WHERE project=? AND rev=?",(json.dumps(data),name,info["rev"]))
+            info=sessions.overview(db,name)
         if q.get("kind"):
             check(info["data"].get("spec") and info["data"]["state"] in ("prepared","active"))
             insert(db,name,q)

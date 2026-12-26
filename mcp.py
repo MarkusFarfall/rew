@@ -17,10 +17,11 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file review OUT.jpg renders/a.jpg [renders/b.png ...]  compare up to 12 images on PC
-  outputs  absolute project and exchange folders on the editor PC
+  deliver exports/filename.ext  copy a finished single-file export into the task folder
+  outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 11.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 11.1, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -224,7 +225,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "11.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "11.1"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -578,11 +579,14 @@ def run(cmd: str, args: list[str]) -> None:
     if not base or not token:
         sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
     run_id=load_json(RUN_PATH,{}).get("run")
-    if cmd == "outputs":
+    if cmd in ("outputs","deliver"):
         import work
         task=load_json(RUN_PATH,{}).get("id") or "one-shot-"+str(ENV_PATH.stat().st_mtime_ns)
+        if cmd=="deliver":
+            if len(args)!=1: raise BridgeError("deliver exports/filename.ext")
+            return print(json.dumps(work.request(base,token,dict(op="deliver",id=task,name=args[0]),NoRedirect),ensure_ascii=False))
         try:
-            result=work.request(base,token,dict(op="outputs",id=task),NoRedirect)
+            result=work.request(base,token,dict(op="outputs",id=task,prepare="--prepare" in args),NoRedirect)
         except ValueError as exc:
             if "HTTP 400: " not in str(exc) or "invalid request" not in str(exc): raise
             import ntpath

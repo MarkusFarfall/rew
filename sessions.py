@@ -82,6 +82,8 @@ def handoff(db,name):
         reminder="Replies are not evidence of completion. Review saved files and scene before replaying anything. Never inherit paid permissions.")
 
 
+STUDIO_APPROVAL=False
+
 def dispatch(db, name, q):
     op = q["op"]
     row = latest(db, name)
@@ -135,6 +137,7 @@ def dispatch(db, name, q):
     data = json.loads(row["body"])
     run = q.get("run", "")
     require(isinstance(run, str) and re.fullmatch("[a-f0-9]{32}", run), "missing run")
+    data.pop("close_request",None)
     if op in ("begin", "resume"):
         existing = db.execute("SELECT task FROM runs WHERE id=?", (run,)).fetchone()
         if existing:
@@ -188,6 +191,9 @@ def dispatch(db, name, q):
                 for item in plan),"plan must be a list of {text,state:todo|doing|done|blocked}")
         data["last_update"] = q.get("update")
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
+        if STUDIO_APPROVAL and op in ("finish","block"):
+            data["close_request"]=op
+            data["state"]="active"
     body = json.dumps(data)
     require(len(body) < 200000, "shorten progress")
     db.execute(
@@ -302,7 +308,8 @@ def cli(args, path, send, read):
     if q["op"]=="handoff":
         return print(json.dumps(response if compact else response["handoff"],ensure_ascii=False))
     run = response.pop("run", local.get("run"))
-    if q["op"] in ("finish", "block"):
+    requested=response.get("data",{}).get("close_request")
+    if q["op"] in ("finish", "block") and not requested:
         path.unlink(missing_ok=True)
     else:
         pending = path.with_suffix(".tmp")
@@ -314,4 +321,5 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         response = dict(id=q["id"], rev=response["rev"], state=response["data"]["state"])
+    if requested: response["studio"]="Report saved. User controls closure. Session remains open. Do not retry closing or wait in a loop."
     print(json.dumps(response, ensure_ascii=False))

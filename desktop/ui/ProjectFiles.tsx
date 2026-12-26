@@ -3,7 +3,7 @@ import { call } from "./api";
 
 type Result = { matches: string[][]; parent?: string; partial?: boolean; job?: string; error?: string };
 
-export function ProjectFiles({ value }: { value: unknown }) {
+export function ProjectFiles({ value,task }: { value: unknown;task?:string }) {
   const serialized = JSON.stringify(value);
   const names: string[] = (Array.isArray(value) ? value : [value]).map(x =>
     typeof x === "string" ? x : x?.path || JSON.stringify(x));
@@ -19,7 +19,7 @@ export function ProjectFiles({ value }: { value: unknown }) {
     try {
       const parent = pick ? await call<string | null>("pick_search") : null;
       if (pick && !parent) return;
-      let r = await call<Result>("project_files", { names, parent });
+      let r = await call<Result>("project_files", { names, parent,task });
       while (r.job && id === generation.current) {
         await new Promise(resolve => setTimeout(resolve, 400));
         if (id !== generation.current) return;
@@ -36,7 +36,7 @@ export function ProjectFiles({ value }: { value: unknown }) {
     set(undefined);
     if (names.length) void search();
     return () => { generation.current++; };
-  }, [serialized]);
+  }, [serialized,task]);
   if (!names.length) return <p>Пути ещё не записаны.</p>;
   return <div className="output-paths">
     {names.map((name,i) => {

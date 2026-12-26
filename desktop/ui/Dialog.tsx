@@ -48,8 +48,10 @@ type Message = {
   parent?: number;
 };
 type Thread = {
+  rev:number;
   id: string;
   data: {
+    close_request?:string;
     state: string;
     verified: string;
     next: string;
@@ -74,6 +76,7 @@ type Thread = {
   timeline?: {
     rev: number;
     ts: number;
+    close_request?:string;
     state: string;
     verified: string;
     next: string;
@@ -567,6 +570,12 @@ export default function Dialog({
             );
           })}
         </div>
+        {t?.data.close_request&&<div className="line" style={{padding:10,flexWrap:"wrap",fontSize:13}}>
+        <b>{t.data.close_request==="finish"?"Агент предлагает завершить задачу":"Агент предлагает паузу"}</b>
+        {["keep","approve"].map(decision=><button key={decision} disabled={busy||(decision==="approve"&&!!t.pending.length)} onClick={async()=>{
+        wait(true);revision.current++
+        try{const updated=await call<Thread>("dialog",{id,decision,rev:t.rev});revision.current++;load(updated);fail("")}catch{fail("Проверьте новые сообщения и состояние задачи.")}finally{wait(false)}
+        }}>{decision==="keep"?"Оставить открытым":t.data.close_request==="finish"?"Завершить":"На паузу"}</button>)}</div>}
         {offline && <p role="alert">Связь прервана. Повторяем подключение…</p>}
         {error && <p role="alert">{error}</p>}
         {!t ? (
@@ -865,7 +874,7 @@ export default function Dialog({
             ) : tab === "Диагностика" ? (
               <Diagnostics task={t} />
             ) : tab === "Файлы" ? (
-              <ProjectFiles value={t.data.files || []} />
+              <ProjectFiles task={id} value={t.data.files || []} />
             ) : tab === "Превью" ? (
               <>
                 <FrameReview

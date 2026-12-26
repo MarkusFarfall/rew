@@ -584,6 +584,8 @@ def command(q):
         if legacy or not DB.exists():
             raise ValueError("Диалог доступен на собственном мосте Studio 4")
         info=dialog.studio(DB,q)
+        if q.get("decision")=="approve":
+            with alerts.lock:alerts.runs.pop(q["id"],None)
         info["timeline"]=services.timeline(DB,q["id"])
         info["diagnostics"]=services.diagnostics(DB,q["id"])
         return info
@@ -662,6 +664,9 @@ def command(q):
         if action=="reveal_output":
             return project_files.reveal(q["path"])
         return project_files.lookup(q,ROOT)
+    if action=="output_task":
+        import output_policy
+        return output_policy.outputs(ROOT,q["id"],q.get("prepare") is True)
     if action in ("output_status","output_save","open_projects"):
         import output_policy
         if action=="output_save":

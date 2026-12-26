@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.0.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.1.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -98,7 +98,19 @@ with tempfile.TemporaryDirectory() as t:
                 (sandbox/"steps.json").write_text(json.dumps(dict(id="check",steps=[["outputs"],["session","handoff","--brief"]])))
                 assert "doors" in invoke("workflow","run","steps.json")
                 assert len(json.loads(invoke("workflow","status","check"))["records"])==2
-                print("Packaged workflow + handoff OK")
+                target=Path(t)/"Отдельные работы"
+                target.mkdir()
+                ask("output_save",mode="custom",custom=str(target))
+                assert Path(json.loads(invoke("outputs","--prepare"))["project"])==target/"hub"
+                export=Path(env["STUDIO_DATA"])/"exchange/exports/model.glb"
+                export.write_bytes(b"sample")
+                assert Path(json.loads(invoke("deliver","exports/model.glb"))["path"]).read_bytes()==b"sample"
+                assert (target/"hub/model.glb").read_bytes()==b"sample"
+                invoke("session","finish","-",stdin=json.dumps(dict(verified="test",next="none")))
+                report=ask("dialog",id="hub")
+                assert report["data"]["state"]=="active" and report["data"]["close_request"]=="finish"
+                assert ask("dialog",id="hub",decision="approve",rev=report["rev"])["data"]["state"]=="done"
+                print("Packaged workflow + handoff + approval OK")
                 if "--live" in sys.argv:
                     for idx, (tool, args) in enumerate(
                         [
