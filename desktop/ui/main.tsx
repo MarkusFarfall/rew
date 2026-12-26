@@ -29,7 +29,8 @@ import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
 import "./workspace.css";
 import { Desk, useTasks } from "./Desk";
-import Dialog, { Updates } from "./Dialog";
+import Dialog from "./Dialog";
+import { Updates } from "./Updates";
 import { MessageCircle } from "lucide-react";
 
 const Builder = lazy(() => import("./builder"));
@@ -291,8 +292,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "10.1"}
-          <span>v4.1.0</span>
+          MCP Bridge {external ? s.version : "10.2"}
+          <span>v4.2.0</span>
         </div>
       </aside>
       <main>
@@ -324,7 +325,8 @@ function App() {
             </button>
           )}
         </header>
-        <Updates running={!!s.active} />
+        <Updates running={!!s.active || !!s.legacy} settings={page===6} />
+        {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>go(6)}>Настройки</button></p>}
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
           <section>

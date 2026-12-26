@@ -171,6 +171,25 @@ def verify(home, task, tmp):
         recorded = ask("load", id=task)["data"]["files"][-1]
         with zipfile.ZipFile(root / "exchange" / recorded) as z:
             assert z.read("example.cs") == sample.read_bytes()
+        sample.write_text("// verified change")
+        cli(
+            "session",
+            "mark",
+            "-",
+            stdin=json.dumps(
+                dict(
+                    verified="second",
+                    next="verify",
+                    plan=[dict(text="smoke", state="done")],
+                )
+            ),
+        )
+        saved = ask("load", id=task)["data"]
+        assert (
+            saved["source_archive"] != recorded and saved["plan"][0]["state"] == "done"
+        )
+        with zipfile.ZipFile(root / "exchange" / saved["source_archive"]) as z:
+            assert z.read("example.cs") == sample.read_bytes()
         count = sum(x["calls"] for x in handoff["activity_since_checkpoint"])
         print(
             f"Restored temporary rev {rev + 1}, {len(expected)} messages, {count} calls since checkpoint. Report and reminders OK."

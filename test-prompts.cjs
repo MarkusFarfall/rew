@@ -163,7 +163,7 @@ for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of
   const text=buildPrompt({profile,options,lang,task:"test",connection:""})
   assert(text.includes("batch --unity") && text.includes("batch --serial"),profile.id+" "+lang+" "+mode)
   assert(text.includes("work load ID") && (text.includes("work save ID") === Boolean(options.save && profile.id!=="audit")))
-  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v10.1.zip"),profile.id+" "+mode)
+  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v10.2.zip"),profile.id+" "+mode)
   assert(!text.includes("mcp-bridge-kit-v")&&!text.includes("44ff36f94af4417b87f3"))
 }
 console.log("Agent ZIP references OK")

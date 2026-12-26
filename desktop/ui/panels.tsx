@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { call, Status, folders, Notify, names, stamp, when } from "./api";
 
+import {Storage} from './Updates';
 import Feed from "./feed";
 import { brief, Spec, TaskSource } from "../../src/tasks";
 const Model = lazy(() => import("./model"));
@@ -613,7 +614,7 @@ export function Preferences({
         <button onClick={() => perform("open", { group: "data" })}>
           Рабочая папка Studio <ArrowUpRight />
         </button>
-        <p>{s.path}</p>
+        <Storage s={s} />
         <div className="notice">
           <ShieldCheck />
           Только для доверенных агентов. Подключение позволяет выполнять код на

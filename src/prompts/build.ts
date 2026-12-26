@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/ff2e82afc33d4ee55fd5/mcp-agent-v10.1.zip";
+export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v4.2.0/mcp-agent-v10.2.zip";
 
-export const KIT_SHA256 = "7251c0dd1b0e0b0c0db876d152f50070f10448ad2ec2cf277b1c464a8bc217d6";
+export const KIT_SHA256 = "e79e034d74e15e46b50bc82287ddec751716ab2363156fce95e90cd855dfa5ac";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -81,8 +81,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
         : { ru: "На мосте 7.x / 8.x / 9.x / 10.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
             en: "On bridge 7.x / 8.x / 9.x / 10.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v10.1.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v10.1.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v10.2.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v10.2.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

@@ -103,33 +103,8 @@ def notify():
     [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Microsoft.Windows.PowerShell').Show($toast)
     """)
 
-def upgrade(version,home,root):
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(4,1,0):
-        raise ValueError("Нужна новая версия")
-    portable=(home/"portable.flag").exists()
-    filename="Bridge-Studio-"+version+("-Portable.zip" if portable else "-Setup.exe")
-    def gh(*args):
-        return subprocess.run(["gh","release",*args,"--repo","MarkusFarfall/rew"],check=True,capture_output=True,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,"GH_PROMPT_DISABLED":"1"}).stdout
-    tag="studio-v"+version
-    meta=json.loads(gh("view",tag,"--json","assets,isDraft,isPrerelease"))
-    if meta["isDraft"] or meta["isPrerelease"]:raise ValueError("Ожидается стабильный релиз")
-    asset=next(a for a in meta["assets"] if a["name"]==filename)
-    out=Path(tempfile.mkdtemp(prefix="Studio-"+version+"-",dir=home.parent if portable else None))
-    gh("download",tag,"--pattern",filename,"--dir",str(out))
-    pkg=out/filename
-    if "sha256:"+hashlib.sha256(pkg.read_bytes()).hexdigest()!=asset["digest"]:raise ValueError("Ошибка проверки SHA-256")
-    if portable:
-        with zipfile.ZipFile(pkg) as z:
-            if any(not p.startswith("Bridge Studio/") or ".." in p or ":" in p or "\\" in p for p in z.namelist()):raise ValueError("Неверный архив")
-            z.extractall(out)
-        target=out/"Bridge Studio"/"Bridge Studio.exe"
-        if not target.is_file():raise ValueError("Нет программы")
-        shutil.copytree(root,target.parent/"Workspace",symlinks=True)
-    else:
-        target=pkg
-        shutil.copytree(root,out/"Workspace-backup",symlinks=True)
+def launch_update(target):
     powershell("Wait-Process -Id ([int]$env:STUDIO_PARENT) -ErrorAction SilentlyContinue; Start-Process -FilePath $env:STUDIO_TARGET -WorkingDirectory (Split-Path -LiteralPath $env:STUDIO_TARGET)",STUDIO_PARENT=str(os.getppid()),STUDIO_TARGET=str(target))
-    return str(target)
 
 def diagnostics(path,name,limit=80):
     with closing(sqlite3.connect(path)) as db:

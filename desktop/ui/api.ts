@@ -33,6 +33,7 @@ export type Status = {
   port: number;
   address: string;
   path: string;
+  storageError?:string;
   uv: boolean;
   options: {
     port: number;

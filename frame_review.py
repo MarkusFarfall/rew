@@ -17,7 +17,7 @@ def review(root, names):
         from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageStat
     except ImportError:
         raise ValueError(
-            "Use Bridge Studio 4.1 or install Pillow on the bridge PC"
+            "Use Bridge Studio 4.2 or install Pillow on the bridge PC"
         ) from None
     if not isinstance(names, list) or not 1 <= len(names) <= 12:
         raise ValueError("Select 1–12 images")

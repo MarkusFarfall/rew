@@ -64,7 +64,8 @@ def handoff(db,name):
     checkpoint=db.execute("SELECT max(ts) FROM revisions WHERE project=? AND (rev=1 OR json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1))",(name,name)).fetchone()[0]
     messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
     stats=[dict(r) for r in db.execute("""SELECT tool,status,count(*) calls FROM receipts JOIN runs ON runs.id=receipts.run WHERE runs.task=? AND receipts.started>? GROUP BY tool,status LIMIT 50""",(name,checkpoint or 0))]
-    return dict(last_checkpoint_ns=checkpoint,conversation=messages,activity_since_checkpoint=stats,
+    pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
+    return dict(last_checkpoint_ns=checkpoint,conversation=messages,activity_since_checkpoint=stats,unanswered=pending,
         reminder="Replies are not evidence of completion. Review saved files and scene before replaying anything. Never inherit paid permissions.")
 
 
@@ -162,9 +163,16 @@ def dispatch(db, name, q):
             "scene",
             "skills",
             "checkpoints",
+            "plan",
+            "source_archive",
         ):
             if field in update:
                 data[field] = update[field]
+        if "plan" in update:
+            plan=update["plan"]
+            require(isinstance(plan,list) and len(plan)<=50 and all(isinstance(item,dict) and
+                isinstance(item.get("text"),str) and item["text"].strip() and item.get("state") in ("todo","doing","done","blocked")
+                for item in plan),"plan must be a list of {text,state:todo|doing|done|blocked}")
         data["last_update"] = q.get("update")
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
     body = json.dumps(data)

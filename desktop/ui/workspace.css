@@ -286,3 +286,11 @@ header {
 .frame-list button[aria-pressed="true"] { border-color: #9685fc; background: #8976ff24; }
 .frame-review img { width: 100%; border-radius: 10px; }
 .frame-info { padding: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+
+.studio-update.card { margin-bottom:16px; padding:16px 18px; border-left:3px solid var(--accent); }
+.studio-update .line,.disk-setup .line { display:flex; flex-wrap:wrap;gap:8px;align-items:center; }
+.studio-update span,.studio-update p,.disk-setup p { color:var(--muted);font-size:13px;overflow-wrap:anywhere;line-height:1.55; }
+.studio-update p { margin:8px 0 0; }
+.studio-update progress { width:100%;margin-top:12px;accent-color:var(--accent); }
+.disk-setup .notice { margin-top:12px; }
+.disk-setup .notice>div { min-width:0; }

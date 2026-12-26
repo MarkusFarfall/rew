@@ -29,6 +29,7 @@ type Thread = {
     next: string;
     files?: string[];
     requirements?: string[];
+    plan?: {text:string;state:"done"|"doing"|"blocked"|"todo"}[];
   };
   diagnostics?: {
     since?: {mark:boolean;calls:number;failed:number;unknown:number};
@@ -141,48 +142,6 @@ function Preview({ name }: { name: string }) {
       src={src}
       alt={name}
     />
-  ) : null;
-}
-export function Updates({ running }: { running: boolean }) {
-  const [error, fail] = useState(""),
-    [busy, wait] = useState(false);
-  const [v, set] = useState("");
-  useEffect(() => {
-    call<string>("updates")
-      .then((x) => set(x || ""))
-      .catch(() => {});
-  }, []);
-  return typeof v === "string" &&
-    v &&
-    v.localeCompare("4.1.0", undefined, { numeric: true }) > 0 ? (
-    <p className="warn">
-      Доступна Studio {v}{" "}
-      {running ? (
-        "· Сначала остановите мост"
-      ) : (
-        <button
-          disabled={busy}
-          onClick={async () => {
-            if (
-              !window.confirm(
-                "Скачать и проверить обновление, скопировать Workspace и закрыть Studio для установки?",
-              )
-            )
-              return;
-            wait(true);
-            try {
-              await call("upgrade", { version: v });
-            } catch (e) {
-              fail(String(e));
-              wait(false);
-            }
-          }}
-        >
-          {busy ? "Подготовка…" : "Обновить"}
-        </button>
-      )}{" "}
-      {error}
-    </p>
   ) : null;
 }
 export default function Dialog({
@@ -357,6 +316,10 @@ export default function Dialog({
                   ) : null;
                 })}
               </details>
+              {Array.isArray(t.data.plan) && t.data.plan.length>0 && <details>
+                <summary>План · {t.data.plan.filter(x=>x.state==="done").length} из {t.data.plan.length} выполнено</summary>
+                {t.data.plan.map((item,i)=><p key={i}><b>{{done:"✓ Готово",doing:"В работе",blocked:"Пауза",todo:"Далее"}[item.state]}</b> · {item.text}</p>)}
+              </details>}
               <div className="switcher">
                 {["Диалог", "Этапы", "Превью", "Диагностика"].map((label) => (
                   <button
@@ -441,6 +404,8 @@ export default function Dialog({
                                 : m.delivered
                                   ? "Доставлено клиенту"
                                   : "В очереди"}
+                                {m.delivered ? " · доставка "+Math.max(0,Math.round(m.delivered-m.created))+" с" : ""}
+                                {messages.find(x=>x.parent===m.seq) && " · всего "+Math.max(0,Math.round(messages.find(x=>x.parent===m.seq)!.created-m.created))+" с"}
                             </small>
                           )}
                         </div>

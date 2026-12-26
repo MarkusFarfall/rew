@@ -145,3 +145,53 @@ class Menu(unittest.TestCase):
         with self.assertRaises(ValueError):
             workflow.camera_code(["Main Camera"] * 2, ["a", "b"])
         self.assertIn("finally", workflow.camera_code(["Main Camera"], ["x.jpg"]))
+
+
+class ObjectAndTestWorkflows(unittest.TestCase):
+    def test_selectors(self):
+        import object_review
+
+        for query in (
+            {"limit": 13},
+            {"offset": -1},
+            {"ids": ["1"]},
+            {"yaw": float("nan")},
+            {"unknown": True},
+        ):
+            with self.assertRaises(ValueError):
+                object_review.script(query, "test")
+        code = object_review.script({"match": 'door"\n', "ids": [3, -9]}, "test")
+        self.assertIn("new int[]{3,-9}", code)
+        self.assertIn("finally", code)
+
+    def test_existing_job_only(self):
+        for state, summary, error in [
+            ("running", {}, ValueError),
+            ("completed", {"passed": 0}, ValueError),
+            ("succeeded", {"passed": 3, "failed": 1}, SystemExit),
+            ("succeeded", {"passed": 3, "failed": 0}, None),
+        ]:
+            ws = Mock()
+            ws.call.return_value = {
+                "structuredContent": {
+                    "data": {"status": state, "result": {"summary": summary}}
+                }
+            }
+            args = (
+                ws,
+                None,
+                "unity",
+                ["test-result", "example"],
+                bool,
+                lambda _: False,
+                None,
+            )
+            if error:
+                with self.assertRaises(error):
+                    workflow.run(*args)
+            else:
+                workflow.run(*args)
+            ws.call.assert_called_once_with(
+                "unity.get_test_job",
+                {"job_id": "example", "wait_timeout": 30, "include_failed_tests": True},
+            )

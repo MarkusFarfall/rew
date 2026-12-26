@@ -50,6 +50,7 @@ def ready(ws, seconds, failed):
     if not 1 <= seconds <= 300:
         raise ValueError("Choose 1–300 seconds")
     deadline = time.monotonic() + seconds
+    delay = 1.5
     while True:
         response = ws.client("unity").rpc(
             "resources/read", {"uri": "mcpforunity://editor/state"}
@@ -73,7 +74,8 @@ def ready(ws, seconds, failed):
             raise ValueError(
                 "Unity still busy or state stale. Inspect before retrying edits."
             )
-        time.sleep(2)
+        time.sleep(min(delay, max(0, deadline - time.monotonic())))
+        delay = min(8, delay * 1.6)
 
 
 def run(
@@ -81,6 +83,64 @@ def run(
 ):
     if scope and cmd in ("blender", "unity") and cmd != scope:
         raise ValueError("Editor outside selected scope")
+    if cmd == "unity" and args[:1] == ["inspect-objects"] and len(args) == 3:
+        import object_review
+
+        query = json.loads(
+            Path(args[2][1:]).read_text("utf-8-sig")
+            if args[2].startswith("@")
+            else args[2]
+        )
+        return object_review.capture(
+            ws, args[1], query, folder, review, response_data, failed
+        )
+    if cmd == "unity" and args[:1] in (["tests"], ["test-result"]):
+        if len(args) < 2:
+            raise ValueError("Provide EditMode, PlayMode or a job ID")
+        if args[0] == "tests":
+            if args[1] not in ("EditMode", "PlayMode"):
+                raise ValueError("Use EditMode or PlayMode")
+            ready(ws, 90, failed)
+            spec = {"mode": args[1], "include_failed_tests": True}
+            if args[2:]:
+                spec["test_names"] = args[2:]
+            start = ws.call("unity.run_tests", spec)
+            data = response_data(start, failed)
+            job = data.get("job_id") if isinstance(data, dict) else None
+            if not job:
+                show(start)
+                raise ValueError(
+                    "Job ID unavailable. Check Unity before repeating tests."
+                )
+            print("Resume with unity test-result " + str(job), flush=True)
+        else:
+            job = args[1]
+        result = ws.call(
+            "unity.get_test_job",
+            dict(job_id=job, wait_timeout=30, include_failed_tests=True),
+        )
+        if not show(result):
+            raise SystemExit(1)
+        data = response_data(result, failed)
+        state = str(data.get("status", "")).lower() if isinstance(data, dict) else ""
+        if state not in ("succeeded", "completed", "success", "passed"):
+            raise ValueError(
+                "No completed result. Check job status before starting a new test."
+            )
+        summary = (data.get("result") or {}).get("summary") or data.get("summary") or {}
+        if (
+            summary.get("failed")
+            or summary.get("failed_count")
+            or summary.get("failedCount")
+        ):
+            raise SystemExit(1)
+        if not summary or not any(
+            summary.get(k) for k in ("passed", "passedCount", "passed_count")
+        ):
+            raise ValueError(
+                "No passing tests confirmed. Inspect the returned summary."
+            )
+        return
     if cmd == "unity" and args[:1] == ["build"] and len(args) >= 3:
         return build_once(ws, args[1], args[2:], failed)
     if cmd == "unity" and args[:1] == ["shots"] and len(args) >= 3:

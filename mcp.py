@@ -15,11 +15,13 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   scan OUTPUT [BASELINE] --backend blender|unity
   file review OUT.jpg renders/a.jpg [renders/b.png ...]  compare up to 12 images on PC
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 10.1, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 10.2, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
-  session resume ID --brief | session handoff [--brief] | session mark @progress.json --sources FILE...
+  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
   unity build MENU Assets/path.unity [Assets/path.prefab ...]   run once and check saved outputs
+  unity inspect-objects OUT.jpg @filter.json  indexed object contact sheet
+  unity tests EditMode|PlayMode [test names...] | unity test-result JOB
   unity shots OUT.jpg CAMERA ...  render named active cameras into exchange
   unity run FILE.cs | unity wait-ready [SECONDS] | unity check
   blender run FILE.py [--prompt TEXT] | blender audit | project inspect
@@ -217,7 +219,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "10.1"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "10.2"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -568,23 +570,44 @@ def run(cmd: str, args: list[str]) -> None:
     run_id=load_json(RUN_PATH,{}).get("run")
     if cmd == "session":
         import sessions,work
-        if args[:1]==["mark"] and args[2:3]==["--sources"]:
+        if args[:1] in (["mark"],["finish"],["block"]) and len(args)>=2:
             import exchange,workflow,tempfile,contextlib,io
             if not run_id: raise BridgeError("No active session")
-            progress=read_arguments(args[1])
-            if not isinstance(progress,dict) or not all(isinstance(progress.get(k),str) and progress[k].strip() for k in ("verified","next")):
-                raise BridgeError("Supply verified and next in progress JSON")
-            files=progress.setdefault("files",[])
-            if not isinstance(files,list): raise BridgeError("Expected files array")
-            with tempfile.TemporaryDirectory() as tmp:
-                path=Path(tmp)/"source.zip"
-                workflow.archive(path,args[3:])
-                name=exchange.digest(path)+".zip"
-                with contextlib.redirect_stdout(io.StringIO()):
-                    exchange.resilient_transfer(base,token,["put",str(path)],NoRedirect)
-                if name not in files: files.append(name)
-                print("Verified source archive:",name,file=sys.stderr)
-            args=["mark",json.dumps(progress)]
+            watch=RUN_PATH.with_name(".sources-"+run_id+".json")
+            selected=args[2:3]==["--sources"]
+            if len(args)>2 and not selected and args[2:]!=["--no-sources"]:
+                raise BridgeError("Use --sources FILE... or --no-sources")
+            if args[2:]==["--no-sources"]:
+                watch.unlink(missing_ok=True)
+            tracked=load_json(watch,{})
+            names=args[3:] if selected else tracked.get("paths",[])
+            if selected or names:
+                progress=read_arguments(args[1])
+                if not isinstance(progress,dict) or not all(isinstance(progress.get(k),str) and progress[k].strip() for k in ("verified","next")):
+                    raise BridgeError("Supply verified and next in progress JSON")
+                files=progress.setdefault("files",[])
+                if not isinstance(files,list): raise BridgeError("Expected files array")
+                with tempfile.TemporaryDirectory() as tmp:
+                    path=Path(tmp)/"source.zip"
+                    try:
+                        workflow.archive(path,names)
+                    except (OSError,ValueError) as exc:
+                        if selected: raise
+                        print("Sources skipped:",str(exc)[:160],file=sys.stderr)
+                    else:
+                        name=exchange.digest(path)+".zip"
+                        try:
+                            if selected or name!=tracked.get("archive"):
+                                with contextlib.redirect_stdout(io.StringIO()):
+                                    exchange.resilient_transfer(base,token,["put",str(path)],NoRedirect)
+                                watch.write_text(json.dumps(dict(paths=[str(Path(f).absolute()) for f in names],archive=name)),encoding="utf-8")
+                            progress["source_archive"]=name
+                            if name not in files:files.append(name)
+                            print("Source archive:",name,file=sys.stderr)
+                        except (OSError,ValueError) as exc:
+                            if selected:raise
+                            print("Source update unavailable, marking progress only:",str(exc)[:160],file=sys.stderr)
+                args=[args[0],json.dumps(progress)]
         return sessions.cli(args,RUN_PATH,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
     if cmd == "work" and run_id and args[:1]==['save']:
         raise BridgeError('Use session mark, finish or block while bound')

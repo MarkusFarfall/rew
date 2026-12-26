@@ -1,0 +1,122 @@
+from pathlib import Path
+import tempfile, sqlite3, json, zipfile, io, unittest, hashlib
+from contextlib import closing
+from unittest.mock import patch
+from desktop import studio_storage as storage, studio_updates as updates
+
+
+class Local(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name).resolve()
+        self.home = self.base / "studio"
+        self.root = self.home / "Workspace"
+        self.root.mkdir(parents=True)
+        self.pointer = self.home / "workspace.path"
+        self.dest = self.base / "other"
+        self.dest.mkdir()
+        (self.root / "asset.png").write_bytes(b"fixture")
+        with closing(sqlite3.connect(self.root / "projects.sqlite3")) as db:
+            db.execute("create table project(id text)")
+            db.execute("insert into project values ('test')")
+            db.commit()
+
+    def test_move(self):
+        target = Path(storage.relocate(self.root, self.dest, self.pointer))
+        self.assertEqual(self.pointer.read_text("utf8"), str(target))
+        self.assertTrue((self.root / "asset.png").exists())
+        self.assertEqual((target / "asset.png").read_bytes(), b"fixture")
+        with closing(sqlite3.connect(target / "projects.sqlite3")) as db:
+            self.assertEqual(db.execute("select * from project").fetchone()[0], "test")
+        with self.assertRaises(ValueError):
+            storage.relocate(self.root, self.dest, self.pointer)
+
+    def test_failure_leaves_pointer(self):
+        with self.assertRaises(ValueError):
+            storage.plan(self.root, self.root)
+        with patch.object(storage, "checksum", side_effect=[b"1", b"2"]):
+            with self.assertRaises(ValueError):
+                storage.relocate(self.root, self.dest, self.pointer)
+        self.assertFalse(self.pointer.exists())
+        self.assertFalse(list(self.dest.iterdir()))
+
+    def release(self, portable, invalid=False):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("Bridge Studio/Bridge Studio.exe", b"fixture")
+            archive.writestr("Bridge Studio/portable.flag", "1")
+            if invalid:
+                archive.writestr("../outside", b"bad")
+        body = data.getvalue()
+        if portable:
+            (self.home / "portable.flag").touch()
+        name = "Bridge-Studio-4.10.0-" + ("Portable.zip" if portable else "Setup.exe")
+        return body, dict(
+            tag_name="studio-v4.10.0",
+            draft=False,
+            prerelease=False,
+            assets=[
+                dict(
+                    name=name,
+                    state="uploaded",
+                    digest="sha256:" + hashlib.sha256(body).hexdigest(),
+                    size=len(body),
+                )
+            ],
+        )
+
+    def stage(self, portable, invalid=False):
+        body, meta = self.release(portable, invalid)
+        server = updates.Updates(self.home, self.root)
+        with patch.object(
+            updates,
+            "fetch",
+            side_effect=[io.BytesIO(json.dumps(meta).encode()), io.BytesIO(body)],
+        ):
+            server.worker("check", {})
+            self.assertEqual(server.status()["state"], "available")
+            server.worker("download", server.status())
+            self.assertEqual(server.status()["state"], "ready")
+        return server
+
+    def test_installer(self):
+        server = self.stage(False)
+        path = server.install()
+        self.assertEqual(path.suffix, ".exe")
+        self.assertEqual(
+            (path.parent / "Workspace-backup/asset.png").read_bytes(), b"fixture"
+        )
+
+    def test_portable(self):
+        server = self.stage(True)
+        path = server.install()
+        self.assertEqual((path.parent / "Workspace/asset.png").read_bytes(), b"fixture")
+
+    def test_changed_download(self):
+        server = self.stage(False)
+        server.package.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            server.install()
+
+    def test_invalid_archive(self):
+        server = self.stage(True, True)
+        with self.assertRaises(ValueError):
+            server.install()
+
+    def test_release_checks(self):
+        body, meta = self.release(False)
+        for override in [
+            dict(draft=True),
+            dict(prerelease=True),
+            dict(tag_name="studio-v3.0.0"),
+            dict(assets=[]),
+        ]:
+            server = updates.Updates(self.home, self.root)
+            with patch.object(
+                updates,
+                "fetch",
+                return_value=io.BytesIO(json.dumps({**meta, **override}).encode()),
+            ):
+                server.worker("check", {})
+            self.assertIn(server.status()["state"], ("error", "current"))

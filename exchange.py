@@ -230,7 +230,14 @@ def transfer(base, token, args, redirect):
         if local.exists():
             if local.is_file() and not local.is_symlink() and local.stat().st_size==status["size"] and digest(local)==sha:
                 return print(local,sha,"cached")
-            raise ValueError("Destination differs from remote file. Choose a new local path.")
+            if local.suffix.lower() not in (".png",".jpg",".jpeg",".webp") or not local.is_file():
+                raise ValueError("Destination differs from remote file. Choose a new local path.")
+            local=local.with_name(local.stem+"-"+sha[:12]+local.suffix)
+            if local.is_symlink():raise ValueError("invalid destination")
+            print("New frame. Open this path:",local,flush=True)
+            if local.exists():
+                if local.is_file() and digest(local)==sha:return print(local,sha,"cached")
+                raise ValueError("Version path occupied. Choose another destination.")
         part = local.with_name(local.name + "." + sha + ".partial")
         if part.is_symlink() or (part.exists() and part.stat().st_nlink != 1):
             raise ValueError("invalid temporary file")

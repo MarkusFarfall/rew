@@ -5,8 +5,38 @@ import urllib.request, re, zipfile, base64, io, ctypes
 from pathlib import Path
 
 
-ROOT = Path(os.environ["STUDIO_DATA"]).resolve()
+import studio_storage, studio_updates
+DEFAULT = Path(os.environ["STUDIO_DATA"]).resolve()
+POINTER = DEFAULT.parent/"workspace.path"
+ROOT = DEFAULT
+HOME = Path(os.environ["STUDIO_AGENT"]).resolve().parents[2]
+# Prefer a per-user directory beside a fresh, writable per-user install on another disk.
+if (not POINTER.exists() and not DEFAULT.exists() and not (HOME/"portable.flag").exists()
+    and not os.getenv("STUDIO_ISOLATED") and HOME.drive.lower()!=DEFAULT.drive.lower()):
+    import getpass
+    custom=HOME.parent/"Bridge Studio Data"/getpass.getuser()/"Workspace"
+    if not custom.exists() and custom.resolve()==custom.absolute():
+        try:
+            custom.mkdir(parents=True)
+            POINTER.parent.mkdir(parents=True,exist_ok=True)
+            pending=POINTER.with_suffix(".tmp-"+secrets.token_hex(4))
+            pending.write_text(str(custom),encoding="utf8")
+            pending.replace(POINTER)
+        except OSError:
+            pass
+storage_error = ""
+if POINTER.is_file():
+    try:
+        selected=Path(POINTER.read_text("utf8").strip())
+        if not selected.is_absolute() or not selected.is_dir() or selected.resolve()!=selected.absolute():
+            raise ValueError()
+        ROOT=selected.resolve()
+    except (ValueError,OSError):
+        storage_error="Выбранный диск недоступен. Подключите его и перезапустите Studio или вернитесь к исходной папке."
 ROOT.mkdir(exist_ok=True, parents=True)
+if not storage_error:
+    studio_storage.runtime(ROOT)
+
 CONFIG = Path(
     os.environ.get("STUDIO_CONFIG", Path(os.environ["APPDATA"]) / "BridgeStudio")
 )
@@ -35,6 +65,7 @@ b.LOGS_DIR.mkdir(exist_ok=True)
 DB = ROOT / "projects.sqlite3"
 exchange.prepare(b.EXCHANGE)
 AGENT = Path(os.environ["STUDIO_AGENT"])
+updates=studio_updates.Updates(AGENT.parents[2],ROOT)
 OLD = Path(os.environ["APPDATA"]) / "mcp-bridge"
 FOLDERS = ("", *exchange.FOLDERS)
 settings = CONFIG / "studio.json"
@@ -474,6 +505,8 @@ def nyx_key(q):
 def command(q):
     global legacy, generation
     action = q["action"]
+    if storage_error and action not in ("status","storage","relocate","updates","open","nyx_read","skills","activity","alerts"):
+        raise ValueError(storage_error)
     if action in ("nyx_save", "nyx_read", "nyx_delete"):
         return nyx_key(q)
     import services
@@ -484,17 +517,27 @@ def command(q):
         return [] if legacy else services.activity(DB)
     if action=="alerts":
         return services.configure_alerts(DB,q.get("enabled") is True)
+    if action=="updates":
+        if q.get("mode") in ("check","download"):
+            updates.begin(q["mode"])
+        return updates.status()
     if action=="upgrade":
-        if active() or legacy:raise ValueError("Сначала остановите мост")
-        return services.upgrade(q["version"],AGENT.parents[2],ROOT)
-    if action == "updates":
-        if not shutil.which("gh"):
-            return ""
-        result=subprocess.run(["gh","release","list","--repo","MarkusFarfall/rew","--exclude-drafts","--exclude-pre-releases","--json","tagName"],capture_output=True,timeout=8,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,"GH_PROMPT_DISABLED":"1"})
-        if result.returncode:
-            return ""
-        versions=[tuple(map(int,m.groups())) for r in json.loads(result.stdout) if (m:=re.fullmatch(r"studio-v(\d+)\.(\d+)\.(\d+)",r["tagName"]))]
-        return ".".join(map(str,max(versions))) if versions else ""
+        if active() or legacy or storage_error:raise ValueError("Остановите мост и проверьте доступность папки данных")
+        target=updates.install()
+        services.launch_update(target)
+        return str(target)
+    if action=="storage":
+        return dict(path=str(ROOT),free=shutil.disk_usage(ROOT).free,warning=storage_error)
+    if action=="storage_plan" or action=="relocate":
+        if active() or legacy: raise ValueError("Сначала остановите мост")
+        if updates.status()["state"] in ("downloading","ready"): raise ValueError("Сначала завершите обновление")
+        if storage_error:
+            if action=="relocate" and q.get("reset") is True:
+                POINTER.rename(POINTER.with_suffix(".old-"+secrets.token_hex(4)))
+                return True
+            raise ValueError(storage_error)
+        if action=="storage_plan":return studio_storage.plan(ROOT,q["parent"])
+        return studio_storage.relocate(ROOT,q["parent"],POINTER)
     if action=="report":
         if legacy or not DB.exists():raise ValueError("Нет локального журнала")
         directory=ROOT/"logs"
@@ -530,7 +573,7 @@ def command(q):
             legacy=legacy,
             options=options(),
             uv=bool(b.find_exe("uvx")),
-            path=str(ROOT),
+            path=str(ROOT),storageError=storage_error,
             port=cfg.get("proxy_port") if active() else options()["port"],
         )
     if action == "start":

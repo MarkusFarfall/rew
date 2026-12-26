@@ -64,6 +64,11 @@ class TransferTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,"differs"):
                         run("get",name,dest)
                     self.assertEqual(dest.read_bytes(),b"edited")
+                    image=root/"frame.jpg"
+                    image.write_bytes(b"old")
+                    run("get",note.name,image)
+                    self.assertEqual(image.read_bytes(),b"old")
+                    self.assertEqual((root/("frame-"+exchange.digest(note)[:12]+".jpg")).read_bytes(),note.read_bytes())
                 finally:
                     server.shutdown()
 
