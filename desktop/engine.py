@@ -471,6 +471,7 @@ def import_files(q):
         if f.stat().st_size > exchange.LIMIT:
             raise ValueError("Максимум 8 ГиБ на файл")
 
+    errors=[]
     def copy():
         for f,name in zip(paths,names):
             tmp = dest / (secrets.token_hex(12) + ".partial~")
@@ -480,12 +481,89 @@ def import_files(q):
                 tmp.rename(dest / name)
                 emit("Файл добавлен в обменник")
             except OSError:
+                errors.append(name)
                 emit("Не удалось скопировать файл")
             finally:
                 tmp.unlink(missing_ok=True)
 
-    threading.Thread(target=copy, daemon=True).start()
-    if q.get('unique'):return [q['group']+'/'+name for name in names]
+    if q.get("sync"):
+        copy()
+        if errors:
+            raise ValueError("Не удалось скопировать файл: " + ", ".join(errors))
+    else:
+        threading.Thread(target=copy, daemon=True).start()
+    if q.get("unique") or q.get("sync"):
+        grp = q["group"]
+        return [f"{grp}/{name}" if grp else name for name in names]
+
+
+def import_bytes(q):
+    import binascii
+    grp = q.get("group", "references")
+    dest = folder(grp)
+    raw_name = str(q.get("name") or "clipboard.png")
+    p = Path(raw_name)
+    ext = p.suffix.lower() or ".png"
+    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp") and not exchange.valid("file" + ext):
+        raise ValueError("Неподдерживаемый формат файла")
+    stem = re.sub(r"[^\w .()-]", "_", p.stem)[:100]
+    base_name = stem if re.match(r"[\w-]", stem) else "clip-" + stem
+    name = f"{base_name}-{secrets.token_hex(4)}{ext}"
+    if not exchange.valid(name):
+        raise ValueError("Недопустимое имя файла")
+    raw_b64 = q.get("data", "")
+    if not isinstance(raw_b64, str) or not raw_b64:
+        raise ValueError("Пустой файл")
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        payload = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Некорректные данные файла")
+    if not payload or len(payload) > 20 * 1024 * 1024:
+        raise ValueError("Максимум 20 МиБ на вставленное изображение")
+    tmp = dest / (secrets.token_hex(12) + ".partial~")
+    try:
+        with tmp.open("xb") as out:
+            out.write(payload)
+        tmp.rename(dest / name)
+        emit("Файл добавлен в обменник")
+    finally:
+        tmp.unlink(missing_ok=True)
+    return f"{grp}/{name}" if grp else name
+
+
+def delete_project(project_id):
+    import sqlite3
+    from contextlib import closing
+    if legacy or not DB.exists():
+        raise ValueError("Удаление доступно только на собственном мосте Studio")
+    if not isinstance(project_id, str) or not project_id.strip():
+        raise ValueError("Не указана работа")
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        exists = db.execute("SELECT 1 FROM revisions WHERE project=? LIMIT 1", (project_id,)).fetchone()
+        if not exists:
+            raise ValueError("Работа не найдена")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "diagnostics" in tables and "receipts" in tables and "runs" in tables:
+            db.execute(
+                "DELETE FROM diagnostics WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",
+                (project_id,),
+            )
+        if "receipts" in tables and "runs" in tables:
+            db.execute("DELETE FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?)", (project_id,))
+        if "runs" in tables:
+            db.execute("DELETE FROM runs WHERE task=?", (project_id,))
+        if "messages" in tables:
+            db.execute("DELETE FROM messages WHERE task=?", (project_id,))
+        db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
+        for tbl in ("companion", "analyses", "critic_settings", "critiques"):
+            if tbl in tables:
+                db.execute(f"DELETE FROM {tbl} WHERE task=?", (project_id,))
+    with alerts.lock:
+        alerts.runs.pop(project_id, None)
+    return True
 
 
 session_key=""
@@ -694,6 +772,10 @@ def command(q):
         return preview(q)
     if action == "import":
         return import_files(q)
+    if action == "import_bytes":
+        return import_bytes(q)
+    if action == "delete_project":
+        return delete_project(q.get("id"))
     if action in ("project_files","reveal_output"):
         import project_files
         if action=="reveal_output":

@@ -871,7 +871,7 @@ main.chat-page > header {
   font-size: 15px;
   margin-bottom: 4px;
 }
-.list .work-entry button:last-child {
+.list .work-entry button:not(:first-child) {
   width: 38px;
   display: grid;
   place-items: center;
@@ -880,8 +880,121 @@ main.chat-page > header {
   background: var(--side);
   border-radius: 11px;
 }
-.list .work-entry button:last-child:hover {
+.list .work-entry button:not(:first-child):hover {
   border-color: var(--accent);
+}
+.list .work-entry button.danger:hover,
+button.danger:hover {
+  border-color: #e5484d;
+  color: #e5484d;
+}
+button.danger-btn {
+  background: #c93b40;
+  border-color: #c93b40;
+  color: #fff;
+}
+button.danger-btn:hover:not(:disabled) {
+  background: #b02e33;
+  border-color: #b02e33;
+}
+.dm-room {
+  position: relative;
+}
+.dm-drop-overlay {
+  position: absolute;
+  inset: 10px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--accent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--side) 92%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.dm-attach-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px 4px;
+}
+.dm-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 4px 6px 4px 5px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--side);
+  font-size: 12px;
+}
+.dm-attach-chip .dm-attach-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.dm-attach-chip img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.dm-attach-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-attach-chip button[aria-label] {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.dm-msg-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.dm-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--side);
+  font-size: 12px;
+  color: inherit;
+}
+.dm-file-pill:hover {
+  border-color: var(--accent);
+}
+.dm-file-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-file-pill small {
+  opacity: 0.65;
+  flex-shrink: 0;
 }
 
 .tone-panel summary{cursor:pointer;color:var(--accent);padding-block:10px}

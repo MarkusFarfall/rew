@@ -25,7 +25,7 @@ useEffect(()=>{
 },[r.name,r.group,r.modified])
 return <span className="att-thumb" ref={el}>{src?<img src={src} alt=""/>:<Icon/>}</span>
 }
-export function Attachments({value,commit,active}:{value:string[],commit:(v:string[])=>void,active:boolean}){
+export function Attachments({value,commit,active,renderTrigger}:{value:string[],commit:(v:string[])=>void,active:boolean,renderTrigger?:(open:()=>void)=>React.ReactNode}){
  const dlg=useRef<HTMLDialogElement>(null)
  const [open,show]=useState(false),[rows,list]=useState<Row[]>([]),[chosen,pick]=useState<string[]>([]),[search,filter]=useState(""),[group,scope]=useState("*"),[type,format]=useState(-1),[sort,order]=useState("recent"),[only,selected]=useState(false),[page,move]=useState(0),[error,say]=useState(""),[busy,wait]=useState(false),[incoming,ask]=useState<string[]>([]),[preview,display]=useState<{row:Row,image?:string,text?:string}>()
  const seq=useRef(0)
@@ -66,10 +66,12 @@ export function Attachments({value,commit,active}:{value:string[],commit:(v:stri
  say("Не все файлы скопированы. Обновите список и проверьте папку референсов.")
  }catch(e){say(String(e))}finally{wait(false)}
  }
- return <div className="att-wrap">
+ return <div className={renderTrigger?"":"att-wrap"}>
+ {renderTrigger?renderTrigger(start):<>
  <div className="att-strip"><button onClick={start}><Paperclip/>Прикрепить файлы</button>
  {!value.length?<span>или перетащите их сюда</span>:<><button onClick={()=>{start();selected(true)}}>Вложено · {value.length}</button><button onClick={()=>commit([])}>Снять все</button></>}</div>
  {!!value.length&&<div className="att-chips">{value.map(n=><div key={n} title={n}><button onClick={()=>{start();const row=rows.find(r=>path(r)===n);if(row)void inspect(row)}}><Paperclip/>{short(leaf(n))}</button><button aria-label={"Убрать "+n} onClick={()=>commit(value.filter(f=>f!==n))}><X/></button></div>)}</div>}
+ </>}
  {open&&createPortal(<dialog className="att-modal" ref={dlg} onCancel={e=>{e.preventDefault();if(preview)display(undefined);else close()}} onClick={e=>{if(e.target===dlg.current)close()}}>
  <div className="att-shell">
  <div className="att-bar"><h2>Вложения задачи</h2><button disabled={busy} onClick={async()=>{try{ask(await call("pick")||[]);display(undefined)}catch(e){say(String(e))}}}><FolderPlus/>С компьютера</button>

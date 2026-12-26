@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Check,
+  Trash2,
 } from "lucide-react";
 import { call, Status, folders, Notify, names, stamp, when } from "./api";
 
@@ -76,7 +77,14 @@ export function LibraryPage({
     [error, fail] = useState(""),
     [drag, setDrag] = useState(false),
     [pending, ask] = useState<string[]>([]),
-    [loading, load] = useState(true);
+    [loading, load] = useState(true),
+    [confirmDelete, setConfirmDelete] = useState<{
+      project: string;
+      title: string;
+      state: string;
+      rev: number;
+    } | null>(null),
+    [deleting, setDeleting] = useState(false);
   const type = types[page],
     files = page === 2,
     projects = page === 1,
@@ -119,6 +127,17 @@ export function LibraryPage({
       listeners.forEach((x) => x.then((off) => off()));
     };
   }, []);
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleting) {
+        e.stopImmediatePropagation();
+        setConfirmDelete(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirmDelete, deleting]);
   async function open(r: Row, rev?: number) {
     try {
       if (projects) {
@@ -294,6 +313,23 @@ export function LibraryPage({
           projects ? filtered.map(r=><div className="work-entry" key={r.project}>
           <button onClick={()=>open(r)}><Layers3/><div><b>{r.title||r.project}</b><span>{names[r.state]||r.state} · Версия {r.rev} · {when(r.ts)}</span></div></button>
           <button title="Открыть диалог" aria-label="Открыть диалог" onClick={()=>talk(r.project)}><MessageCircle/></button>
+          {!s.legacy && (
+            <button
+              className="danger"
+              title="Удалить работу"
+              aria-label="Удалить работу"
+              onClick={() =>
+                setConfirmDelete({
+                  project: r.project,
+                  title: r.title || r.project,
+                  state: r.state,
+                  rev: r.rev,
+                })
+              }
+            >
+              <Trash2 />
+            </button>
+          )}
           </div>) : filtered.map((r, i) => (
             <button key={i} onClick={() => open(r)}>
               <File />
@@ -389,17 +425,35 @@ export function LibraryPage({
                   )}
                 </div>
                 <div style={{ marginTop: 14 }}>
-                  <button
-                    onClick={() =>
-                      follow({
-                        id: detail.project!,
-                        rev: detail.rev!,
-                        title: detail.title,
-                      })
-                    }
-                  >
-                    Новая задача по этому результату →
-                  </button>
+                  <div className="line" style={{ flexWrap: "wrap", gap: 8 }}>
+                    <button
+                      onClick={() =>
+                        follow({
+                          id: detail.project!,
+                          rev: detail.rev!,
+                          title: detail.title,
+                        })
+                      }
+                    >
+                      Новая задача по этому результату →
+                    </button>
+                    {!s.legacy && (
+                      <button
+                        className="danger"
+                        onClick={() =>
+                          setConfirmDelete({
+                            project: detail.project!,
+                            title: detail.title,
+                            state: detail.history?.[0]?.state || String(detail.data?.state || ""),
+                            rev: detail.history?.[0]?.rev || detail.rev || 1,
+                          })
+                        }
+                      >
+                        <Trash2 />
+                        Удалить работу
+                      </button>
+                    )}
+                  </div>
                   <p>
                     Источник · {detail.project} · версия {detail.rev}.
                     Продолжение берёт последнюю версию. Новая задача использует
@@ -486,6 +540,84 @@ export function LibraryPage({
                 Скопировать имя
               </button>
             )}
+          </div>
+        </div>
+      )}
+      {confirmDelete && (
+        <div
+          className="backdrop"
+          onMouseDown={() => {
+            if (!deleting) setConfirmDelete(null);
+          }}
+        >
+          <div
+            className="modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="del-work-title"
+            style={{ maxWidth: 460 }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="line">
+              <h2 id="del-work-title">Удалить работу?</h2>
+              <div className="flex" />
+              <button
+                disabled={deleting}
+                title="Закрыть"
+                onClick={() => setConfirmDelete(null)}
+              >
+                <X />
+              </button>
+            </div>
+            <p>
+              <b>{confirmDelete.title}</b>
+              <br />
+              <small>
+                ID: {confirmDelete.project} · Версия {confirmDelete.rev} ·{" "}
+                {names[confirmDelete.state] || confirmDelete.state}
+              </small>
+            </p>
+            {confirmDelete.state === "active" && (
+              <p className="warn">
+                Работа отмечена как активная. Убедитесь, что агент больше не
+                использует эту сессию.
+              </p>
+            )}
+            <p>
+              Будет удалена только история задачи и переписка в Studio. Файлы
+              проекта и обменника на диске не затрагиваются.
+            </p>
+            <div className="line" style={{ justifyContent: "flex-end", gap: 8 }}>
+              <button
+                disabled={deleting}
+                onClick={() => setConfirmDelete(null)}
+              >
+                Отмена
+              </button>
+              <button
+                className="primary danger-btn"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await call("delete_project", { id: confirmDelete.project });
+                    if (detail?.project === confirmDelete.project) {
+                      show(undefined);
+                    }
+                    setConfirmDelete(null);
+                    await refresh();
+                    say("Работа удалена");
+                  } catch (e) {
+                    say(String(e));
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+              >
+                <Trash2 />
+                {deleting ? "Удаляю…" : "Удалить навсегда"}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -16,17 +16,21 @@ import {
   MessageCircle,
   MessagesSquare,
   PanelLeft,
+  Paperclip,
   Plus,
   Search,
   SlidersHorizontal,
+  UploadCloud,
+  File as FileIcon,
   X,
 } from "lucide-react";
 import { useLayoutEffect } from "react";
 import type { Feed } from "./Alerts";
 import { ProjectFiles } from "./ProjectFiles";
+import { Attachments } from "./Attachments";
 import { useEffect, useState, useRef } from "react";
 import { FrameReview } from "./FrameReview";
-import { call } from "./api";
+import { call, folders } from "./api";
 import { makeId } from "../../src/tasks";
 import { sensitive } from "../../src/nyx";
 const kinds: Record<string, string> = {
@@ -177,16 +181,45 @@ function Diagnostics({ task }: { task: Thread }) {
     </div>
   );
 }
-function Preview({ name }: { name: string }) {
+const isImage = (n: string) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(n);
+const splitPath = (p: string) => {
+  const i = p.lastIndexOf("/");
+  return i >= 0
+    ? { group: p.slice(0, i), name: p.slice(i + 1) }
+    : { group: "", name: p };
+};
+const leafName = (p: string) => splitPath(p).name;
+const shortFile = (f: string) =>
+  f.replace(/^([a-f\d]{9})[a-f\d]{40,}([a-f\d]{5}\.)/i, "$1…$2");
+const FILE_TAG = /\n?\[Файлы обменника:\s*([^\]]+)\]\s*$/;
+function parseBody(raw: string): { text: string; files: string[] } {
+  const m = raw.match(FILE_TAG);
+  if (!m) return { text: raw, files: [] };
+  const files = m[1]
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return { text: raw.slice(0, m.index).trim(), files };
+}
+function Preview({ name, thumb }: { name: string; thumb?: boolean }) {
   const [src, set] = useState("");
   useEffect(() => {
-    call("preview", { name, group: "" })
-      .then((x) => set(x.image))
-      .catch(() => set(""));
-  }, [name]);
+    let alive = true;
+    const { group, name: file } = splitPath(name);
+    call("preview", { name: file, group, thumb })
+      .then((x) => alive && set(x.image || ""))
+      .catch(() => alive && set(""));
+    return () => {
+      alive = false;
+    };
+  }, [name, thumb]);
   return src ? (
     <img
-      style={{ display: "block", maxWidth: "100%", maxHeight: 280 }}
+      style={
+        thumb
+          ? undefined
+          : { display: "block", maxWidth: "100%", maxHeight: 280 }
+      }
       src={src}
       alt={name}
     />
@@ -199,7 +232,8 @@ type Row = {
   ts: number;
   rev: number;
 };
-const drafts = new Map<string, { text: string; kind: string }>();
+type Draft = { text: string; kind: string; files: string[] };
+const drafts = new Map<string, Draft>();
 const titles: Record<string, string> = {
   active: "В работе",
   prepared: "Ожидает агента",
@@ -272,10 +306,14 @@ export default function Dialog({
     [bottom, pin] = useState(true),
     [copied, copy] = useState(0),
     [zoom, expand] = useState(""),
-    [draft, update] = useState(
-      drafts.get(focus) || { text: "", kind: "message" },
+    [dragging, setDragging] = useState(false),
+    [uploading, setUploading] = useState(false),
+    [draft, update] = useState<Draft>(
+      drafts.get(focus) || { text: "", kind: "message", files: [] },
     );
-  const { text, kind } = draft;
+  const { text, kind, files } = draft;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const feed = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     follow = useRef(true),
@@ -293,16 +331,83 @@ export default function Dialog({
   );
   const run = monitor?.runs.find((r) => r.task === id);
   const editable = t && ["active", "prepared"].includes(t.data.state);
+  const fileSuffix = files.length
+    ? (text.trim() ? "\n" : "") + "[Файлы обменника: " + files.join(", ") + "]"
+    : "";
   const body =
-    text.trim() ||
+    text.trim() + fileSuffix ||
     (["message", "change", "urgent"].includes(kind) ? "" : kinds[kind]);
   const rows =
     list?.filter((x) =>
       (x.title + " " + x.project).toLowerCase().includes(search.toLowerCase()),
     ) || [];
-  function change(v: typeof draft) {
+  function change(v: Draft) {
+    draftRef.current = v;
     update(v);
     drafts.set(id, v);
+  }
+  function addFiles(next: string[]) {
+    if (!next.length) return;
+    const cur = draftRef.current;
+    change({ ...cur, files: [...new Set([...cur.files, ...next])] });
+  }
+  function removeFile(target: string) {
+    const cur = draftRef.current;
+    change({ ...cur, files: cur.files.filter((f) => f !== target) });
+  }
+  async function attachPaths(paths: string[]) {
+    if (!paths.length || !editable || uploading) return;
+    setUploading(true);
+    fail("");
+    try {
+      const imported = await call<string[]>("import", {
+        group: "references",
+        paths,
+        unique: true,
+        sync: true,
+      });
+      addFiles(imported || []);
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      setUploading(false);
+    }
+  }
+  async function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((item) => item.type.startsWith("image/"));
+    if (!imgItem || !editable) return;
+    const blob = imgItem.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+    setUploading(true);
+    fail("");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Не удалось прочитать буфер"));
+        reader.readAsDataURL(blob);
+      });
+      const ext =
+        imgItem.type === "image/jpeg"
+          ? ".jpg"
+          : imgItem.type === "image/webp"
+            ? ".webp"
+            : imgItem.type === "image/gif"
+              ? ".gif"
+              : ".png";
+      const saved = await call<string>("import_bytes", {
+        group: "references",
+        name: "clipboard" + ext,
+        data: dataUrl,
+      });
+      if (saved) addFiles([saved]);
+    } catch (err) {
+      fail(String(err));
+    } finally {
+      setUploading(false);
+    }
   }
   function choose(key: string) {
     if (busy) return;
@@ -310,7 +415,13 @@ export default function Dialog({
     select(key);
     onSelect(key);
     view("Диалог");
-    update(drafts.get(key) || { text: "", kind: "message" });
+    const nextDraft = drafts.get(key) || {
+      text: "",
+      kind: "message",
+      files: [],
+    };
+    draftRef.current = nextDraft;
+    update(nextDraft);
     showMenu(false);
     fail("");
     query("");
@@ -335,6 +446,15 @@ export default function Dialog({
           choose((all.find((x) => x.state === "active") || all[0]).project);
           return;
         }
+        if (id && !all.some((x) => x.project === id)) {
+          const fallback =
+            (all.find((x) => x.state === "active") || all[0])?.project || "";
+          revision.current++;
+          select(fallback);
+          if (fallback) onSelect(fallback);
+          load(undefined);
+          return;
+        }
         if (id) {
           const data = await call<Thread>("dialog", { id });
           if (alive && stamp === revision.current) load(data);
@@ -355,6 +475,23 @@ export default function Dialog({
       document.removeEventListener("visibilitychange", tick);
     };
   }, [id]);
+  useEffect(() => {
+    if (tab !== "Диалог" || !editable || !window.__TAURI__?.event) return;
+    const listeners = ["enter", "leave", "drop"].map((ev) =>
+      window.__TAURI__.event.listen("tauri://drag-" + ev, ({ payload }) => {
+        if (ev === "enter") setDragging(true);
+        else if (ev === "leave") setDragging(false);
+        else if (ev === "drop") {
+          setDragging(false);
+          if (payload?.paths?.length) void attachPaths(payload.paths);
+        }
+      }),
+    );
+    return () => {
+      setDragging(false);
+      listeners.forEach((p) => p.then((off) => off()));
+    };
+  }, [tab, editable, id, uploading]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -404,7 +541,11 @@ export default function Dialog({
     return () => document.removeEventListener("visibilitychange", read);
   }, [id, latest, tab, bottom, find]);
   async function send() {
-    if (!body || busy || !editable) return;
+    if (!body || busy || uploading || !editable) return;
+    if (body.length > 2400)
+      return fail(
+        "Сообщение вместе со списком файлов превышает 2400 символов. Уберите часть текста или вложений.",
+      );
     if (sensitive(body)) return fail("Уберите ключи из сообщения.");
     wait(true);
     revision.current++;
@@ -421,7 +562,7 @@ export default function Dialog({
       query("");
       searching(false);
       load(data);
-      change({ text: "", kind: "message" });
+      change({ text: "", kind: "message", files: [] });
       fail("");
     } catch {
       fail("Не удалось отправить. Текст сохранён. Проверьте статус задачи.");
@@ -432,10 +573,37 @@ export default function Dialog({
   }
   function image(name: string) {
     return (
-      <button className="dm-thumb" onClick={() => expand(name)}>
+      <button key={name} className="dm-thumb" onClick={() => expand(name)}>
         <Preview name={name} />
-        <span>{name}</span>
+        <span>{shortFile(leafName(name))}</span>
       </button>
+    );
+  }
+  function renderFiles(paths: string[]) {
+    if (!paths.length) return null;
+    const imgs = paths.filter(isImage);
+    const others = paths.filter((p) => !isImage(p));
+    return (
+      <div className="dm-msg-files">
+        {imgs.map((p) => image(p))}
+        {others.map((p) => {
+          const { group, name } = splitPath(p);
+          return (
+            <button
+              key={p}
+              className="dm-file-pill"
+              title={"Открыть папку · " + p}
+              onClick={() =>
+                call("open", { group }).catch((e) => fail(String(e)))
+              }
+            >
+              <FileIcon />
+              <span>{shortFile(name)}</span>
+              {group && <small>{folders[group] || group}</small>}
+            </button>
+          );
+        })}
+      </div>
     );
   }
   if (!list?.length)
@@ -519,6 +687,12 @@ export default function Dialog({
         </>
       )}
       <div className="dm-room">
+        {dragging && tab === "Диалог" && editable && (
+          <div className="dm-drop-overlay">
+            <UploadCloud />
+            <span>Отпустите файлы, чтобы прикрепить к сообщению</span>
+          </div>
+        )}
         <div className="dm-row dm-title">
           <button
             aria-label="Список задач"
@@ -743,7 +917,17 @@ export default function Dialog({
                           {m.kind === "image" ? (
                             image(m.body)
                           ) : (
-                            <div className="dm-text">{m.body}</div>
+                            (() => {
+                              const parsed = parseBody(m.body);
+                              return (
+                                <>
+                                  {parsed.text && (
+                                    <div className="dm-text">{parsed.text}</div>
+                                  )}
+                                  {renderFiles(parsed.files)}
+                                </>
+                              );
+                            })()
                           )}
                           {mine && (
                             <div
@@ -811,17 +995,48 @@ export default function Dialog({
                   </>
                 )}
                 <div className="dm-input">
+                  {!!files.length && (
+                    <div className="dm-attach-tray">
+                      {files.map((f) => (
+                        <div key={f} className="dm-attach-chip" title={f}>
+                          {isImage(f) ? (
+                            <button
+                              className="dm-attach-open"
+                              onClick={() => expand(f)}
+                            >
+                              <Preview name={f} thumb />
+                              <span>{shortFile(leafName(f))}</span>
+                            </button>
+                          ) : (
+                            <span className="dm-attach-open">
+                              <FileIcon />
+                              <span>{shortFile(leafName(f))}</span>
+                            </span>
+                          )}
+                          <button
+                            aria-label={"Убрать " + leafName(f)}
+                            onClick={() => removeFile(f)}
+                          >
+                            <X />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <textarea
                     ref={input}
                     disabled={busy}
                     maxLength={2400}
                     rows={1}
                     placeholder={
-                      kind === "message"
-                        ? "Написать агенту…"
-                        : "Комментарий к команде…"
+                      uploading
+                        ? "Копирую файлы…"
+                        : kind === "message"
+                          ? "Написать агенту… (можно вставить фото Ctrl+V)"
+                          : "Комментарий к команде…"
                     }
                     value={text}
+                    onPaste={onPaste}
                     onChange={(e) => change({ ...draft, text: e.target.value })}
                     onKeyDown={(e) => {
                       if (
@@ -845,6 +1060,38 @@ export default function Dialog({
                       {kinds[kind]}
                       <ChevronDown />
                     </button>
+                    <button
+                      className="dm-fast"
+                      title="Прикрепить фото или файл с компьютера"
+                      disabled={busy || uploading}
+                      onClick={async () => {
+                        try {
+                          const picked = await call<string[]>("pick");
+                          if (picked?.length) await attachPaths(picked);
+                        } catch (e) {
+                          fail(String(e));
+                        }
+                      }}
+                    >
+                      <Paperclip />
+                      Файл
+                    </button>
+                    <Attachments
+                      value={files}
+                      commit={(next) => change({ ...draftRef.current, files: next })}
+                      active={false}
+                      renderTrigger={(open) => (
+                        <button
+                          className="dm-fast"
+                          title="Выбрать из обменника"
+                          disabled={busy || uploading}
+                          onClick={open}
+                        >
+                          <FolderOpen />
+                          Обменник
+                        </button>
+                      )}
+                    />
                     {kind === "message" ? (
                       <button
                         className="dm-fast"
@@ -866,15 +1113,17 @@ export default function Dialog({
                     )}
                     <div className="flex" />
                     <span>
-                      {text.length > 2100
-                        ? text.length + "/2400"
-                        : "Ctrl + Enter"}
+                      {uploading
+                        ? "Загрузка…"
+                        : body.length > 2100
+                          ? body.length + "/2400"
+                          : "Ctrl + Enter"}
                     </span>
                     <button
                       className="dm-send"
                       title="Отправить"
                       aria-label="Отправить"
-                      disabled={!body || busy}
+                      disabled={!body || busy || uploading}
                       onClick={send}
                     >
                       <ArrowUp />
