@@ -59,3 +59,104 @@ class Alerts(unittest.TestCase):
         self.assertEqual(self.m.events[0]["kind"],"blocked")
         self.assertEqual(len({sound(k) for k in ("done","quiet","reply")}),3)
         self.assertEqual(sound("test"),sound("quiet"))
+
+    def test_rich_waveforms_and_duration(self):
+        import io, sys, wave
+        from pathlib import Path
+        from desktop import agent_alerts
+        desk_dir = str(Path(__file__).resolve().parent / "desktop")
+        if desk_dir not in sys.path:
+            sys.path.insert(0, desk_dir)
+        import signal_design
+
+        tones = dict(agent_alerts.TONES)
+        wavs = {}
+        for w in signal_design.WAVES:
+            pulses = signal_design.validate(
+                {"pulses": [{"t": 0, "hz": 300, "end_hz": 900, "dur": 180, "wave": w, "gain": 0.9}]},
+                duration_ms=400,
+            )
+            name = f"ai_{w}"
+            tones[name] = {
+                "duration": 0.4,
+                "pulses": [dict(t=p["t"] / 1000.0, hz=p["hz"], end_hz=p["end_hz"], dur=p["dur"] / 1000.0, wave=p["wave"], gain=p["gain"]) for p in pulses],
+            }
+            old = agent_alerts.TONES.get(name)
+            agent_alerts.TONES[name] = tones[name]
+            try:
+                data = sound(name, volume=100)
+                with wave.open(io.BytesIO(data), "rb") as wf:
+                    self.assertEqual(wf.getframerate(), 22050)
+                    self.assertAlmostEqual(wf.getnframes() / 22050, 0.4, places=2)
+                wavs[w] = data
+            finally:
+                if old is None:
+                    agent_alerts.TONES.pop(name, None)
+                else:
+                    agent_alerts.TONES[name] = old
+        self.assertEqual(len(set(wavs.values())), 6)
+
+    def test_designer_duration_validation_and_delete(self):
+        import json, sys, tempfile, time
+        from pathlib import Path
+        from desktop import agent_alerts
+        desk_dir = str(Path(__file__).resolve().parent / "desktop")
+        if desk_dir not in sys.path:
+            sys.path.insert(0, desk_dir)
+        import signal_design
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "signals.json"
+            tones = dict(agent_alerts.TONES)
+            seen = []
+
+            def fake_send(key, body):
+                seen.append(body)
+                return {
+                    "content": [{
+                        "text": json.dumps({
+                            "pulses": [
+                                {"t": 0, "hz": 440, "end_hz": 880, "dur": 400, "wave": "bell", "gain": 0.8},
+                                {"t": 2000, "hz": 660, "end_hz": 330, "dur": 500, "wave": "noise", "gain": 0.7},
+                            ]
+                        })
+                    }]
+                }
+
+            d = signal_design.Designer(path, tones, lambda: "test-key", send=fake_send)
+            for bad in (0.05, 4.1, "abc", 0):
+                with self.assertRaises(ValueError):
+                    d.handle({"prompt": "test sound", "duration": bad})
+
+            res = d.handle({"prompt": "long bell glide", "duration": "3.5"})
+            self.assertTrue(res.get("busy"))
+            for _ in range(50):
+                st = d.handle({})
+                if not st.get("busy"):
+                    break
+                time.sleep(0.02)
+            created = st["created"]
+            self.assertEqual(st["durations"][created], 3500)
+            self.assertEqual(seen[0]["temperature"], 1.0)
+            self.assertIn("Variation seed:", seen[0]["messages"][0]["content"])
+            self.assertIn(created, tones)
+            self.assertAlmostEqual(tones[created]["duration"], 3.5, places=2)
+
+            # Deletion removes from both items and tones
+            after = d.handle({"remove": created})
+            self.assertNotIn(created, after["items"])
+            self.assertNotIn(created, tones)
+
+            # Legacy [[ms, hz]] entry loads cleanly
+            leg_id = "ai_0123456789ab"
+            path.write_text(json.dumps({leg_id: {"title": "old", "pulses": [[0, 600], [150, 900]]}}), "utf8")
+            d2 = signal_design.Designer(path, tones, lambda: "test-key", send=fake_send)
+            self.assertIn(leg_id, d2.items)
+            self.assertIn(leg_id, tones)
+            self.assertIsInstance(tones[leg_id], list)
+
+            # Fractional seconds 0.25 and 4.0 pass validation
+            p25 = signal_design.validate({"pulses": [{"t": 0, "hz": 500, "dur": 100, "wave": "triangle"}]}, 250)
+            p40 = signal_design.validate({"pulses": [{"t": 3900, "hz": 500, "dur": 100, "wave": "saw"}]}, 4000)
+            self.assertEqual(p25[0]["end_hz"], 500)
+            self.assertEqual(p40[0]["t"], 3900)

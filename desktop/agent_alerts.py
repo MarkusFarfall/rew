@@ -35,23 +35,65 @@ TONES={
 DEFAULTS=dict(quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
 
 def sound(kind, volume=100):
-    tone=DEFAULTS.get(kind,kind)
-    notes=TONES[tone]
+    tone = DEFAULTS.get(kind, kind)
+    spec = TONES[tone]
     rate = 22050
     raw = bytearray()
-    for i in range(int(rate * .93)):
-        t = i / rate
-        v = 0
-        for start,freq in notes:
-            x = t - start
-            if x < 0:
-                continue
-            phase = math.tau * freq * (x + .0007*(1-math.exp(-45*x)))
-            v += min(1,x*220)*math.exp(-(23 if tone=="pulse" else 16 if tone=="dew" else 10)*x)*(math.sin(phase)+.22*math.sin(2.07*phase))
-        raw.extend(struct.pack("<h",int(v*9300*volume/100)))
+    if isinstance(spec, dict):
+        duration = max(0.1, min(4.2, float(spec.get("duration", 0.93))))
+        pulses = spec.get("pulses", [])
+        for i in range(int(rate * duration)):
+            t = i / rate
+            v = 0.0
+            for idx, p in enumerate(pulses):
+                x = t - p["t"]
+                dur = max(0.02, float(p.get("dur", 0.12)))
+                if x < 0 or x > dur * 1.4:
+                    continue
+                hz = float(p["hz"])
+                end_hz = float(p.get("end_hz", hz))
+                wave_kind = p.get("wave", "sine")
+                gain = float(p.get("gain", 0.8))
+                phase = math.tau * (hz * x + 0.5 * (end_hz - hz) * x * x / dur)
+                att = min(1.0, x * 250.0)
+                dec = math.exp(-4.5 * x / dur)
+                if x > dur:
+                    tail = max(0.0, 1.0 - (x - dur) / (0.4 * dur))
+                    env = att * dec * tail
+                else:
+                    env = att * dec
+                if wave_kind == "triangle":
+                    s = (2.0 / math.pi) * math.asin(math.sin(phase))
+                elif wave_kind == "square":
+                    s = 0.65 if math.sin(phase) >= 0 else -0.65
+                elif wave_kind == "saw":
+                    s = 0.65 * (2.0 * ((phase / math.tau) % 1.0) - 1.0)
+                elif wave_kind == "bell":
+                    s = math.sin(phase + 1.4 * math.sin(2.76 * phase) * math.exp(-6.0 * x))
+                elif wave_kind == "noise":
+                    h = ((idx + 1) * 73856093) ^ (i * 19349663)
+                    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+                    rnd = (h / 2147483647.5) - 1.0
+                    s = 0.72 * rnd * (0.55 + 0.45 * math.sin(phase))
+                else:
+                    s = math.sin(phase)
+                v += env * gain * s
+            raw.extend(struct.pack("<h", max(-32767, min(32767, int(v * 9300 * volume / 100)))))
+    else:
+        notes = spec
+        for i in range(int(rate * .93)):
+            t = i / rate
+            v = 0
+            for start, freq in notes:
+                x = t - start
+                if x < 0:
+                    continue
+                phase = math.tau * freq * (x + .0007 * (1 - math.exp(-45 * x)))
+                v += min(1, x * 220) * math.exp(-(23 if tone == "pulse" else 16 if tone == "dew" else 10) * x) * (math.sin(phase) + .22 * math.sin(2.07 * phase))
+            raw.extend(struct.pack("<h", max(-32767, min(32767, int(v * 9300 * volume / 100)))))
     buf = io.BytesIO()
-    with wave.open(buf,"wb") as w:
-        w.setparams((1,2,rate,0,"NONE",""))
+    with wave.open(buf, "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", ""))
         w.writeframes(raw)
     return buf.getvalue()
 

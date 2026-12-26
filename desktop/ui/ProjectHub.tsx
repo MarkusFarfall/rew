@@ -1,3 +1,4 @@
+import {Resume} from "./Resume"
 import { useState, useEffect } from "react";
 import {
   Compass,
@@ -8,7 +9,7 @@ import {
   KeyRound,
   Timer,
 } from "lucide-react";
-import { brief, Spec } from "../../src/tasks";
+import { Spec } from "../../src/tasks";
 import { call } from "./api";
 import { ProjectFiles } from "./ProjectFiles";
 import "./hub.css";
@@ -222,27 +223,7 @@ export function ProjectHub({
             <strong>Следующий шаг</strong>
             <p>{line(d.next)}</p>
             <div className="hub-row">
-              {d.spec && d.state !== "done" && (
-                <button
-                  className="primary"
-                  disabled={!connected || pending}
-                  onClick={() =>
-                    copy(
-                      brief(
-                        { ...d.spec!, paid: false },
-                        id,
-                        "{{BRIDGE_CONNECT}}",
-                        false,
-                        true,
-                      ),
-                      true,
-                    )
-                  }
-                >
-                  <Copy />
-                  Продолжить в новом чате
-                </button>
-              )}
+              {d.spec&&<Resume id={id} ready={connected} done={d.state==="done"}/>}
               <button onClick={() => copy(next)}>Скопировать сводку</button>
             </div>
           </section>

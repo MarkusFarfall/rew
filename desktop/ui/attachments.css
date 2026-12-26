@@ -1,0 +1,37 @@
+.att-wrap{margin:-4px 0 18px}.att-strip,.att-bar,.att-chips,.att-chips>div,.att-row,.att-row>button,.att-bar label{display:flex;align-items:center;gap:9px;min-width:0}
+.att-strip{font-size:13px;color:var(--muted);flex-wrap:wrap}
+.att-chips{margin-top:10px;overflow:auto;flex-wrap:wrap;max-height:144px}
+.att-chips>div{background:var(--high);border:1px solid var(--border);border-radius:11px;gap:0;max-width:100%}
+.att-chips button{border:none;background:none;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-size:12px}
+.att-chips svg{vertical-align:middle;width:14px}
+dialog.att-modal{position:fixed;inset:0;margin:auto;padding:0;width:min(820px,94vw);height:min(790px,94vh);max-height:94vh;border:1px solid var(--border);border-radius:20px;background:var(--panel);color:var(--text);box-shadow:0 28px 100px #0006;overflow:hidden}
+.att-modal::backdrop{background:#050a12b8;backdrop-filter:blur(6px)}
+.att-shell{display:flex;flex-direction:column;height:100%;padding:20px 22px 14px;gap:12px;font-size:13px}
+.att-bar h2{margin:0 auto 0 0;font-size:20px}
+.att-bar label{flex:1;background:var(--bg);border:1px solid var(--border);padding-left:12px;border-radius:10px}
+.att-bar label:focus-within{border-color:var(--accent)}
+.att-bar input{border:none;background:none;outline:none;width:100%}
+.att-modal button,.att-modal select{font-size:13px;min-height:34px;padding:7px 10px}
+.att-tabs button{border-color:transparent;background:none}
+.att-tabs button:last-child{margin-left:auto}
+.att-scroll,.att-view{overflow:auto;flex:1;min-height:60px;background:var(--bg);border:1px solid var(--border);border-radius:13px}
+.att-row{padding:4px 12px 4px 2px;border-bottom:1px solid var(--border)}
+.att-row:hover{background:var(--high)}
+.att-row[data-picked=true],.att-tabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 11%,var(--panel));color:var(--accent)}
+.att-row button:first-child,.att-row button:first-child[aria-pressed=true]{flex:1;background:none;border:none;text-align:left;gap:13px;box-shadow:none;padding-block:4px;color:inherit}
+.att-name{min-width:0;flex:1;display:grid;gap:4px}
+.att-name b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.att-name span,.att-row time,.att-page,.att-foot span{font-size:12px;color:var(--muted)}
+.att-row time{flex:none}
+.att-thumb,.att-tick{display:grid;place-items:center;flex:none;width:46px;height:42px;border-radius:7px;overflow:hidden;background:var(--high)}
+.att-thumb img{width:100%;height:100%;object-fit:cover}
+.att-tick{width:18px;height:18px;border:1px solid var(--border);border-radius:5px}
+[data-picked=true] .att-tick{background:var(--accent);color:var(--bg)}
+.att-tick svg{width:15px}
+.att-page span,.att-foot span,.att-bar>span:first-child{margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-foot{border-top:1px solid var(--border);padding-top:12px}
+.att-view,.att-empty{padding:18px;display:flex;flex-direction:column;align-items:center;gap:15px;overflow-wrap:anywhere}
+.att-view img{max-width:100%;max-height:65%;object-fit:contain}
+.att-view pre{max-width:100%;white-space:pre-wrap;overflow:auto}
+.att-shell [role=alert]{color:#e48c65}
+@media(max-height:700px){.att-shell{padding:12px 16px;gap:7px}.att-foot{padding-top:7px}}

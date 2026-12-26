@@ -4,7 +4,6 @@ import {
   ChevronDown,
   Sparkles,
   ArrowUpRight,
-  Paperclip,
   Eye,
   Layers3,
   X,
@@ -55,7 +54,7 @@ type Props = {
   connection?: string;
   setConnection?: (v: string) => void;
   archive: () => void;
-  listFiles?: () => Promise<string[]>;
+  attachments?: (value:string[],commit:(v:string[])=>void)=>React.ReactNode;
 };
 const labels: Record<string, string> = {
   blender: "Blender",
@@ -72,9 +71,7 @@ export default function NewTask(p: Props) {
     [show, view] = useState(false),
     [busy, wait] = useState(false),
     [msg, notify] = useState(""),
-    [files, load] = useState<string[]>([]),
-    [refs, attach] = useState<string[]>([]),
-    [browse, open] = useState(false);
+    [refs, attach] = useState<string[]>([]);
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const spec = specification(
@@ -188,15 +185,6 @@ export default function NewTask(p: Props) {
       wait(false);
     }
   }
-  async function filesMenu() {
-    open(!browse);
-    if (!browse && p.listFiles)
-      try {
-        load(await p.listFiles());
-      } catch (e) {
-        notify(String(e));
-      }
-  }
   return (
     <div className="newtask">
       <div className="nt-top">
@@ -236,12 +224,6 @@ export default function NewTask(p: Props) {
           }
         />
         <div className="nt-tools">
-          {p.listFiles && (
-            <button onClick={filesMenu}>
-              <Paperclip />
-              Файлы {refs.length || ""}
-            </button>
-          )}
           {examples.slice(p.source ? 3 : 0, p.source ? 4 : 3).map(([n, t]) => (
             <button
               key={n}
@@ -265,28 +247,7 @@ export default function NewTask(p: Props) {
           )}
         </div>
       </div>
-      {browse && (
-        <div className="nt-files">
-          {files.length
-            ? files.map((f) => (
-                <label key={f}>
-                  <input
-                    type="checkbox"
-                    checked={refs.includes(f)}
-                    onChange={() =>
-                      attach(
-                        refs.includes(f)
-                          ? refs.filter((x) => x !== f)
-                          : [...refs, f],
-                      )
-                    }
-                  />
-                  {f}
-                </label>
-              ))
-            : "Добавьте референсы в разделе «Файлы»."}
-        </div>
-      )}
+      {p.attachments?.(refs, attach)}
       {ai.panel}
       {task.trim() && !ai.pending && (
         <div className="nt-route">

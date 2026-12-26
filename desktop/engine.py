@@ -422,7 +422,7 @@ def preview(q):
         with Image.open(f) as im:
             if im.width * im.height > 40000000:
                 raise ValueError("Слишком большое изображение")
-            im.thumbnail((1000, 700))
+            im.thumbnail((110, 100) if q.get('thumb') else (1000,700))
             buf = io.BytesIO()
             ImageOps.exif_transpose(im).convert("RGBA").save(buf, "PNG")
             return dict(
@@ -452,24 +452,32 @@ def import_files(q):
     paths = [Path(f) for f in q["paths"]]
     if not 1 <= len(paths) <= 100:
         raise ValueError("До 100 файлов за раз")
+    names=[]
     for f in paths:
+        name=f.name
+        if q.get("unique"):
+            stem=re.sub(r"[^\w .()-]","_",f.stem)[:115]
+            name=(stem if re.match(r"[\w-]",stem) else "file-"+stem)+f.suffix
+            if (dest/name).exists() or name.casefold() in {v.casefold() for v in names}:
+                name=Path(name).stem+"-"+secrets.token_hex(4)+f.suffix
+        names.append(name)
         if (
-            not exchange.valid(f.name)
+            not exchange.valid(name)
             or not f.is_file()
             or f.is_symlink()
-            or (dest / f.name).exists()
+            or (dest / name).exists()
         ):
             raise ValueError("Проверьте имя и убедитесь, что файла ещё нет в папке")
         if f.stat().st_size > exchange.LIMIT:
             raise ValueError("Максимум 8 ГиБ на файл")
 
     def copy():
-        for f in paths:
+        for f,name in zip(paths,names):
             tmp = dest / (secrets.token_hex(12) + ".partial~")
             try:
                 with f.open("rb") as src, tmp.open("xb") as out:
                     shutil.copyfileobj(src, out, 1024 * 1024)
-                tmp.rename(dest / f.name)
+                tmp.rename(dest / name)
                 emit("Файл добавлен в обменник")
             except OSError:
                 emit("Не удалось скопировать файл")
@@ -477,6 +485,7 @@ def import_files(q):
                 tmp.unlink(missing_ok=True)
 
     threading.Thread(target=copy, daemon=True).start()
+    if q.get('unique'):return [q['group']+'/'+name for name in names]
 
 
 session_key=""

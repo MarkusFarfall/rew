@@ -1,3 +1,4 @@
+import {Attachments} from "./Attachments"
 import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -297,7 +298,7 @@ function App() {
         <div className="version">
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "11.2"}
-          <span>v5.2.0</span>
+          <span>v5.2.1</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -511,11 +512,7 @@ function App() {
             archive={() =>
               call("open", { group: "agent" }).catch((e) => say(String(e)))
             }
-            listFiles={async () =>
-              (await call("files")).map((f: { group: string; name: string }) =>
-                [f.group, f.name].filter(Boolean).join("/"),
-              )
-            }
+            attachments={(value,commit)=><Attachments value={value} commit={commit} active={page===4&&!manual}/>}
             submit={async (text, id, spec) => {
               if (ready) await call("task", { text, id, spec });
               else await call("copy", { text, connect: false });

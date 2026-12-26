@@ -25,19 +25,25 @@ export function Alerts({ model, feed, open }: Props) {
   const { alerts, toggle, options, change, tasks } = model;
   const [msg, set] = useState("");
   const [signals, list] = useState<Record<string, string>>({});
+  const [durations, listDurations] = useState<Record<string, number>>({});
   const [prompt, type] = useState(""),
+    [duration, setDuration] = useState("1.0"),
     [working, wait] = useState(false),
-    [selected, select] = useState(""),
     [note, report] = useState("");
   const [keyState, shared] = useState(""),
     [key, enter] = useState("");
   const words = prompt.trim().split(/\s+/).filter(Boolean).length;
+  const parsedDuration = Number(duration.replace(",", "."));
+  const validDuration =
+    Number.isFinite(parsedDuration) &&
+    parsedDuration >= 0.1 &&
+    parsedDuration <= 4.0;
   async function refresh(q: object = {}) {
     try {
       const data = await call("signals", q);
       list(data.items || {});
+      listDurations(data.durations || {});
       wait(!!data.busy);
-      if (data.created) select(data.created);
       report(data.error || "");
     } catch (e) {
       report(String(e));
@@ -194,62 +200,82 @@ export function Alerts({ model, feed, open }: Props) {
             placeholder="Два коротких мягких щелчка"
           />
           <span>{words} / 6 слов</span>
+          <label className="line" style={{ gap: 6, margin: 0 }}>
+            <span>Длительность</span>
+            <input
+              aria-label="Длительность сигнала в секундах"
+              type="number"
+              min={0.1}
+              max={4}
+              step={0.1}
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+              style={{ width: 72 }}
+            />
+            <span>с (0.1–4.0)</span>
+          </label>
           <button
             className="primary"
             disabled={
               working ||
               words < 1 ||
               words > 6 ||
+              !validDuration ||
               !["session", "saved"].includes(keyState)
             }
             onClick={() => {
               wait(true);
-              void refresh({ prompt });
+              void refresh({ prompt, duration: parsedDuration });
             }}
           >
             {working ? "Создаю…" : "Создать"}
           </button>
         </div>
+        {!validDuration && duration.trim() !== "" && (
+          <p role="status">Укажите длительность от 0.1 до 4.0 сек.</p>
+        )}
         {note && <p role="status">{note}</p>}
         {Object.keys(signals).length > 0 && (
-          <div className="line">
-            <select
-              aria-label="Мои сигналы"
-              value={selected}
-              onChange={(e) => select(e.target.value)}
-            >
-              <option value="">Мои сигналы</option>
-              {Object.entries(signals).map(([v, n]) => (
-                <option key={v} value={v}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={!selected}
-              onClick={() =>
-                call("tone_preview", { tone: selected }).catch((e) =>
-                  report(String(e)),
-                )
-              }
-            >
-              <Volume2 />
-              Послушать
-            </button>
-            <button
-              disabled={
-                !selected ||
-                working ||
-                Object.values(options.tones).includes(selected)
-              }
-              title="Для удаления сначала снимите назначение"
-              onClick={() => {
-                void refresh({ remove: selected });
-                select("");
-              }}
-            >
-              Удалить
-            </button>
+          <div style={{ display: "grid", gap: 6 }}>
+            {Object.entries(signals).map(([id, name]) => (
+              <div key={id} className="tone-row">
+                <span>
+                  {name}
+                  {durations[id]
+                    ? ` · ${(durations[id] / 1000).toFixed(durations[id] % 100 === 0 ? 1 : 2)} с`
+                    : ""}
+                </span>
+                <button
+                  aria-label={"Послушать · " + name}
+                  onClick={() =>
+                    call("tone_preview", { tone: id }).catch((e) =>
+                      report(String(e)),
+                    )
+                  }
+                >
+                  <Volume2 />
+                  Послушать
+                </button>
+                <button
+                  disabled={working}
+                  aria-label={"Удалить · " + name}
+                  onClick={() => {
+                    const nextTones = Object.fromEntries(
+                      Object.entries(options.tones).filter(([, v]) => v !== id),
+                    );
+                    if (
+                      Object.keys(nextTones).length !==
+                      Object.keys(options.tones).length
+                    ) {
+                      change({ ...options, tones: nextTones });
+                    }
+                    void refresh({ remove: id });
+                  }}
+                >
+                  Удалить
+                </button>
+              </div>
+            ))}
           </div>
         )}
         <p>Новые сигналы доступны в списке каждого события ниже.</p>

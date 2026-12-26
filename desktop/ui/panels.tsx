@@ -1,3 +1,4 @@
+import {Resume} from "./Resume"
 import { ProjectFiles } from "./ProjectFiles";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -18,7 +19,7 @@ import { call, Status, folders, Notify, names, stamp, when } from "./api";
 
 import {Storage} from './Updates';
 import Feed from "./feed";
-import { brief, Spec, TaskSource } from "../../src/tasks";
+import { TaskSource } from "../../src/tasks";
 const Model = lazy(() => import("./model"));
 type Row = {
   title?: string;
@@ -366,32 +367,7 @@ export function LibraryPage({
                     ))}
                   </select>
                   {detail.data?.spec ? (
-                    <button
-                      className="primary"
-                      disabled={!ready || detail.history?.[0]?.state === "done"}
-                      onClick={async () => {
-                        try {
-                          const latest = await call("load", {
-                            id: detail.project,
-                          });
-                          await copy(
-                            brief(
-                              { ...(latest.data.spec as Spec), paid: false },
-                              detail.project!,
-                              "{{BRIDGE_CONNECT}}",
-                              false,
-                              true,
-                            ),
-                            true,
-                          );
-                        } catch (e) {
-                          say(String(e));
-                        }
-                      }}
-                    >
-                      <Copy />
-                      Продолжить в чате
-                    </button>
+                    <Resume key={detail.project} id={detail.project!} ready={ready} done={detail.history?.[0]?.state==="done"}/>
                   ) : (
                     <button
                       className="primary"
