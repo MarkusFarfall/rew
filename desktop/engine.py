@@ -479,10 +479,18 @@ def import_files(q):
     threading.Thread(target=copy, daemon=True).start()
 
 
+session_key=""
 def nyx_key(q):
+    global session_key
+    if q["action"]=="nyx_session":
+        if not re.fullmatch(r"[!-~]{12,512}",q["key"]):raise ValueError("Проверьте ключ")
+        session_key=q["key"]
+        return
+    if q["action"]=="nyx_read" and session_key:return session_key
     # Private Studio IPC only. Never include this in Workspace, status or exports.
     path = CONFIG / "nyxos.dpapi"
     if q["action"] == "nyx_delete":
+        session_key=""
         path.unlink(missing_ok=True)
         return
     save = q["action"] == "nyx_save"
@@ -510,6 +518,7 @@ def nyx_key(q):
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
+        session_key=""
     finally:
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.ptr))
 
@@ -517,12 +526,17 @@ def nyx_key(q):
 from companion import Companion
 assistant=Companion(DB,lambda:nyx_key({"action":"nyx_read"}),lambda:command({"action":"skills"}))
 
+import signal_design
+designer=signal_design.Designer(CONFIG/"signals.json",agent_alerts.TONES,assistant.key)
+
 def command(q):
     global legacy, generation
     action = q["action"]
     if storage_error and action not in ("status","storage","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
-    if action in ("nyx_save", "nyx_read", "nyx_delete"):
+    if action=="signals":return designer.handle(q)
+    if action=="nyx_status":return ("session" if session_key else "saved" if assistant.key() else "empty")
+    if action in ("nyx_save", "nyx_read", "nyx_delete","nyx_session"):
         if action=="nyx_delete" and not storage_error:
             assistant.disable_auto()
             if DB.exists():
@@ -569,7 +583,7 @@ def command(q):
     if action=="upgrade":
         if active() or legacy or storage_error:raise ValueError("Остановите мост и проверьте доступность папки данных")
         target=updates.install()
-        services.launch_update(target)
+        services.launch_update(target,HOME if updates.portable else None)
         return str(target)
     if action=="storage":
         return dict(path=str(ROOT),free=shutil.disk_usage(ROOT).free,warning=storage_error)

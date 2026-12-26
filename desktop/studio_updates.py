@@ -16,7 +16,7 @@ import ssl
 import errno
 import http.client
 
-CURRENT = "5.1.0"
+CURRENT = "5.2.0"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2
@@ -138,7 +138,7 @@ def prepare(pkg, info, home, root):
     portable = (home / "portable.flag").is_file()
     target = pkg
     out = pkg.parent
-    needed = sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
+    needed = 0 if portable else sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
     if portable:
         with zipfile.ZipFile(pkg) as archive:
             needed += sum(x.file_size for x in archive.infolist())
@@ -159,11 +159,9 @@ def prepare(pkg, info, home, root):
         target = out / "Bridge Studio" / "Bridge Studio.exe"
         if not target.is_file() or not (target.parent / "portable.flag").is_file():
             raise ValueError("В архиве отсутствует переносная версия")
-        if (home / "workspace.path").exists():
-            (target.parent / "workspace.path").write_text(str(root), encoding="utf-8")
-            shutil.copytree(root, out / "Workspace-backup", symlinks=True)
-        else:
-            shutil.copytree(root, target.parent / "Workspace", symlinks=True)
+        # The updater swaps application files only. Workspace and workspace.path stay in place.
+        if len(str(home / "binaries/engine/_internal/python313.dll"))>=245:
+            raise ValueError("Перенесите Portable в папку с коротким путём")
     else:
         shutil.copytree(root, out / "Workspace-backup", symlinks=True)
     return target
@@ -205,16 +203,10 @@ class Updates:
             if action == "check":
                 self.set(**latest(self.portable), checked=int(time.time()))
                 return
-            parent = self.home.parent if self.portable else self.root.parent
+            parent = self.home if self.portable else self.root.parent
             if shutil.disk_usage(parent).free < old["size"] * 2:
                 raise ValueError("Недостаточно места для обновления")
-            try:
-                folder = Path(tempfile.mkdtemp(prefix="Studio-"+old["version"]+"-",dir=parent))
-            except PermissionError:
-                if not self.portable or self.root.parent == parent:
-                    raise
-                parent = self.root.parent
-                folder = Path(tempfile.mkdtemp(prefix="Studio-"+old["version"]+"-",dir=parent))
+            folder = Path(tempfile.mkdtemp(prefix=".studio-update-" if self.portable else "Studio-"+old["version"]+"-",dir=parent))
             for attempt in range(1,4):
                 try:
                     self.set(**dict(old,state="downloading",received=0,attempt=attempt))

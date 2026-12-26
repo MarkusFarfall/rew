@@ -91,7 +91,8 @@ class Local(unittest.TestCase):
     def test_portable(self):
         server = self.stage(True)
         path = server.install()
-        self.assertEqual((path.parent / "Workspace/asset.png").read_bytes(), b"fixture")
+        self.assertEqual((self.root / "asset.png").read_bytes(), b"fixture")
+        self.assertFalse((path.parent/"Workspace").exists())
 
     def test_changed_download(self):
         server = self.stage(False)

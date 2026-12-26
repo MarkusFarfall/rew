@@ -35,7 +35,12 @@ with tempfile.TemporaryDirectory() as t:
 
     try:
         assert not ask("nyx_read")
+        ask("nyx_session", key="sk-volatile-test-only")
+        assert ask("nyx_status")=="session" and ask("nyx_read")=="sk-volatile-test-only"
+        assert not (Path(t)/"config/nyxos.dpapi").exists()
         ask("nyx_save", key="sk-placeholder-test-only")
+        assert ask("nyx_status")=="saved"
+        assert not ask("signals")["items"]
         assert ask("nyx_read") == "sk-placeholder-test-only"
         assert b"sk-placeholder" not in (Path(t)/"config/nyxos.dpapi").read_bytes()
         ask("nyx_delete")

@@ -75,6 +75,8 @@ export function ProjectHub({
     [include, attach] = useState(!!frame);
   const [destination,setDestination]=useState<string>()
   useEffect(()=>{call("output_task",{id}).then(v=>setDestination(v.project||"Папка недоступна")).catch(e=>say(String(e)))},[id])
+  const [keyState,shared]=useState("")
+  useEffect(()=>{call<string>("nyx_status").then(shared).catch(()=>{})},[])
   const settings = state?.settings;
   const rows = state?.tools || [];
   const total = rows.reduce((s, r) => s + r.calls, 0);
@@ -394,11 +396,10 @@ export function ProjectHub({
             />
             <details>
               <summary>
-                <KeyRound /> Ключ и бюджет
+                <KeyRound /> {keyState==="saved"?"Общий ключ Windows подключён":keyState==="session"?"Общий ключ активен до выхода":"Ключ Nyxos"} · бюджет
               </summary>
               <small>
-                Общий ключ Nyxos с подбором навыков хранится под защитой
-                Windows. Автосводка отправляет текст при новой версии, пока
+                Всем задачам доступен один ключ Nyxos. «Запомнить» сохраняет его в Windows. Автосводка отправляет текст при новой версии, пока
                 Studio открыта, не чаще раза в 4 минуты. При неизвестной
                 стоимости резерв сохраняется. Лимит расчётный.
               </small>
@@ -406,15 +407,15 @@ export function ProjectHub({
                 <input
                   type="password"
                   autoComplete="off"
-                  placeholder="Ключ Nyxos"
+                  placeholder={keyState==="empty"?"Ключ Nyxos":"Заменить общий ключ"}
                   value={key}
                   onChange={(e) => enter(e.target.value)}
                 />
                 <button
-                  disabled={pending || !key}
+                  disabled={pending || (!key && keyState!=="session")}
                   onClick={() =>
                     act(async () => {
-                      await call("nyx_save", { key });
+                      await call("nyx_save", { key:key.trim()||await call("nyx_read") });shared("saved");
                       enter("");
                     }, "Ключ сохранён")
                   }
@@ -425,14 +426,14 @@ export function ProjectHub({
                   disabled={pending}
                   onClick={() =>
                     act(async () => {
-                      await call("nyx_delete");
+                      await call("nyx_delete");shared("empty");
                       toggle(false);
                       await sync();
                       enter("");
                     }, "Ключ удалён")
                   }
                 >
-                  Удалить ключ
+                  Удалить для всех задач
                 </button>
               </div>
               {prefs}

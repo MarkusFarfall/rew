@@ -84,7 +84,7 @@ export function usePlanner(
         .then((k) => {
           if (alive && k) {
             update((old) => old || k);
-            tell("Ключ загружен из Windows.");
+            tell("Используется общий ключ Studio.");
           }
         })
         .catch(() => {
@@ -121,7 +121,13 @@ export function usePlanner(
     fail("");
     try {
       const data = await analyze(spec, choice, key.trim(), c.signal, visible);
-      if (!c.signal.aborted) save({ ...data, signature });
+      if (!c.signal.aborted) {
+        save({ ...data, signature });
+        if(vault)try{
+          if(await vault("nyx_read")!==key.trim())await vault("nyx_session",{key:key.trim()})
+          tell("Используется общий ключ Studio.")
+        }catch{tell("Подбор выполнен. Общий ключ не обновлён.")}
+      }
     } catch (e) {
       if (!c.signal.aborted && e instanceof PlannerError) details(e.raw);
       if (!c.signal.aborted || c.signal.reason === "timeout")
@@ -199,6 +205,7 @@ export function usePlanner(
                 fail("");
               }}
             />
+            {vault&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
             {vault && (
               <button
                 disabled={busy || key.trim().length < 12}
@@ -211,7 +218,7 @@ export function usePlanner(
               Удалить ключ
             </button>
           </div>
-          <p role="status">{notice || "Ключ только в памяти окна."}</p>
+          <p role="status">{notice || (vault?"После успешного подбора ключ доступен во всей Studio до выхода.":"Ключ только в памяти окна.")}</p>
           <div className="nyx-key">
             <button
               className="nyx-run"

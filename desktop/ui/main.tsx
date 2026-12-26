@@ -297,10 +297,10 @@ function App() {
         <div className="version">
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "11.2"}
-          <span>v5.1.0</span>
+          <span>v5.2.0</span>
         </div>
       </aside>
-      <main className={page===7?"chat-page":""}>
+      <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
         <header>
           <h1>{pages[page][0]}</h1>
           <div className="flex" />

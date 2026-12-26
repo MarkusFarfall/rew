@@ -127,7 +127,7 @@ class Monitor:
                               audio=q.get("audio",True) is True,updates=q.get("updates") is True)
             self.options["volume"]=min(100,max(0,int(q.get("volume",80))))
             selected=q.get("tones",{})
-            self.options["tones"]={k:v for k,v in selected.items() if k in DEFAULTS and v in (*TONES,"off")}
+            self.options["tones"]={k:v for k,v in selected.items() if k in DEFAULTS and (v in (*TONES,"off") or (isinstance(v,str) and v.startswith("ai_")))}
             if not self.started:
                 for fn in (self.watch,self.deliver):
                     threading.Thread(target=fn,daemon=True).start()
@@ -234,6 +234,7 @@ class Monitor:
                 continue
             key="quiet" if event["kind"]=="test" else event["kind"]
             tone=event["tone"] if preview else self.options.get("tones",{}).get(key,DEFAULTS[key])
+            if tone!="off" and tone not in TONES:tone=DEFAULTS.get(key,"glass")
             if tone!="off" and (preview or self.options["audio"]):
                 try:
                     import winsound

@@ -888,3 +888,23 @@ main.chat-page > header {
 .tone-row{display:grid;grid-template-columns:1fr 140px 44px;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--border);font-size:13px}
 .tone-row button{justify-content:center;padding:8px}
 .tone-row select{width:100%;margin:0}
+
+main.chat-page>header,.chat-page>.studio-update,.chat-page>.warn{max-width:1450px}
+main.preferences-page>header,main.preferences-page>section,main.preferences-page>.agent-line{width:100%;max-width:980px;margin-inline:auto}
+main.compose-page>header{max-width:940px}
+.alert-options .designer{margin-top:16px;padding:4px 14px;background:var(--side);border:1px solid var(--border);border-radius:14px}
+.alert-options input.signal-description{flex:1;min-width:190px}
+.alert-options select{max-width:100%;text-overflow:ellipsis}
+.tone-row select{min-width:0;width:100%}
+.dm-content>.hub{max-width:900px;margin-inline:auto}
+@media(min-width:1450px){
+  .dm-room .dm-tabs button,.dm-room .dm-tabs button[aria-pressed=true]{padding:14px 15px;gap:8px;font-size:14px}
+  .dm-room .dm-tabs,.dm-room .dm-title{padding-inline:26px}
+  .dm-rail{flex-basis:310px}
+  .dm-content{padding:26px 34px}
+  .dm-chat,.dm-compose{padding-inline:max(30px,calc((100% - 900px) / 2))}
+}
+@media(max-width:1100px){
+  .dm-tabs{padding-inline:8px;gap:1px}
+  .dm-room .dm-tabs button,.dm-room .dm-tabs button[aria-pressed=true]{padding-inline:6px;font-size:12px}
+}

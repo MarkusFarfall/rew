@@ -70,7 +70,53 @@ def timeline(path,name):
 def powershell(script,**env):
     subprocess.Popen([str(Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),"-NoProfile","-NonInteractive","-Command",script],
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,**env})
-def launch_update(target):
+SWAP = r"""$ErrorActionPreference='Stop'
+$root = $env:STUDIO_ROOT
+$source = Split-Path -LiteralPath $env:STUDIO_TARGET
+$stage = Split-Path -LiteralPath $source
+$old = Join-Path $stage 'previous'
+$exe = Join-Path $root 'Bridge Studio.exe'
+$names = @('binaries','README.md','Bridge Studio.exe')
+$installed=@()
+$backed=@()
+if((Split-Path -LiteralPath $stage) -ne $root -or (Split-Path $stage -Leaf) -notlike '.studio-update-*'){exit 2}
+foreach($pidToWait in @($env:STUDIO_PARENT,$env:STUDIO_ENGINE)){
+  $proc=Get-Process -Id ([int]$pidToWait) -ErrorAction SilentlyContinue
+  if($proc -and !$proc.WaitForExit(30000)){exit 3}
+}
+try {
+  New-Item -ItemType Directory -Path $old | Out-Null
+  foreach($name in $names){
+    $from=Join-Path $source $name
+    $to=Join-Path $root $name
+    if(!(Test-Path -LiteralPath $from)){throw "Missing $name"}
+    if(Test-Path -LiteralPath $to){
+      Move-Item -LiteralPath $to -Destination $old
+      $backed+=$name
+    }
+    Move-Item -LiteralPath $from -Destination $root
+    $installed+=$name
+  }
+  if(!$env:STUDIO_SWAP_TEST){
+    $process=Start-Process -FilePath $exe -WorkingDirectory $root -PassThru
+    if($process.WaitForExit(3500)){throw "Startup failed"}
+  }
+} catch {
+  $_.Exception.Message | Set-Content -LiteralPath (Join-Path $stage 'update-error.txt')
+  foreach($n in $installed){Move-Item -LiteralPath (Join-Path $root $n) -Destination $source}
+  foreach($n in $backed){Move-Item -LiteralPath (Join-Path $old $n) -Destination $root}
+  if(!$env:STUDIO_SWAP_TEST){Start-Process -FilePath $exe -WorkingDirectory $root}
+  exit 1
+}
+if((Resolve-Path -LiteralPath $stage).Path -eq $stage -and !(Get-Item -LiteralPath $stage -Force).LinkType){
+  Remove-Item -LiteralPath $stage -Recurse -Force
+}
+"""
+def launch_update(target,home=None):
+    if home:
+        if target.parent.parent.parent!=home or not target.parent.parent.name.startswith(".studio-update-"):
+            raise ValueError("Обновление должно находиться в папке Studio")
+        return powershell(SWAP,STUDIO_TARGET=str(target),STUDIO_ROOT=str(home),STUDIO_PARENT=str(os.getppid()),STUDIO_ENGINE=str(os.getpid()),STUDIO_SWAP_TEST="")
     powershell("Wait-Process -Id ([int]$env:STUDIO_PARENT) -ErrorAction SilentlyContinue; Start-Process -FilePath $env:STUDIO_TARGET -WorkingDirectory (Split-Path -LiteralPath $env:STUDIO_TARGET)",STUDIO_PARENT=str(os.getppid()),STUDIO_TARGET=str(target))
 
 def diagnostics(path,name,limit=80):
