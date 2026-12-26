@@ -10,18 +10,24 @@ type Pref = {
   images: boolean;
   technical: boolean;
   requirements: boolean;
+  auto_send: boolean;
+  on_image: boolean;
+};
+type Item = {
+  id: number;
+  rev: number;
+  stage: string;
+  round: number;
+  state: string;
+  answer: string;
+  cost: number;
+  frames?: string[];
+  sent?: boolean;
 };
 type Data = {
   prefs: Pref;
   spent: number;
-  items: {
-    rev: number;
-    stage: string;
-    round: number;
-    state: string;
-    answer: string;
-    cost: number;
-  }[];
+  items: Item[];
 };
 const labels: Record<string, string> = {
   pending: "В очереди",
@@ -32,6 +38,7 @@ const labels: Record<string, string> = {
   error: "Ошибка",
   skip: "Пропущено",
 };
+const leaf = (p: string) => p.split("/").pop() || p;
 export function Critic({
   id,
   draft,
@@ -76,11 +83,19 @@ export function Critic({
       );
       set(d);
       edit(d.prefs);
-      say(
-        manual
-          ? "Проверка по текущей версии. Повторно за ту же версию не списываем."
-          : "Сохранено",
-      );
+      say(manual ? "Проверка запущена." : "Сохранено");
+    } catch (e) {
+      say(String(e));
+    } finally {
+      wait(false);
+    }
+  }
+  async function sendDirect(itemId: number) {
+    wait(true);
+    try {
+      const d = await call<Data>("critic", { id, send_id: itemId });
+      set(d);
+      say("Замечание отправлено напрямую в диалог агенту.");
     } catch (e) {
       say(String(e));
     } finally {
@@ -92,10 +107,9 @@ export function Critic({
       <section className="hub-card">
         <h3>Критик · Haiku 5.5</h3>
         <p>
-          Агент сохраняет этап, получает замечания и перепроверяет результат.
-          Таймаут не закрывает диалог.
+          Смотрит фото/рендеры результата и сам отправляет замечания агенту.
         </p>
-        <div className="hub-row">
+        <div className="hub-row" style={{ flexWrap: "wrap", gap: 8 }}>
           <select
             aria-label="Режим критика"
             value={p.mode}
@@ -104,13 +118,22 @@ export function Critic({
             {Object.entries({
               off: "Выключен",
               manual: "Вручную",
-              major: "Крупные этапы",
+              major: "Авто (этапы и фото)",
               all: "Каждая отметка",
               final: "Только финал",
             }).map(([v, t]) => (
               <option key={v} value={v}>
                 {t}
               </option>
+            ))}
+          </select>
+          <select
+            aria-label="Уровень строгости"
+            value={p.level}
+            onChange={(e) => edit({ ...p, level: e.target.value })}
+          >
+            {["Мягкий", "Обычный", "Строгий"].map((x) => (
+              <option key={x}>{x}</option>
             ))}
           </select>
           <button
@@ -127,120 +150,163 @@ export function Critic({
             Проверить сейчас
           </button>
         </div>
-        {note && <p role="status">{note}</p>}
-        <small>
-          Nyxos получит текст задачи, отчёт, приоритеты, последние сообщения и
-          выбранные данные. Используется общий ключ из «Проект → Haiku».
-          Ручная оценка доступна здесь. Автоматическую клиент 11.2 получает при
-          отметке этапа.
-        </small>
-        <div className="hub-row">
+        <div className="hub-row" style={{ flexWrap: "wrap", gap: "8px 16px" }}>
           <label>
-            Роль
-            <select
-              value={p.role}
-              onChange={(e) => edit({ ...p, role: e.target.value })}
-            >
-              {[
-                "Авто",
-                "Арт-директор",
-                "Реализм",
-                "Анимация",
-                "Техническая проверка",
-                "Геймдизайн",
-                "Приёмка",
-              ].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
+            <input
+              type="checkbox"
+              checked={!!p.images}
+              onChange={(e) => edit({ ...p, images: e.target.checked })}
+            />
+            Смотреть фото и рендеры
           </label>
           <label>
-            Уровень
-            <select
-              value={p.level}
-              onChange={(e) => edit({ ...p, level: e.target.value })}
-            >
-              {["Мягкий", "Обычный", "Строгий"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Раундов на этап
-            <select
-              value={p.rounds}
-              onChange={(e) => edit({ ...p, rounds: +e.target.value })}
-            >
-              {[1, 2, 3, 4, 5].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Ожидание, с
-            <select
-              value={p.wait}
-              onChange={(e) => edit({ ...p, wait: +e.target.value })}
-            >
-              {[15, 20, 30, 45, 60].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
+            <input
+              type="checkbox"
+              checked={!!p.auto_send}
+              onChange={(e) => edit({ ...p, auto_send: e.target.checked })}
+            />
+            Сам отправляет замечания агенту
           </label>
         </div>
-        <div className="hub-row">
-          {(["requirements", "technical", "images"] as const).map((k, i) => (
-            <label key={k}>
+        {note && <p role="status">{note}</p>}
+        <details style={{ marginTop: 6 }}>
+          <summary style={{ cursor: "pointer", fontSize: 13 }}>
+            Расширенные настройки
+          </summary>
+          <div
+            className="hub-row"
+            style={{ flexWrap: "wrap", gap: "8px 14px", marginTop: 8 }}
+          >
+            <label>
+              Роль
+              <select
+                value={p.role}
+                onChange={(e) => edit({ ...p, role: e.target.value })}
+              >
+                {[
+                  "Авто",
+                  "Арт-директор",
+                  "Реализм",
+                  "Анимация",
+                  "Техническая проверка",
+                  "Геймдизайн",
+                  "Приёмка",
+                ].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Раундов на этап
+              <select
+                value={p.rounds}
+                onChange={(e) => edit({ ...p, rounds: +e.target.value })}
+              >
+                {[1, 2, 3, 4, 5].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Ожидание, с
+              <select
+                value={p.wait}
+                onChange={(e) => edit({ ...p, wait: +e.target.value })}
+              >
+                {[15, 20, 30, 45, 60].map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div
+            className="hub-row"
+            style={{ flexWrap: "wrap", gap: "8px 14px", marginTop: 6 }}
+          >
+            <label>
               <input
                 type="checkbox"
-                checked={p[k]}
-                onChange={(e) => edit({ ...p, [k]: e.target.checked })}
+                checked={!!p.on_image}
+                onChange={(e) => edit({ ...p, on_image: e.target.checked })}
               />
-              {["Требования", "Диагностика", "Кадры агента из renders"][i]}
+              Проверять новые превью агента
             </label>
-          ))}
-        </div>
-        <small>
-          Кадры выбирает агент из общего обменника. При включении до четырёх
-          изображений отправляются автоматически.
-        </small>
-        <label>
-          Бюджет критика, ${" "}
-          <input
-            type="number"
-            step=".01"
-            min={0}
-            max={10}
-            value={p.budget / 1e6}
-            onChange={(e) =>
-              edit({ ...p, budget: Math.round(+e.target.value * 1e6) })
-            }
-          />{" "}
-          · с резервом ${(state.spent / 1e6).toFixed(6)}
-        </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={!!p.requirements}
+                onChange={(e) => edit({ ...p, requirements: e.target.checked })}
+              />
+              Требования
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={!!p.technical}
+                onChange={(e) => edit({ ...p, technical: e.target.checked })}
+              />
+              Диагностика
+            </label>
+          </div>
+          <label style={{ display: "block", marginTop: 6 }}>
+            Бюджет критика, ${" "}
+            <input
+              type="number"
+              step=".01"
+              min={0}
+              max={10}
+              value={p.budget / 1e6}
+              onChange={(e) =>
+                edit({ ...p, budget: Math.round(+e.target.value * 1e6) })
+              }
+            />{" "}
+            · с резервом ${(state.spent / 1e6).toFixed(6)}
+          </label>
+          <small style={{ display: "block", marginTop: 6 }}>
+            Используется общий ключ Nyxos из «Проект → Haiku». Критик сам
+            подбирает кадры: review_frames → превью из диалога → свежие файлы
+            renders/ → референс пользователя. Если фото нет, попросит агента
+            прислать скриншот вместо оценки вслепую.
+          </small>
+        </details>
       </section>
       {state.items.map((x) => (
-        <section className="hub-card" key={x.rev}>
+        <section className="hub-card" key={x.id ?? x.rev}>
           <strong>
-            {labels[x.state]} · {x.stage}
+            {labels[x.state] || x.state} · {x.stage}
           </strong>
           <small>
             Версия {x.rev} · раунд {x.round} · ${(x.cost / 1e6).toFixed(6)}
+            {x.sent ? " · Отправлено агенту" : ""}
+          </small>
+          <small>
+            {x.frames && x.frames.length > 0
+              ? `По фото (${x.frames.length}): ${x.frames.map(leaf).join(", ")}`
+              : "Без фото (только текст)"}
           </small>
           <p>{x.answer}</p>
           {x.answer && (
-            <button
-              onClick={() =>
-                draft(
-                  "Перепроверь замечания критика по версии " +
-                    x.rev +
-                    " и исправь подтверждённые дефекты.\n" +
-                    x.answer,
-                )
-              }
-            >
-              В черновик агенту
-            </button>
+            <div className="hub-row">
+              <button
+                className={x.sent ? undefined : "primary"}
+                disabled={busy}
+                onClick={() => sendDirect(x.id)}
+              >
+                {x.sent ? "Отправить повторно" : "Отправить агенту"}
+              </button>
+              <button
+                onClick={() =>
+                  draft(
+                    "Перепроверь замечания критика по версии " +
+                      x.rev +
+                      " и исправь подтверждённые дефекты.\n" +
+                      x.answer,
+                  )
+                }
+              >
+                В черновик
+              </button>
+            </div>
           )}
         </section>
       ))}

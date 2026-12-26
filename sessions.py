@@ -73,7 +73,7 @@ def handoff(db,name):
         hint=db.execute("SELECT rev,answer FROM analyses WHERE task=? AND kind='summary' ORDER BY id DESC LIMIT 1",(name,)).fetchone()
         if hint:memory["unverified_suggestion"]=dict(revision=hint[0],text=hint[1][:1600])
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
-        last=db.execute("SELECT rev,stage,state,answer FROM critiques WHERE task=? ORDER BY rev DESC LIMIT 1",(name,)).fetchone()
+        last=db.execute("SELECT rev,stage,state,answer FROM critiques WHERE task=? ORDER BY rowid DESC LIMIT 1",(name,)).fetchone()
         if last:memory["unverified_critic"]=dict(last)
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
     if source and isinstance(source,dict):
@@ -96,7 +96,7 @@ def dispatch(db, name, q):
         return result
     if op == "summary":
         if STUDIO_APPROVAL and q.get("critic_rev") and db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
-            job=db.execute("SELECT rev,stage,round,state,answer FROM critiques WHERE task=? AND rev=?",(name,q["critic_rev"])).fetchone()
+            job=db.execute("SELECT rev,stage,round,state,answer FROM critiques WHERE task=? AND rev=? ORDER BY rowid DESC LIMIT 1",(name,q["critic_rev"])).fetchone()
             return dict(job) if job else dict(state="skip")
         return overview(db, name)
     spec = q.get("spec")
@@ -159,7 +159,11 @@ def dispatch(db, name, q):
         require(current and current[0] == run, "a different session has taken over")
         if op in ("post","inbox"):
             require(data["state"]=="active","session closed")
-            return dialog.inbox(db,name,q)
+            res=dialog.inbox(db,name,q)
+            if op=="post" and q.get("kind")=="image" and STUDIO_APPROVAL and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+                import critic
+                critic.queue(db,name,row["rev"],data,"image","Превью")
+            return res
         if op in ("finish","block"):
             require(not dialog.rows(db,name),"Unanswered Studio messages. Run session inbox and session reply ID TEXT before closing.")
         if data.get("last_update") == q.get("update") and q.get("update"):

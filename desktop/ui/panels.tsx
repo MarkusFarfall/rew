@@ -1,6 +1,6 @@
 import {Resume} from "./Resume"
 import { ProjectFiles } from "./ProjectFiles";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   MessageCircle, Layers3, ArrowDownWideNarrow,
   FolderOpen,
@@ -10,7 +10,9 @@ import {
   UploadCloud,
   Search,
   File,
+  ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   RefreshCw,
   ShieldCheck,
   Check,
@@ -47,7 +49,34 @@ type Detail = {
   history?: Row[];
   data?: Record<string, string>;
   rev?: number;
+  file?: Row;
 };
+const isImageFile = (name: string) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+function GalleryThumb({ r }: { r: Row }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [src, set] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const ob = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) {
+        ob.disconnect();
+        call("preview", { name: r.name, group: r.group, thumb: true })
+          .then((v) => alive && set(v.image || ""))
+          .catch(() => {});
+      }
+    });
+    if (el.current) ob.observe(el.current);
+    return () => {
+      alive = false;
+      ob.disconnect();
+    };
+  }, [r.name, r.group, r.modified]);
+  return (
+    <div className="img-card-thumb" ref={el}>
+      {src ? <img src={src} alt={r.name} /> : <ImageIcon />}
+    </div>
+  );
+}
 function size(n: number) {
   return n > 1048576
     ? (n / 1048576).toFixed(1) + " МБ"
@@ -85,6 +114,7 @@ export function LibraryPage({
       rev: number;
     } | null>(null),
     [deleting, setDeleting] = useState(false);
+  const previewSeq = useRef(0);
   const type = types[page],
     files = page === 2,
     projects = page === 1,
@@ -164,28 +194,65 @@ export function LibraryPage({
       else if (skills)
         show({ title: r.name, body: await call("skill", { name: r.name }) });
       else {
+        const ticket = ++previewSeq.current;
         const f = await call("preview", { name: r.name, group: r.group });
+        if (ticket !== previewSeq.current) return;
         show({
           title: r.name,
           body: f.text,
           image: f.image,
           model: f.model,
           video: f.video,
+          file: r,
         });
       }
     } catch (e) {
       say(String(e));
     }
   }
+  const imagesOnly = files && group === "__images__";
+  const imageCount = files ? rows.filter((r) => isImageFile(r.name)).length : 0;
   const filtered = rows.filter(
     (r) =>
-      (!stateFilter || stateFilter===r.state) && (group === "*" || r.group === group) &&
+      (!stateFilter || stateFilter === r.state) &&
+      (imagesOnly
+        ? isImageFile(r.name)
+        : group === "*" || r.group === group) &&
       [r.name, r.title, r.id, r.project, r.tool]
         .join(" ")
         .toLowerCase()
         .includes(filter.toLowerCase()),
   );
-  if (projects) filtered.sort((a,b)=>oldest?a.ts-b.ts:b.ts-a.ts);
+  if (projects) filtered.sort((a, b) => (oldest ? a.ts - b.ts : b.ts - a.ts));
+  if (imagesOnly) filtered.sort((a, b) => b.modified - a.modified);
+  const imageRows = files ? filtered.filter((r) => isImageFile(r.name)) : [];
+  const imageIdx =
+    detail?.file && imageRows.length
+      ? imageRows.findIndex(
+          (r) => r.name === detail.file!.name && r.group === detail.file!.group,
+        )
+      : -1;
+  function stepImage(delta: number) {
+    if (imageRows.length < 2 || imageIdx < 0) return;
+    const next = imageRows[(imageIdx + delta + imageRows.length) % imageRows.length];
+    void open(next);
+  }
+  useEffect(() => {
+    if (!detail?.image || imageRows.length < 2 || imageIdx < 0) return;
+    const onArrow = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepImage(-1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepImage(1);
+      }
+    };
+    window.addEventListener("keydown", onArrow);
+    return () => window.removeEventListener("keydown", onArrow);
+  }, [detail?.image, detail?.file?.name, detail?.file?.group, imageIdx, imageRows.length]);
   const copy = (text: string, connect = false) =>
     call("copy", { text, connect })
       .then(() => say("Скопировано"))
@@ -205,9 +272,9 @@ export function LibraryPage({
         {files && (
           <button
             onClick={() =>
-              call("open", { group: group === "*" ? "" : group }).catch((e) =>
-                say(String(e)),
-              )
+              call("open", {
+                group: group === "*" ? "" : imagesOnly ? "renders" : group,
+              }).catch((e) => say(String(e)))
             }
           >
             <FolderOpen />
@@ -227,7 +294,20 @@ export function LibraryPage({
       {files && (
         <>
           <div className="chips">
-            {Object.entries({ "*": "Все", ...folders }).map(([k, v]) => (
+            <button
+              className={group === "*" ? "chosen" : ""}
+              onClick={() => choose("*")}
+            >
+              Все
+            </button>
+            <button
+              className={imagesOnly ? "chosen" : ""}
+              onClick={() => choose("__images__")}
+            >
+              <ImageIcon style={{ width: 15, height: 15 }} />
+              Изображения · {imageCount}
+            </button>
+            {Object.entries(folders).map(([k, v]) => (
               <button
                 key={k}
                 className={group === k ? "chosen" : ""}
@@ -249,7 +329,8 @@ export function LibraryPage({
               >
                 Выбрать файлы
               </button>
-              Или перетащите их сюда · папка «{folders[group] || "Общие"}»
+              Или перетащите их сюда · папка «
+              {imagesOnly ? folders.references : folders[group] || "Общие"}»
               <span>Агент с ключом получит к ним доступ</span>
             </div>
           )}
@@ -264,7 +345,7 @@ export function LibraryPage({
             onClick={async () => {
               try {
                 await call("import", {
-                  group: group === "*" ? "" : group,
+                  group: group === "*" ? "" : imagesOnly ? "references" : group,
                   paths: pending,
                 });
                 say("Копирование началось");
@@ -292,7 +373,7 @@ export function LibraryPage({
       </div>
       {projects&&<div className="work-filter">{[["","Все"],["active","В работе"],["prepared","Ожидают"],["done","Готовые"],["blocked","На паузе"]].map(([key,label])=><button key={key} aria-pressed={key===stateFilter} onClick={()=>setStateFilter(key)}>{label}</button>)}
       <button onClick={()=>sort(!oldest)}><ArrowDownWideNarrow/>{oldest?"Сначала старые":"Сначала новые"}</button></div>}
-      <div className="card list">
+      <div className={imagesOnly && filtered.length ? "img-grid" : "card list"}>
         {loading ? (
           <div className="empty">Загрузка…</div>
         ) : error ? (
@@ -305,10 +386,30 @@ export function LibraryPage({
                 ? "Скопируйте новую задачу с включённой историей. Здесь появятся её описание, версии и результаты."
                 : jobs
                   ? "Здесь появятся задания, отправленные через work submit."
-                  : files
-                    ? "В этой папке пока нет файлов"
-                    : "Список пуст"}
+                  : imagesOnly
+                    ? "Изображений в обменнике пока нет"
+                    : files
+                      ? "В этой папке пока нет файлов"
+                      : "Список пуст"}
           </div>
+        ) : imagesOnly ? (
+          filtered.map((r) => (
+            <button
+              key={r.group + "/" + r.name}
+              className="img-card"
+              title={r.group ? r.group + "/" + r.name : r.name}
+              onClick={() => open(r)}
+            >
+              <GalleryThumb r={r} />
+              <div className="img-card-meta">
+                <b>{r.name}</b>
+                <span>
+                  {folders[r.group] || "Общие"} · {size(r.size)}
+                </span>
+                <time>{when(r.modified * 1e9)}</time>
+              </div>
+            </button>
+          ))
         ) : (
           projects ? filtered.map(r=><div className="work-entry" key={r.project}>
           <button onClick={()=>open(r)}><Layers3/><div><b>{r.title||r.project}</b><span>{names[r.state]||r.state} · Версия {r.rev} · {when(r.ts)}</span></div></button>
@@ -530,7 +631,41 @@ export function LibraryPage({
               />
             )}
             {detail.image ? (
-              <img src={detail.image} />
+              <>
+                <div className="img-stage">
+                  {imageRows.length > 1 && imageIdx >= 0 && (
+                    <button
+                      className="img-nav prev"
+                      aria-label="Предыдущее изображение"
+                      title="Предыдущее (←)"
+                      onClick={() => stepImage(-1)}
+                    >
+                      <ChevronLeft />
+                    </button>
+                  )}
+                  <img src={detail.image} alt={detail.title} />
+                  {imageRows.length > 1 && imageIdx >= 0 && (
+                    <button
+                      className="img-nav next"
+                      aria-label="Следующее изображение"
+                      title="Следующее (→)"
+                      onClick={() => stepImage(1)}
+                    >
+                      <ChevronRight />
+                    </button>
+                  )}
+                </div>
+                {detail.file && (
+                  <div className="img-caption">
+                    <span>
+                      {imageIdx >= 0 ? `${imageIdx + 1} / ${imageRows.length} · ` : ""}
+                      {folders[detail.file.group] || "Общие"} ·{" "}
+                      {size(detail.file.size)}
+                    </span>
+                    {imageRows.length > 1 && <span>Листайте стрелками ← →</span>}
+                  </div>
+                )}
+              </>
             ) : (
               detail.body !== undefined && <pre>{detail.body}</pre>
             )}
