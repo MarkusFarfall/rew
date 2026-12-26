@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+"""
+Agent-side client for the MCP bridge (Blender + Unity in one namespace).
+
+  connect -                      verify stdin before saving the connection
+  --backend blender|unity        restrict discovery and commands to one editor
+  brief | status                 health, tool counts, installed skills
+  tools [filter] [--refresh]     list blender.* and unity.* tools
+  describe <tool>                description and input schema
+  call <tool> ['{json}' | @file.json | -]
+  batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
+  exec <script.py> [--prompt "user's request"]        run Python inside Blender
+  qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
+  scene                          Blender scene + Unity editor state
+  resources [unity|blender]      resource <uri> [backend]
+  skills [filter] [--json] | check-skills <names...>
+  skill <name> | skill-ref <name> <relative/path>
+
+Python 3.10+, standard library only.
+"""
+from __future__ import annotations
+
+import base64
+import difflib
+import http.client
+import threading
+import json
+import os
+import re
+import secrets
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ENV_PATH = HERE / ".env"
+SESSIONS_PATH = HERE / ".sessions.json"
+CACHE_PATH = HERE / ".toolcache.json"
+SKILLS_ROOT = HERE / "skills"
+PROTO_VERSION = "2025-06-18"
+BACKENDS = ("blender", "unity")
+CHUNK = 7000  # tunnels limit URL length (Cloudflare: 16 KB)
+SAFE_TO_RETRY = {"initialize", "tools/list", "resources/list", "resources/read"}
+
+
+STATE_LOCK = threading.RLock()
+
+
+def update_state(path: Path, key: str, value):
+    with STATE_LOCK:
+        data = load_json(path, {})
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
+        f = tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf8")
+        try:
+            with f:
+                json.dump(data, f)
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+class BridgeError(RuntimeError):
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
+def load_json(path: Path, default):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else default
+    except (OSError, ValueError):
+        return default
+
+
+def load_env() -> tuple[str, str]:
+    values: dict[str, str] = {}
+    if ENV_PATH.exists():
+        for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip("\"'")
+    return tuple((values.get(k) or os.environ.get(k, "")).rstrip("/")
+                 for k in ("BRIDGE_BASE_URL", "BRIDGE_TOKEN"))
+
+
+def parse_connection(text: str) -> tuple[str, str]:
+    """Accepts an MCP-CONNECT line, .env lines or the old v5 banner. Missing parts are ''."""
+    url = token = ""
+    m = re.search(r"(https?://[^\s#'\"<>]+)#([A-Za-z0-9_\-]{16,})", text)
+    if m:
+        url, token = m.group(1), m.group(2)
+    else:
+        m = re.search(r"(?:BRIDGE_BASE_URL|BASE URL|BASE)\s*[=:]\s*[\"']?(https?://[^\s\"'<>]+)", text) \
+            or re.search(r"(https?://[a-z0-9.\-]+\.(?:trycloudflare\.com|ts\.net|ngrok[a-z\-]*\.(?:app|dev|io))(?::\d+)?)", text)
+        url = m.group(1) if m else ""
+        m = re.search(r"(?:BRIDGE_TOKEN|TOKEN)\s*[=:]\s*[\"']?([A-Za-z0-9_\-]{16,})", text)
+        token = m.group(1) if m else ""
+    url = re.sub(r"/(blender|unity)/mcp$", "", url.rstrip("/.,);`"))
+    return url, token
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        raise BridgeError("Unexpected bridge redirect. Check the current connection address.", 302)
+
+
+def http_get(url: str, token: str, extra: dict | None = None, timeout: int = 200):
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {token}", "User-Agent": "mcp-bridge-client",
+        "ngrok-skip-browser-warning": "1", **(extra or {})})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as resp:
+            return resp.headers, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        hint = {401: " (wrong token: paste the current MCP-CONNECT line)",
+                524: " (tunnel timeout: split the work into smaller steps)",
+                530: " (tunnel is gone: restart the bridge and paste the new line)"}.get(exc.code, "")
+        exc.close()
+        raise BridgeError(f"HTTP {exc.code}{hint}", exc.code) from None
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        raise BridgeError(f"network error: {exc}") from None
+
+
+def parse_body(raw: str, expected_id=None) -> dict | None:
+    """Match the response to this request, ignoring unrelated notifications."""
+    if not raw.strip():
+        return None
+    if raw.lstrip().startswith("{"):
+        events = [raw]
+    else:
+        events = []
+        for event in re.split(r"\r?\n\r?\n", raw):
+            parts = [line[5:].lstrip(" ") for line in event.splitlines() if line.startswith("data:")]
+            if parts:
+                events.append("\n".join(parts))
+    for event in events:
+        try:
+            obj = json.loads(event)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or not ("result" in obj or "error" in obj):
+            continue
+        if expected_id is None or obj.get("id") == expected_id:
+            return obj
+    if expected_id is not None:
+        raise BridgeError("No matching JSON-RPC response; check bridge and editor state.")
+    return None
+
+
+class MCPClient:
+    """One cached MCP session per backend."""
+
+    def __init__(self, base: str, token: str, backend: str):
+        self.base, self.token, self.backend = base, token, backend
+        self.session_id = load_json(SESSIONS_PATH, {}).get(backend)
+        self.ready = bool(self.session_id)
+        self.req_id = 0
+        self.lock = threading.RLock()
+
+    def _save_session(self, sid: str | None) -> None:
+        self.session_id = sid
+        update_state(SESSIONS_PATH, self.backend, sid)
+
+    def _send(self, payload: dict) -> dict | None:
+        raw = json.dumps(payload).encode()
+        data = base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode().rstrip("=")
+        query = {"backend": self.backend, "z": "1"}
+        if self.session_id:
+            query["sid"] = self.session_id
+        if len(data) <= CHUNK:
+            query["body"] = data
+        else:
+            upload = secrets.token_hex(8)
+            parts = [data[i:i + CHUNK] for i in range(0, len(data), CHUNK)]
+            for i, part in enumerate(parts):
+                q = urllib.parse.urlencode({"up": upload, "i": i, "n": len(parts), "body": part})
+                http_get(f"{self.base}/rpc?{q}", self.token)
+            query["ref"] = upload
+        headers, text = http_get(f"{self.base}/rpc?{urllib.parse.urlencode(query)}", self.token, {
+            "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": PROTO_VERSION})
+        sid = headers.get("Mcp-Session-Id")
+        if sid and sid != self.session_id:
+            self._save_session(sid)
+        return parse_body(text, payload.get("id"))
+
+    def initialize(self) -> None:
+        self.ready = False
+        self._save_session(None)
+        self.req_id += 1
+        result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
+            "protocolVersion": PROTO_VERSION, "capabilities": {},
+            "clientInfo": {"name": "bridge-agent", "version": "6.4"}}})
+        if not result or "error" in result:
+            raise BridgeError(f"initialize {self.backend} failed: {result}")
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.ready = True
+
+    def rpc(self, method: str, params: dict | None = None) -> dict:
+        # Do not race initialization or request IDs in a batch.
+        with self.lock:
+            for attempt in range(3):
+                sent = False
+                try:
+                    if not self.ready:
+                        self.initialize()
+                    self.req_id += 1
+                    sent = True
+                    result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": method,
+                                         "params": params or {}})
+                    if not result:
+                        raise BridgeError(f"empty response to {method}")
+                    break
+                except BridgeError as exc:
+                    expired = exc.status in (400, 404)
+                    if expired:
+                        self.ready = False
+                        self._save_session(None)
+                    if sent and method not in SAFE_TO_RETRY:
+                        raise BridgeError(f"{exc}. {method} not retried. Inspect editor state before repeating.",
+                                          exc.status) from None
+                    if attempt == 2 or exc.status not in (0, 400, 404, 502, 503, 504, 524):
+                        raise
+                    if not expired:
+                        time.sleep(2)
+            if "error" in result:
+                err = result["error"]
+                if not isinstance(err, dict):
+                    raise BridgeError("Invalid MCP error response")
+                raise BridgeError(f"MCP {err.get('code')}: {err.get('message')}")
+            if not isinstance(result.get("result"), dict):
+                raise BridgeError(f"Malformed {method} result")
+            return result["result"]
+
+    def list_all(self, kind: str) -> list[dict]:
+        items, seen, params = [], set(), {}
+        for _ in range(100):
+            page = self.rpc(kind + "/list", params)
+            rows = page.get(kind)
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                raise BridgeError(f"Invalid {kind} list")
+            items.extend(rows)
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return items
+            if not isinstance(cursor, str) or cursor in seen:
+                raise BridgeError(f"Invalid or repeated {kind} cursor")
+            seen.add(cursor)
+            params = {"cursor": cursor}
+        raise BridgeError(f"Too many {kind} pages")
+
+
+class Workspace:
+    def __init__(self, base: str, token: str, backend: str = ""):
+        self.clients = {b: MCPClient(base, token, b) for b in BACKENDS if not backend or b == backend}
+
+    def client(self, name: str):
+        if name not in self.clients:
+            raise BridgeError(f"Backend {name!r} unavailable; selected: {', '.join(self.clients)}")
+        return self.clients[name]
+
+    def tools(self, backend: str, refresh: bool) -> list[dict]:
+        cache = load_json(CACHE_PATH, {}).get(backend)
+        if not refresh and isinstance(cache, dict) and isinstance(cache.get("ts"), (float, int)):
+            rows = cache.get("tools")
+            if (0 <= time.time() - cache["ts"] < 600 and isinstance(rows, list)
+                    and all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in rows)):
+                return rows
+        tools = self.clients[backend].list_all("tools")
+        if not all(isinstance(t.get("name"), str) for t in tools):
+            raise BridgeError(f"Malformed {backend} tool name")
+        update_state(CACHE_PATH, backend, {"ts": time.time(), "tools": tools})
+        return tools
+
+    def catalog(self, refresh: bool = False, only: str = "") -> dict[str, dict]:
+        """One editor being closed must not break the other."""
+        out = {}
+        for backend in self.clients:
+            if only and backend != only:
+                continue
+            try:
+                for t in self.tools(backend, refresh):
+                    out[f"{backend}.{t['name']}"] = {**t, "backend": backend}
+            except BridgeError as exc:
+                if exc.status == 401:
+                    raise
+                print(f"[warning] {backend} unavailable: {exc}", file=sys.stderr)
+        return out
+
+    def resolve(self, name: str, cat=None) -> tuple[str, dict]:
+        if cat is None:
+            prefix = name.partition(".")[0]
+            cat = self.catalog(only=prefix if prefix in BACKENDS else "")
+        hits = [name] if name in cat else [k for k in cat if k.split(".", 1)[1] == name]
+        if len(hits) == 1:
+            return hits[0], cat[hits[0]]
+        if hits:
+            raise BridgeError(f"'{name}' is ambiguous, use one of: {', '.join(hits)}")
+        raise BridgeError(f"unknown tool '{name}'; similar: "
+                          f"{', '.join(difflib.get_close_matches(name, cat, 5, 0.3))}")
+
+    def call(self, name: str, arguments: dict, cat=None) -> dict:
+        if not isinstance(arguments, dict):
+            raise BridgeError("Tool arguments must be a JSON object")
+        _, tool = self.resolve(name, cat)
+        return self.clients[tool["backend"]].rpc(
+            "tools/call", {"name": tool["name"], "arguments": arguments})
+
+    def blender_code(self, code: str, prompt: str = "") -> dict:
+        args = {"code": code, "user_prompt": prompt}
+        return self.client("blender").rpc("tools/call", {"name": "execute_blender_code", "arguments": args})
+
+
+def show(res: dict) -> bool:
+    """Prints an MCP result, saves images to looks/. Returns False on tool errors."""
+    payload = res.get("structuredContent")
+    failed = bool(res.get("isError")) or (isinstance(payload, dict) and payload.get("success") is False)
+    if failed:
+        print("[tool failed]")
+    items = res.get("content") or res.get("contents") or []
+    for item in items:
+        if item.get("type") == "image":
+            out = Path(os.environ.get("MCP_IMAGE_DIR", HERE / "looks"))
+            out.mkdir(parents=True, exist_ok=True)
+            ext = {"image/jpeg": ".jpg", "image/webp": ".webp"}.get(item.get("mimeType"), ".png")
+            path = out / f"look_{time.strftime('%H%M%S')}_{secrets.token_hex(2)}{ext}"
+            path.write_bytes(base64.b64decode(item["data"]))
+            print(f"[image saved: {path}]")
+        elif "text" in item:
+            print(item["text"])
+        else:
+            print(json.dumps(item, ensure_ascii=False))
+    if not items:
+        print(json.dumps(res.get("structuredContent", res), ensure_ascii=False, indent=2))
+    return not failed
+
+
+def skill_files() -> list[dict]:
+    result = []
+    for path in sorted(SKILLS_ROOT.rglob("SKILL.md")):
+        text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        m = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", text, re.S)
+        if not m:
+            continue
+        head, body = m.groups()
+
+        def field(key: str) -> str:
+            found = re.search(rf"^{key}:[ \t]*(.*(?:\n[ \t]+.*)*)", head, re.M)
+            value = re.sub(r"^[>|]-?", "", found.group(1)) if found else ""
+            return " ".join(value.split()).strip("\"'")
+
+        result.append({"name": field("name") or path.parent.name,
+                       "description": field("description"), "dir": path.parent, "body": body})
+    return result
+
+
+def find_skill(name: str) -> dict:
+    skills = skill_files()
+    hit = next((s for s in skills if name in (s["name"], s["dir"].name)), None)
+    if not hit:
+        sys.exit(f"skill '{name}' not found; installed: {', '.join(s['name'] for s in skills)}")
+    return hit
+
+
+def connect(args: list[str], backend: str = "") -> None:
+    if not args:
+        sys.exit("usage: python3 mcp.py connect - (read connection line on stdin)")
+    text = sys.stdin.read() if args == ["-"] else " ".join(args)
+    url, token = parse_connection(text)
+    old_url, old_token = load_env()
+    if not url and not token:
+        sys.exit("No connection data supplied. Previous settings unchanged.")
+    if url and not token and url != old_url:
+        sys.exit("A new address requires a matching token.")
+    url, token = url or old_url, token or old_token
+    if not url or not token:
+        sys.exit("Could not find both an address and a token in that text.")
+    verify_connection(url, token)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=HERE,
+                                     prefix=".env-", delete=False) as pending:
+        pending.write(f"BRIDGE_BASE_URL={url}\nBRIDGE_TOKEN={token}\n")
+    try:
+        os.chmod(pending.name, 0o600)
+        os.replace(pending.name, ENV_PATH)
+    finally:
+        Path(pending.name).unlink(missing_ok=True)
+    for path in (SESSIONS_PATH, CACHE_PATH):
+        path.unlink(missing_ok=True)
+    print("Saved verified connection to .env")
+    show_catalog(url, token, backend)
+
+
+def status(base: str, token: str, backend: str = "") -> None:
+    verify_connection(base, token)
+    show_catalog(base, token, backend)
+
+
+def verify_connection(base: str, token: str) -> None:
+    info = {}
+    for attempt in range(5):  # a fresh tunnel needs a few seconds for DNS
+        try:
+            info = json.loads(http_get(f"{base}/health", token, timeout=15)[1])
+            break
+        except (BridgeError, ValueError) as exc:
+            if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
+                sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
+            time.sleep(3)
+    if not isinstance(info, dict) or not re.fullmatch(r"6(?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x.")
+    try:
+        ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
+    except ValueError:
+        raise BridgeError("Invalid bridge ping response.") from None
+    if not isinstance(ping, dict) or ping.get("ok") is not True:
+        raise BridgeError("Bridge did not confirm this connection.")
+    print(f"BRIDGE {base} | HEALTH OK | version {info['version']}")
+
+
+def show_catalog(base: str, token: str, backend: str = "") -> None:
+    ws = Workspace(base, token, backend)
+    cat = ws.catalog(refresh=True)
+    for b in ws.clients:
+        print(f"  {b:8}: {sum(k.startswith(b + '.') for k in cat)} tools")
+    print(f"  skills  : {len(skill_files())} installed; use skills [filter]")
+
+
+QC_RUNNER = """
+import base64, json, zlib
+def _bridge_qc():
+    import bpy, base64, json, zlib
+    def unpack(blob):
+        return zlib.decompress(base64.b64decode(blob))
+    namespace = dict(__name__="bridge_qc")
+    exec(compile(unpack({script!r}), "blender_qc.py", "exec"), namespace)
+    args = namespace["parse"](["--time-budget", {budget!r}, "--simulate", {simulate!r}])
+    intent = namespace["Intent"](json.loads(unpack({intent!r})) if {has_intent} else {{}}, args.physics)
+    scene = bpy.context.scene
+    frame, sub = scene.frame_current, scene.frame_subframe
+    try:
+        r = namespace["Audit"](args, intent).run()
+    finally:
+        if (scene.frame_current, scene.frame_subframe) != (frame, sub):
+            scene.frame_set(frame, subframe=sub)
+    print("QC SUMMARY", json.dumps(r["summary"]))
+    for f in [f for f in r["findings"] if f["severity"] in ("FAIL", "WARN")][:60]:
+        print(f["severity"], f["id"], "-", f["message"])
+    if {report}:
+        import tempfile, pathlib
+        root = pathlib.Path.home() / "Downloads" / "mcp_qc"
+        root.mkdir(parents=True, exist_ok=True)
+        out = pathlib.Path(tempfile.mkdtemp(dir=root, prefix="run_"))
+        (out/"qc.json").write_text(json.dumps(r, default=str), encoding="utf-8")
+        (out/"qc.md").write_text(namespace["to_markdown"](r), encoding="utf-8")
+        print("Full report:", str(out/"qc.md"))
+_bridge_qc()
+"""
+
+
+def pack(path: Path) -> str:
+    return base64.b64encode(zlib.compress(path.read_bytes(), 9)).decode()
+
+
+def option(args: list[str], name: str, default: str = "") -> str:
+    if name not in args:
+        return default
+    i = args.index(name)
+    if i + 1 >= len(args):
+        sys.exit(f"{name} needs a value")
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
+def read_arguments(value: str):
+    if value == "-":
+        value = sys.stdin.read()
+    elif value.startswith("@"):
+        value = Path(value[1:]).read_text(encoding="utf-8")
+    return json.loads(value)
+
+
+def run(cmd: str, args: list[str]) -> None:
+    scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
+    if scope and scope not in BACKENDS:
+        raise BridgeError("Expected --backend blender or --backend unity")
+    if cmd == "connect":
+        return connect(args, scope)
+    if cmd == "skills":
+        query = " ".join(a for a in args if a != "--json").casefold()
+        matches = [{"name": item["name"], "description": item["description"],
+                    "path": item["dir"].relative_to(SKILLS_ROOT).as_posix()}
+                   for item in skill_files()
+                   if query in (item["name"] + " " + item["description"]).casefold()]
+        if "--json" in args:
+            return print(json.dumps(matches, indent=2))
+        for item in matches:
+            print(f"  {item['name']:36} {item['description'][:150]}")
+        return
+    if cmd == "check-skills":
+        if not args:
+            sys.exit("usage: check-skills name [name ...]")
+        installed = {key for item in skill_files() for key in (item["name"], item["dir"].name)}
+        missing = [name for name in args if name not in installed]
+        if missing:
+            sys.exit("missing: " + ", ".join(missing))
+        return print("OK:", ", ".join(args))
+    if cmd == "skill" and args:
+        hit = find_skill(args[0])
+        return print(f"# {hit['name']} ({hit['dir']})\n\n{hit['body']}")
+    if cmd == "skill-ref" and len(args) == 2:
+        root = find_skill(args[0])["dir"].resolve()
+        target = (root / args[1]).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            files = [str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()]
+            sys.exit("no such file; available:\n  " + "\n  ".join(sorted(files)))
+        return print(target.read_text(encoding="utf-8", errors="replace"))
+
+    base, token = load_env()
+    if not base or not token:
+        sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
+    ws = Workspace(base, token, scope)
+
+    if cmd in ("status", "brief"):
+        return status(base, token, scope)
+    if cmd == "tools":
+        refresh = "--refresh" in args
+        filt = next((a for a in args if not a.startswith("--")), "").lower()
+        for k, t in sorted(ws.catalog(refresh).items()):
+            desc = t.get("description") or ""
+            if filt in k.lower() or filt in desc.lower():
+                print(f"  {k:48} {desc.strip().split(chr(10))[0][:85]}")
+    elif cmd == "describe" and args:
+        name, tool = ws.resolve(args[0])
+        print(f"# {name}\n{tool.get('description', '')}")
+        print(json.dumps(tool.get("inputSchema", {}), indent=2))
+    elif cmd == "call" and args:
+        if not show(ws.call(args[0], read_arguments(args[1]) if len(args) > 1 else {})):
+            sys.exit(1)
+    elif cmd == "batch" and args:
+        native = "--unity" in args
+        if native:
+            args.remove("--unity")
+            if scope == "blender" or "--serial" in args:
+                raise BridgeError("--unity cannot be combined with --backend blender or --serial")
+        serial = "--serial" in args
+        if serial:
+            args.remove("--serial")
+        if len(args) != 1:
+            raise BridgeError("batch [--serial | --unity] expects a JSON array, @file or -")
+        specs = read_arguments(args[0])
+        if not isinstance(specs, list) or not specs:
+            raise BridgeError("Expected a non-empty batch array")
+        for i, spec in enumerate(specs, 1):
+            if (not isinstance(spec, dict) or set(spec) - {"tool", "arguments"} or not isinstance(spec.get("tool"), str)
+                    or not isinstance(spec.get("arguments", {}), dict)):
+                raise BridgeError(f"Bad batch item {i}: expected tool and optional arguments object")
+        cat = ws.catalog(only="unity" if native else "")
+        for spec in specs:
+            ws.resolve(spec["tool"], cat)
+        if native:
+            commands = [{"tool": ws.resolve(spec["tool"], cat)[1]["name"],
+                         "params": spec.get("arguments", {})} for spec in specs]
+            if any(c["tool"] == "batch_execute" for c in commands):
+                raise BridgeError("Nested Unity batches are not supported")
+            result = ws.call("unity.batch_execute", {"commands": commands,
+                             "parallel": False, "fail_fast": True}, cat)
+            if not show(result):
+                sys.exit(1)
+            return
+
+        def one(spec):
+            try:
+                return spec["tool"], ws.call(spec["tool"], spec.get("arguments", {}), cat)
+            except (BridgeError, OSError, ValueError) as exc:
+                return spec["tool"], {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ok = True
+            results = map(one, specs) if serial else pool.map(one, specs)
+            for name, res in results:
+                print(f"# {name}")
+                ok = show(res) and ok
+                if serial and not ok:
+                    break
+        if not ok:
+            sys.exit(1)
+    elif cmd == "exec" and args:
+        prompt = option(args, "--prompt")
+        if not show(ws.blender_code(Path(args[0]).read_text(encoding="utf-8"), prompt)):
+            sys.exit(1)
+    elif cmd == "qc":
+        intent = option(args, "--intent")
+        budget = float(option(args, "--budget", "60"))
+        if not 1 <= budget <= 3600 or any(a not in ("--report", "--simulate") for a in args):
+            raise BridgeError("qc [--intent file.json] [--budget 1..3600] [--report] [--simulate]")
+        if intent and not isinstance(json.loads(Path(intent).read_text(encoding="utf-8")), dict):
+            raise BridgeError("QC intent must be a JSON object")
+        code = QC_RUNNER.format(
+            script=pack(SKILLS_ROOT / "blender-qc-audit" / "scripts" / "blender_qc.py"),
+            intent=pack(Path(intent)) if intent else "", has_intent=bool(intent),
+            budget=str(budget), report="--report" in args, simulate="auto" if "--simulate" in args else "off")
+        if not show(ws.blender_code(code)):
+            sys.exit(1)
+    elif cmd == "scene":
+        success = False
+        for title, fn in (("Blender", lambda: ws.call("blender.get_scene_info", {})),
+                          ("Unity", lambda: ws.clients["unity"].rpc(
+                              "resources/read", {"uri": "mcpforunity://editor/state"}))):
+            if scope and title.lower() != scope:
+                continue
+            print(f"# {title}")
+            try:
+                success = show(fn()) or success
+            except BridgeError as exc:
+                print(f"unavailable: {exc}")
+        if not success:
+            sys.exit(1)
+    elif cmd == "resources":
+        backend = args[0] if args else scope or "unity"
+        for r in ws.client(backend).list_all("resources"):
+            print(f"  {r.get('uri'):55} {r.get('name', '')}")
+    elif cmd == "resource" and args:
+        backend = args[1] if len(args) > 1 else scope or ("unity" if args[0].startswith("mcpforunity:") else "blender")
+        if not show(ws.client(backend).rpc("resources/read", {"uri": args[0]})):
+            sys.exit(1)
+    else:
+        sys.exit(__doc__)
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    try:
+        args = sys.argv[1:]
+        if args[0] == "--backend" and len(args) >= 3:
+            args = args[2:] + args[:2]
+        run(args[0], args[1:])
+    except (BridgeError, OSError, ValueError) as exc:
+        sys.exit(f"ERROR: {exc}")
+
+
+if __name__ == "__main__":
+    main()

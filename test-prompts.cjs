@@ -161,7 +161,8 @@ assert(selected("animation",legacy).includes("poseLoop"))
 for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) {
   const options={...blank,mode}
   const text=buildPrompt({profile,options,lang,task:"test",connection:""})
-  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v6.3.zip"),profile.id+" "+mode)
+  assert(text.includes("batch --unity") && text.includes("batch --serial"),profile.id+" "+lang+" "+mode)
+  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v6.4.zip"),profile.id+" "+mode)
   assert(!text.includes("mcp-bridge-kit-v6")&&!text.includes("44ff36f94af4417b87f3"))
 }
 console.log("Agent ZIP references OK")

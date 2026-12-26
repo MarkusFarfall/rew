@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/14bf2198f2114d6f9f74/mcp-agent-v6.3.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/b4d3f2086aae4f448cc6/mcp-agent-v6.4.zip";
 
-const KIT_SHA256 = "672b62c9de254a9ed019d6cba91b283ae3c68426c830e381c4f6bd7c964acb87";
+const KIT_SHA256 = "2a4c173275ebb59d7649776e13b28d4c97556b6348fe0cc40dce62755d140c0e";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -37,8 +37,9 @@ export type BuildInput = {
 export function thinSections(sections: Section[], kitUrl = DEFAULT_KIT_URL): Section[] {
   return sections.flatMap((section) => {
     if ([TOOLS, PREPARE, RECOVERY].includes(section)) return [];
-    if (!section.title.en.startsWith("CONNECT (")) return [section];
-    return [s(quickStart.title.ru, quickStart.title.en,
+    if (!section.title.en.startsWith("CONNECT ")) return [section];
+    const title = section.title.en.startsWith("CONNECT (") ? quickStart.title : section.title;
+    return [s(title.ru, title.en,
       quickStart.body.ru + "\n" + kitUrl + "\nНе раскрывай MCP-CONNECT в отчётах и файлах.",
       quickStart.body.en + "\n" + kitUrl + "\nKeep MCP-CONNECT out of reports and files.")];
   });
@@ -75,8 +76,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     if (index >= 0) {
       const { title, body } = list[index];
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v6.3.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v6.3.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v6.4.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v6.4.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

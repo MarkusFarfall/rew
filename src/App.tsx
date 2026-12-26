@@ -439,8 +439,8 @@ export default function App() {
                     <details className="options-box">
                       <summary>Архив для агента</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 04:44 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
-                      <a className="kit-link" href={agentData} download="mcp-agent-v6.3.zip">{icons.download} ZIP для агента</a>
+                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 07:48 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
+                      <a className="kit-link" href={agentData} download="mcp-agent-v6.4.zip">{icons.download} ZIP для агента 6.4</a>
                     </details>
                   </div>
                 </div>
@@ -517,10 +517,10 @@ export default function App() {
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
         <div className="kit-options">
-          <a className="kit-link" href={agentData} download="mcp-agent-v6.3.zip">{icons.download} Для агента · ZIP</a>
-          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 04:44 UTC.</p>
+          <a className="kit-link" href={agentData} download="mcp-agent-v6.4.zip">{icons.download} Для агента · 6.4</a>
+          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 07:48 UTC.</p>
           <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.3.zip">{icons.download} Для ПК · Windows</a>
-          <p className="mcp-sub">Полный комплект со START.bat. Если мост 6.1–6.3 уже работает, переустановка не нужна.</p>
+          <p className="mcp-sub">Полный комплект со START.bat. Если мост 6.0–6.3 уже работает, переустановка не нужна.</p>
         </div>
         <Guide />
       </dialog>

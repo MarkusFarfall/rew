@@ -24,13 +24,15 @@ export const quickStart = s(
   "ПОДКЛЮЧЕНИЕ И КОМАНДЫ",
   "CONNECT AND COMMANDS",
   r`
-- Сначала используй приложенный mcp-agent-v6.3.zip, иначе скачай по ссылке ниже. Распакуй в новую папку и перейди туда, где лежит mcp.py. Мост уже на ПК, не запускай сервер. Прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
+- Сначала используй приложенный mcp-agent-v6.4.zip, иначе скачай по ссылке ниже. Распакуй в новую папку и перейди туда, где лежит mcp.py. Мост уже на ПК, не запускай сервер. Прочитай AGENT_BRIEF.md (нужен Python 3.10+), подключись строкой из CONNECTION LINE: передай строку через stdin в python3 mcp.py connect - . Успех — HEALTH OK, version 6.x, ненулевое число инструментов нужного редактора.
 - Команды: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
+- Для независимых чтений Unity используй batch --unity @reads.json. Для последовательных изменений используй batch --serial @steps.json. Ошибка останавливает очередь без отката. qc --report только с разрешением на запись.
 - Unity: если инструмента нет — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' и tools --refresh.
 - Не угадывай имена инструментов: сначала tools и describe. Изменяющие вызовы после таймаута не повторяй слепо — сначала осмотри сцену.`,
   r`
-- Prefer the attached mcp-agent-v6.3.zip, otherwise download from the URL below. Extract to a fresh directory and enter the directory containing mcp.py. The bridge runs on the PC. Do not start a server. Read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
+- Prefer the attached mcp-agent-v6.4.zip, otherwise download from the URL below. Extract to a fresh directory and enter the directory containing mcp.py. The bridge runs on the PC. Do not start a server. Read AGENT_BRIEF.md (Python 3.10+), connect with the CONNECTION LINE: pass it on stdin to python3 mcp.py connect - . Success means HEALTH OK, version 6.x and a non-zero tool count for the editor you need.
 - Commands: python3 mcp.py status | scene | tools <filter> | describe <tool> | call <tool> '{...}' | batch '[...]' | exec steps/NN.py --prompt "$(cat task.txt)" | qc.
+- Use batch --unity @reads.json for independent Unity reads and batch --serial @steps.json for ordered changes. Failure stops the queue without rollback. Use qc --report only with permission to write.
 - Unity: if a tool is missing — manage_tools '{"action":"activate","group":"ui|animation|vfx|testing|profiling|scripting_ext|asset_gen"}' and tools --refresh.
 - Do not guess tool names: check with tools and describe first. Never blindly retry a mutating call after a timeout — inspect the scene first.`,
 );
@@ -81,7 +83,7 @@ export const connect = (kitUrl: string): Section =>
     "ПОДКЛЮЧЕНИЕ (сделай первым)",
     "CONNECT (do this first)",
     r`
-Используй приложенный mcp-agent-v6.3.zip. Если его нет, скачай клиент по ссылке ниже без передачи MCP-CONNECT сайту загрузки:
+Используй приложенный mcp-agent-v6.4.zip. Если его нет, скачай клиент по ссылке ниже без передачи MCP-CONNECT сайту загрузки:
   ${kitUrl}
 Распакуй в новую приватную папку. В корне лежат mcp.py, AGENT_BRIEF.md и skills/. Выполняй команды рядом с mcp.py. Не запускай сервер, START.bat или туннель. Мост работает на ПК пользователя.
 Если скачивание недоступно, но приложен полный комплект v6, найди в нём папку с mcp.py и проверь наличие нужных скиллов.
@@ -93,7 +95,7 @@ LINE_END
 Успех — это HEALTH OK, version 6.x и ненулевое число инструментов нужного редактора.
 Строка подключения — пароль к компьютеру пользователя. Не повторяй её в ответах и не записывай в свои файлы, заметки, отчёты и архивы.`,
     r`
-Use the attached mcp-agent-v6.3.zip first. Otherwise download the client from the URL below without sending MCP-CONNECT to the download host:
+Use the attached mcp-agent-v6.4.zip first. Otherwise download the client from the URL below without sending MCP-CONNECT to the download host:
   ${kitUrl}
 Extract to a fresh private directory. The root contains mcp.py, AGENT_BRIEF.md and skills/. Run commands beside mcp.py. Do not launch a server, START.bat or tunnel. The bridge runs on the user's PC.
 If download is unavailable and a full v6 kit is attached, find its mcp.py directory and check required skills.
@@ -148,6 +150,7 @@ export const TOOLS = s(
   python3 mcp.py tools <filter> [--refresh] | describe <tool>
   python3 mcp.py call <tool> '{...}'          (или @args.json)
   python3 mcp.py batch '[{"tool":"...","arguments":{}}]'   (параллельно: только независимые чтения)
+- Для независимых чтений Unity используй batch --unity @reads.json. Для последовательных изменений используй batch --serial @steps.json. Ошибка останавливает очередь без отката. qc --report только с разрешением на запись.
   python3 mcp.py exec steps/NN_name.py --prompt "$(cat task.txt)"
   python3 mcp.py resources | resource <uri>
   python3 mcp.py qc [--intent intent.json] [--budget 60]
@@ -165,6 +168,7 @@ export const TOOLS = s(
   python3 mcp.py tools <filter> [--refresh] | describe <tool>
   python3 mcp.py call <tool> '{...}'          (or @args.json)
   python3 mcp.py batch '[{"tool":"...","arguments":{}}]'   (parallel: independent reads only)
+- Use batch --unity @reads.json for independent Unity reads and batch --serial @steps.json for ordered changes. Failure stops the queue without rollback. Use qc --report only with permission to write.
   python3 mcp.py exec steps/NN_name.py --prompt "$(cat task.txt)"
   python3 mcp.py resources | resource <uri>
   python3 mcp.py qc [--intent intent.json] [--budget 60]
@@ -273,7 +277,7 @@ export const UNITY = s(
 - Скиллы: unity-mcp-orchestrator, unity-agent-workflow, unity-visual-first; остальное по необходимости.
 - Сначала: python3 mcp.py resource mcpforunity://editor/state. Узнай открытую сцену, версию, пайплайн (URP / HDRP / Built-in), систему ввода и нужные пакеты. Если открыто несколько редакторов — выбери нужный (set_active_instance).
 - Всё, что может существовать в сцене или префабе, создавай там, а не из кода в Awake: человек должен выбрать это в Hierarchy и настроить в Inspector.
-- Сцены, префабы и материалы меняй только инструментами редактора; не редактируй их YAML руками. Группируй действия через batch_execute.
+- Сцены, префабы и материалы меняй только инструментами редактора; не редактируй их YAML руками. Группируй независимые чтения через batch_execute.
 - После правок C# дождись конца компиляции (is_compiling = false) и прочитай read_console. Новые ошибки чини до следующего шага.
 - Изменения, сделанные в Play Mode, теряются: выйди из него перед правками.
 - Следуй соглашениям проекта (папки, имена, namespace). Несвязанное с задачей не трогай. Сохраняй только изменённые по задаче сцены при разрешённой записи.`,
@@ -281,7 +285,7 @@ export const UNITY = s(
 - Skills: unity-mcp-orchestrator, unity-agent-workflow, unity-visual-first; others as needed.
 - First: python3 mcp.py resource mcpforunity://editor/state. Learn the open scene, version, render pipeline (URP / HDRP / Built-in), input system and relevant packages. With several editors open, pick the right one (set_active_instance).
 - Whatever can exist in a scene or prefab must be created there, not built from code in Awake: a human must be able to select it in the Hierarchy and tune it in the Inspector.
-- Change scenes, prefabs and materials only through editor tools; never hand-edit their YAML. Group actions with batch_execute.
+- Change scenes, prefabs and materials only through editor tools; never hand-edit their YAML. Group independent reads with batch_execute.
 - After C# edits wait until compilation ends (is_compiling = false) and run read_console. Fix new errors before the next step.
 - Changes made in Play Mode are lost: exit it before editing.
 - Follow project conventions (folders, names, namespaces). Leave unrelated things alone. Save only scenes changed for this task when writing is enabled.`,
