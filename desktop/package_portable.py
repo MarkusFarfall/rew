@@ -2,7 +2,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path("target/release")
-with ZipFile("release/Bridge-Studio-3.0.0-Portable.zip", "w", ZIP_DEFLATED) as out:
+with ZipFile("release/Bridge-Studio-3.1.0-Portable.zip", "w", ZIP_DEFLATED) as out:
     out.write(root / "bridge-studio.exe", "Bridge Studio/Bridge Studio.exe")
     out.writestr("Bridge Studio/portable.flag", "1")
     out.write("README.md", "Bridge Studio/README.md")

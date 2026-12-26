@@ -14,7 +14,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 9.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 9.1, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
@@ -209,7 +209,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "9.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "9.1"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -504,6 +504,9 @@ def run(cmd: str, args: list[str]) -> None:
         raise BridgeError("Expected --backend blender or --backend unity")
     if cmd == "connect":
         return connect(args, scope)
+    if cmd == "stage":
+        import playbook
+        return playbook.stage(args)
     if cmd == "skills":
         query = " ".join(a for a in args if a != "--json").casefold()
         matches = [{"name": item["name"], "description": item["description"],

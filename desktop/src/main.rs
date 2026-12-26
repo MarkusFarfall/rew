@@ -42,7 +42,7 @@ impl Engine {
 }
 type Pipe = Arc<Mutex<Engine>>;
 #[tauri::command]
-async fn studio(query: Value, state: tauri::State<'_, Pipe>) -> Result<Value, String> {
+async fn studio(app: AppHandle, query: Value, state: tauri::State<'_, Pipe>) -> Result<Value, String> {
     if query["action"] == "pick" {
         return tauri::async_runtime::spawn_blocking(|| {
             let paths = rfd::FileDialog::new()
@@ -54,10 +54,13 @@ async fn studio(query: Value, state: tauri::State<'_, Pipe>) -> Result<Value, St
         .await
         .map_err(|_| "Не удалось открыть окно".to_string());
     }
+    let upgrade = query["action"] == "upgrade";
     let p = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || p.lock().map_err(|_| "Ошибка моста")?.run(query))
+    let result = tauri::async_runtime::spawn_blocking(move || p.lock().map_err(|_| "Ошибка моста")?.run(query))
         .await
-        .map_err(|_| "Ошибка приложения")?
+        .map_err(|_| "Ошибка приложения")?;
+    if upgrade && result.is_ok() { app.exit(0); }
+    result
 }
 fn reveal(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -85,7 +88,7 @@ fn main() {
                 )
                 .env(
                     "STUDIO_AGENT",
-                    home.join("binaries/agent/mcp-agent-v9.0.zip"),
+                    home.join("binaries/agent/mcp-agent-v9.1.zip"),
                 )
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())

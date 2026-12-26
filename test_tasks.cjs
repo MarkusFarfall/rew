@@ -104,3 +104,42 @@ assert(sensitive("MCP-CONNECT https://example.invalid"));
 assert(sensitive("sk-example-placeholder"));
 assert.equal(cost("claude-haiku-5-5", 1500, 250), 0.000275);
 assert.equal(cost("glm-5.3-flash", 1500, 250), 0.00035);
+const plan = Object.fromEntries(
+  [
+    "goal",
+    "priority",
+    "steps",
+    "checks",
+    "reason",
+    "strategy",
+    "scope",
+    "conflicts",
+  ].map((k) => [k, "test " + k]),
+);
+assert.deepEqual(
+  parseHints(
+    JSON.stringify({
+      editor: "unity",
+      mode: "edit",
+      skills: ["unity-urp"],
+      plan,
+    }),
+    fixed,
+  ).plan,
+  plan,
+);
+assert.throws(() =>
+  parseHints(
+    JSON.stringify({
+      editor: "unity",
+      mode: "edit",
+      skills: ["unity-urp", "unity-hdrp"],
+    }),
+    fixed,
+  ),
+);
+assert(
+  JSON.stringify(requestFor(fixed, "glm-5.3-flash", "scene mock")).includes(
+    "scene mock",
+  ),
+);

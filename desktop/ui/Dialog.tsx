@@ -29,6 +29,13 @@ type Thread = {
     files?: string[];
     requirements?: string[];
   };
+  timeline?: {
+    rev: number;
+    ts: number;
+    state: string;
+    verified: string;
+    next: string;
+  }[];
   messages: Message[];
   pending: number[];
 };
@@ -47,24 +54,65 @@ function Preview({ name }: { name: string }) {
     />
   ) : null;
 }
-export function Updates() {
+export function Updates({ running }: { running: boolean }) {
+  const [error, fail] = useState(""),
+    [busy, wait] = useState(false);
   const [v, set] = useState("");
   useEffect(() => {
     call<string>("updates")
       .then((x) => set(x || ""))
       .catch(() => {});
   }, []);
-  return v && v.localeCompare("3.0.0", undefined, { numeric: true }) > 0 ? (
+  return typeof v === "string" &&
+    v &&
+    v.localeCompare("3.1.0", undefined, { numeric: true }) > 0 ? (
     <p className="warn">
-      Доступна Studio {v} · GitHub / MarkusFarfall / rew / Releases
+      Доступна Studio {v}{" "}
+      {running ? (
+        "· Сначала остановите мост"
+      ) : (
+        <button
+          disabled={busy}
+          onClick={async () => {
+            if (
+              !window.confirm(
+                "Скачать и проверить обновление, скопировать Workspace и закрыть Studio для установки?",
+              )
+            )
+              return;
+            wait(true);
+            try {
+              await call("upgrade", { version: v });
+            } catch (e) {
+              fail(String(e));
+              wait(false);
+            }
+          }}
+        >
+          {busy ? "Подготовка…" : "Обновить"}
+        </button>
+      )}{" "}
+      {error}
     </p>
   ) : null;
 }
-export default function Dialog({ start }: { start: () => void }) {
+export default function Dialog({
+  start,
+  focus,
+  onSelect,
+  seen,
+}: {
+  start: () => void;
+  focus: string;
+  onSelect: (id: string) => void;
+  seen: (id: string, n: number) => void;
+}) {
+  const [tab, view] = useState("Диалог"),
+    [search, filter] = useState("");
   const [list, set] = useState<
       { project: string; title: string; state: string }[]
     >([]),
-    [id, select] = useState(""),
+    [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
     [kind, pick] = useState("message"),
     [text, write] = useState(""),
@@ -109,7 +157,14 @@ export default function Dialog({ start }: { start: () => void }) {
   const messages = t?.messages || [];
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [messages.at(-1)?.seq, id]);
+  }, [messages.at(-1)?.seq, id, tab]);
+  const latest = Math.max(
+    0,
+    ...messages.filter((m) => !kinds[m.kind]).map((m) => m.seq),
+  );
+  useEffect(() => {
+    if (tab === "Диалог" && !document.hidden) seen(id, latest);
+  }, [id, latest, tab]);
   const body =
     text.trim() ||
     (["message", "change", "urgent"].includes(kind) ? "" : kinds[kind]);
@@ -151,23 +206,41 @@ export default function Dialog({ start }: { start: () => void }) {
         </div>
       ) : (
         <>
-          <select
-            aria-label="Задача для диалога"
-            value={id}
-            disabled={busy}
-            onChange={(e) => {
-              select(e.target.value);
-              write("");
-              pick("message");
-              fail("");
-            }}
-          >
-            {list.map((r) => (
-              <option key={r.project} value={r.project}>
-                {r.title} · {r.project}
-              </option>
-            ))}
-          </select>
+          <div className="task-choice">
+            <input
+              placeholder="Фильтр задач"
+              value={search}
+              onChange={(e) => filter(e.target.value)}
+            />
+            <select
+              aria-label="Задача для диалога"
+              value={id}
+              disabled={busy}
+              onChange={(e) => {
+                select(e.target.value);
+                onSelect(e.target.value);
+                view("Диалог");
+                write("");
+                pick("message");
+                fail("");
+              }}
+            >
+              {list
+                .filter(
+                  (r) =>
+                    r.project === id ||
+                    [r.title, r.project]
+                      .join(" ")
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
+                )
+                .map((r) => (
+                  <option key={r.project} value={r.project}>
+                    {r.title} · {r.project}
+                  </option>
+                ))}
+            </select>
+          </div>
           {t && (
             <>
               <details>
@@ -195,78 +268,131 @@ export default function Dialog({ start }: { start: () => void }) {
                   ) : null;
                 })}
               </details>
-              <div ref={feed} className="mail">
-                {!messages.length && (
-                  <p>
-                    Агент проверяет сообщения после команд. Во время рендера
-                    ответ может задержаться. Закрытый чат не получает
-                    уведомлений.
-                  </p>
-                )}
-                {messages.map((m) => {
-                  const user = !!kinds[m.kind];
-                  return (
-                    <div key={m.seq} className={user ? "mine" : ""}>
-                      <small>
-                        {user
-                          ? "Вы · " + kinds[m.kind]
-                          : m.parent
-                            ? "Ответ на №" + m.parent
-                            : "Агент"}{" "}
-                        · {new Date(m.created * 1000).toLocaleTimeString("ru")}{" "}
-                        {user && " · №" + m.seq}
-                      </small>
-                      <div>{m.body}</div>
-                      {m.kind === "image" && <Preview name={m.body} />}
-                      {user && (
-                        <small>
-                          {messages.some((x) => x.parent === m.seq)
-                            ? "Получен ответ"
-                            : m.delivered
-                              ? "Доставлено клиенту"
-                              : "В очереди"}
-                        </small>
-                      )}
-                    </div>
-                  );
-                })}
+              <div className="switcher">
+                {["Диалог", "Этапы", "Превью"].map((label) => (
+                  <button
+                    key={label}
+                    aria-pressed={label === tab}
+                    onClick={() => view(label)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              {["prepared", "active"].includes(t.data.state) ? (
-                <>
-                  <div className="controls">
-                    {Object.entries(kinds).map(([v, n]) => (
-                      <button
-                        key={v}
-                        disabled={busy}
-                        aria-pressed={kind === v}
-                        onClick={() => pick(v)}
-                      >
-                        {n}
-                      </button>
+              {tab === "Этапы" ? (
+                <div className="timeline">
+                  {t.timeline?.map((r) => (
+                    <article key={r.rev}>
+                      <time>
+                        v{r.rev} · {new Date(r.ts / 1e6).toLocaleString("ru")}
+                      </time>
+                      <h3>{String(r.verified || "Начало работы")}</h3>
+                      <p>{String(r.next || "")}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : tab === "Превью" ? (
+                <div className="shots">
+                  {!messages.some((m) => m.kind === "image") && (
+                    <p>
+                      Запросите превью в диалоге. Агент должен отправить
+                      изображение через session image.
+                    </p>
+                  )}
+                  {messages
+                    .filter((m) => m.kind === "image")
+                    .reverse()
+                    .map((m) => (
+                      <figure key={m.seq}>
+                        <Preview name={m.body} />
+                        <figcaption>
+                          {m.body} ·{" "}
+                          {new Date(m.created * 1000).toLocaleString("ru")}
+                        </figcaption>
+                      </figure>
                     ))}
-                  </div>
-                  <div className="compose">
-                    <textarea
-                      disabled={busy}
-                      maxLength={2400}
-                      placeholder="Сообщение агенту · Ctrl + Enter"
-                      value={text}
-                      onChange={(e) => write(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.ctrlKey && e.key === "Enter") send();
-                      }}
-                    />
-                    <button disabled={!body || busy} onClick={send}>
-                      Отправить
-                    </button>
-                  </div>
-                  <small>
-                    Команды выполняет агент при следующей проверке. После паузы
-                    может потребоваться новый чат через «Мои работы».
-                  </small>
-                </>
+                </div>
               ) : (
-                <p>Сессия закрыта. Продолжение доступно в «Моих работах».</p>
+                <>
+                  <div ref={feed} className="mail">
+                    {!messages.length && (
+                      <p>
+                        Агент проверяет сообщения после команд. Во время рендера
+                        ответ может задержаться. Закрытый чат не получает
+                        уведомлений.
+                      </p>
+                    )}
+                    {messages.map((m) => {
+                      const user = !!kinds[m.kind];
+                      return (
+                        <div key={m.seq} className={user ? "mine" : ""}>
+                          <small>
+                            {user
+                              ? "Вы · " + kinds[m.kind]
+                              : m.parent
+                                ? "Ответ на №" + m.parent
+                                : "Агент"}{" "}
+                            ·{" "}
+                            {new Date(m.created * 1000).toLocaleTimeString(
+                              "ru",
+                            )}{" "}
+                            {user && " · №" + m.seq}
+                          </small>
+                          <div>{m.body}</div>
+                          {m.kind === "image" && <Preview name={m.body} />}
+                          {user && (
+                            <small>
+                              {messages.some((x) => x.parent === m.seq)
+                                ? "Получен ответ"
+                                : m.delivered
+                                  ? "Доставлено клиенту"
+                                  : "В очереди"}
+                            </small>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {["prepared", "active"].includes(t.data.state) ? (
+                    <>
+                      <div className="controls">
+                        {Object.entries(kinds).map(([v, n]) => (
+                          <button
+                            key={v}
+                            disabled={busy}
+                            aria-pressed={kind === v}
+                            onClick={() => pick(v)}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="compose">
+                        <textarea
+                          disabled={busy}
+                          maxLength={2400}
+                          placeholder="Сообщение агенту · Ctrl + Enter"
+                          value={text}
+                          onChange={(e) => write(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.ctrlKey && e.key === "Enter") send();
+                          }}
+                        />
+                        <button disabled={!body || busy} onClick={send}>
+                          Отправить
+                        </button>
+                      </div>
+                      <small>
+                        Команды выполняет агент при следующей проверке. После
+                        паузы может потребоваться новый чат через «Мои работы».
+                      </small>
+                    </>
+                  ) : (
+                    <p>
+                      Сессия закрыта. Продолжение доступно в «Моих работах».
+                    </p>
+                  )}
+                </>
               )}
             </>
           )}

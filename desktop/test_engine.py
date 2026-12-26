@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v9.0.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v9.1.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -128,6 +128,10 @@ with tempfile.TemporaryDirectory() as t:
                             )
                         assert token not in json.dumps(item)
                     assert not ask("trace", clear=True)
+                    snap=ask("snapshot",editors=["unity","blender"])
+                    print("Snapshot fields", {k:list(v) for k,v in snap.items()})
+                    ask("alerts",enabled=False)
+                    assert "objects" in snap["blender"] and "name" in snap["unity"]
                     import zipfile
                     client = Path(t) / "client"
                     with zipfile.ZipFile(env["STUDIO_AGENT"]) as archive:
@@ -156,6 +160,8 @@ with tempfile.TemporaryDirectory() as t:
                     for op in ("mark", "finish"):
                         cli("session", op, "-", stdin=json.dumps(dict(verified="scene inspected", next="none")))
                     assert ask("summary", id="plane")["data"]["verified"] == "scene inspected"
+                    assert any(a["reply"] for a in ask("activity"))
+                    assert len(ask("dialog",id="plane")["timeline"])>=4
                     print("Client resume OK")
                 body = dict(
                     op="save",

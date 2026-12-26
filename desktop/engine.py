@@ -476,6 +476,17 @@ def command(q):
     action = q["action"]
     if action in ("nyx_save", "nyx_read", "nyx_delete"):
         return nyx_key(q)
+    import services
+    if action=="snapshot":
+        if not active():raise ValueError("Сначала запустите мост")
+        return services.read_context(mcp,base(),cfg["token"],q["editors"])
+    if action=="activity":
+        return [] if legacy else services.activity(DB)
+    if action=="alerts":
+        return services.configure_alerts(DB,q.get("enabled") is True)
+    if action=="upgrade":
+        if active() or legacy:raise ValueError("Сначала остановите мост")
+        return services.upgrade(q["version"],AGENT.parents[2],ROOT)
     if action == "updates":
         if not shutil.which("gh"):
             return ""
@@ -488,7 +499,9 @@ def command(q):
         import dialog
         if legacy or not DB.exists():
             raise ValueError("Диалог доступен на собственном мосте Studio 3")
-        return dialog.studio(DB,q)
+        info=dialog.studio(DB,q)
+        info["timeline"]=services.timeline(DB,q["id"])
+        return info
     if action == "trace":
         return trace_feed.query(q)
     if action == "status":

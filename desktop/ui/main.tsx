@@ -27,8 +27,10 @@ import { TaskSource } from "../../src/tasks";
 import { call, Status, stamp } from "./api";
 import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
-import Dialog,{Updates} from "./Dialog";
-import {MessageCircle} from "lucide-react";
+import "./workspace.css";
+import { Desk, useTasks } from "./Desk";
+import Dialog, { Updates } from "./Dialog";
+import { MessageCircle } from "lucide-react";
 
 const Builder = lazy(() => import("./builder"));
 const pages = [
@@ -168,6 +170,8 @@ function Editor({ name, s }: { name: string; s: Status }) {
   );
 }
 function App() {
+  const desk = useTasks();
+  const [focus, focusTask] = useState("");
   const [manual, setManual] = useState(false);
   const [source, link] = useState<TaskSource>();
   const [s, set] = useState<Status>(),
@@ -263,6 +267,9 @@ function App() {
       >
         <Icon />
         {label}
+        {i === 7 && desk.unread.length > 0 && (
+          <b className="count">{desk.unread.length}</b>
+        )}
       </button>
     );
   };
@@ -277,15 +284,15 @@ function App() {
           Bridge Studio
         </div>
         <small>Рабочее место</small>
-        {[0, 7, 1, 2, 3].map(nav)}
+        {[4, 0, 7, 1].map(nav)}
         <small>Инструменты</small>
-        {[4, 5].map(nav)}
+        {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "9.0"}
-          <span>v3.0</span>
+          MCP Bridge {external ? s.version : "9.1"}
+          <span>v3.1</span>
         </div>
       </aside>
       <main>
@@ -317,7 +324,7 @@ function App() {
             </button>
           )}
         </header>
-        <Updates/>
+        <Updates running={!!s.active} />
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
           <section>
@@ -385,6 +392,13 @@ function App() {
               <Editor s={s} name="Blender" />
               <Editor s={s} name="Unity" />
             </div>
+            <Desk
+              model={desk}
+              open={(id) => {
+                focusTask(id);
+                go(7);
+              }}
+            />
             <div className="grid lower">
               <div>
                 <div className="heading">
@@ -448,7 +462,17 @@ function App() {
               Порт {s.port}
             </footer>
           </section>
-        ) : page === 7 ? <Dialog start={()=>{setManual(false);go(4)}}/> : page === 6 ? (
+        ) : page === 7 ? (
+          <Dialog
+            focus={focus}
+            onSelect={focusTask}
+            seen={desk.seen}
+            start={() => {
+              setManual(false);
+              go(4);
+            }}
+          />
+        ) : page === 6 ? (
           <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
@@ -462,7 +486,8 @@ function App() {
           />
         ) : null}
         <div hidden={page !== 4 || manual}>
-          <NewTask vault={call}
+          <NewTask
+            vault={call}
             key={source?.id + ":" + source?.rev}
             desktop
             source={source}

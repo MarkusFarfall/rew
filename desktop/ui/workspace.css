@@ -1,0 +1,275 @@
+.desk {
+  margin-top: 24px;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.desk-head,
+.switcher,
+.task-choice,
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.desk-head h2 {
+  flex: 1;
+}
+.filters {
+  margin: 16px 0;
+}
+.filters label {
+  margin-left: auto;
+  color: var(--muted);
+}
+.filters input,
+.task-choice input {
+  width: 160px;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+}
+.desk button,
+.switcher button {
+  font-size: 13px;
+  border-radius: 9px;
+}
+.desk button[aria-pressed="true"],
+.switcher button[aria-pressed="true"],
+.newtask button[aria-pressed="true"],
+.conversation .controls [aria-pressed="true"] {
+  background: #28bda51a;
+  color: var(--accent);
+  border-color: #26c6a077;
+}
+.tasks {
+  max-height: 300px;
+  overflow: auto;
+}
+.tasks button {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr) 22px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  padding: 14px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.tasks button:hover {
+  background: var(--high);
+}
+.tasks b,
+.tasks p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.tasks b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.tasks span {
+  color: var(--accent);
+  font-size: 12px;
+}
+.tasks p {
+  font-size: 12px;
+  margin: 3px 0 0;
+}
+.count {
+  background: var(--accent);
+  border-radius: 12px;
+  color: var(--bg);
+  font-size: 11px;
+  margin-left: auto;
+  padding: 1px 6px;
+}
+.task-choice select {
+  flex: 1;
+  min-width: 215px;
+}
+.timeline article {
+  position: relative;
+  padding: 0 12px 26px 26px;
+  border-left: 2px solid var(--border);
+  margin-left: 9px;
+}
+.timeline article:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dim);
+  position: absolute;
+  left: -6px;
+  top: 6px;
+}
+.timeline article:first-child:before {
+  background: var(--accent);
+  box-shadow: 0 0 0 5px #25bf9620;
+}
+.timeline time {
+  font-size: 12px;
+}
+.timeline h3 {
+  margin: 6px 0;
+}
+.shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+.shots figure {
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 0;
+}
+.shots img {
+  margin: auto;
+  border-radius: 8px;
+}
+.shots figcaption {
+  font-size: 12px;
+  margin: 10px;
+  color: var(--muted);
+}
+:root:not([data-theme="light"]) {
+  --bg: #0e1419;
+  --side: #10191f;
+  --high: #202f38;
+  --panel: #172229;
+  --border: #2a3943;
+  --text: #eef6f7;
+  --muted: #a2b5bf;
+  --accent: #70dfca;
+  --dim: #8ba3ae;
+  --violet: #24baa2;
+}
+:root[data-theme="light"] {
+  --bg: #f4f8f8;
+  --high: #e9f4f3;
+  --border: #dae6e4;
+  --accent: #007865;
+  --violet: #138674;
+}
+aside {
+  overflow: auto;
+  padding: 0 12px;
+  flex-basis: 205px;
+}
+aside .brand {
+  font-size: 17px;
+}
+aside .brandmark,
+button.primary,
+.newtask button.nyx-run,
+.compose button {
+  background: #087e70;
+  color: white;
+  box-shadow: none;
+  border-color: #30ac96;
+}
+aside button.active,
+button.chosen {
+  background: #30b89d19;
+  border-color: #30b89d24;
+}
+aside button {
+  padding: 11px 13px;
+  border-radius: 11px;
+}
+aside small {
+  margin-top: 17px;
+}
+header {
+  height: 68px;
+}
+.hero {
+  background:
+    radial-gradient(ellipse at 86% 28%, #105a55, transparent 58%),
+    linear-gradient(110deg, #142932, #14232b);
+  border: 1px solid #2a524e;
+  border-radius: 17px;
+}
+.hero .wave {
+  filter: hue-rotate(-90deg);
+  opacity: 0.55;
+}
+.hero h2 {
+  font-size: 28px;
+  letter-spacing: -0.7px;
+  color: #effffd;
+}
+.hero .heroinner {
+  padding: 18px 24px;
+}
+.hero .line {
+  margin-top: 10px;
+}
+.hero p {
+  min-height: 0;
+  color: #d0dfdf;
+  max-width: 65%;
+}
+.conversation small {
+  margin: 3px 0;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0.1px;
+}
+.mail .mine {
+  background: #1ab3941c;
+  border: 1px solid #1ab39436;
+}
+.conversation details {
+  padding: 12px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.conversation summary {
+  font-weight: 600;
+}
+.conversation details p {
+  margin: 7px 0;
+}
+.mail {
+  height: clamp(170px, calc(100vh - 465px), 720px);
+}
+@media (max-height: 700px) {
+  aside button {
+    padding: 8px 13px;
+  }
+  .brand {
+    margin-top: 14px;
+  }
+  aside small {
+    margin-top: 9px;
+  }
+  .version {
+    padding: 10px 6px;
+  }
+  header {
+    height: 54px;
+  }
+  .conversation {
+    gap: 8px;
+  }
+}
+@media (min-width: 1450px) {
+  .desk {
+    padding: 24px;
+  }
+  .tasks button {
+    padding: 18px 10px;
+  }
+}

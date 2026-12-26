@@ -13,8 +13,55 @@ export function usePlanner(
     [busy, setBusy] = useState(false),
     [result, save] = useState<Result>(),
     [error, fail] = useState("");
+  const [context, describe] = useState(""),
+    [reading, read] = useState(false);
+  const [origin, remember] = useState("");
+  const sourceKey = JSON.stringify(spec.source) || "";
+  const visible = sourceKey === origin ? context : "";
+  const changeContext = (v: string) => {
+    remember(sourceKey);
+    describe(v.slice(0, 4000));
+  };
+  async function snapshot() {
+    if (!vault) return;
+    read(true);
+    fail("");
+    try {
+      const data: any = await vault("snapshot", {
+        editors:
+          spec.engine === "unity" || spec.engine === "blender"
+            ? [spec.engine]
+            : ["unity", "blender"],
+      });
+      if (spec.source) {
+        const prev: any = await vault("load", spec.source);
+        data.previous = {
+          verified: prev.data.verified,
+          next: prev.data.next,
+          issues: prev.data.issues,
+        };
+      }
+      changeContext(JSON.stringify(data, null, 2));
+    } catch {
+      fail("Проверьте мост и доступность исходной работы.");
+    } finally {
+      read(false);
+    }
+  }
   const controller = useRef<AbortController | null>(null);
-  const signature = JSON.stringify([spec.task, spec.engine, spec.mode, choice]);
+  const signature = JSON.stringify([
+    spec.task,
+    spec.engine,
+    spec.mode,
+    spec.quality,
+    spec.freedom,
+    spec.save,
+    spec.web,
+    spec.paid,
+    visible,
+    sourceKey,
+    choice,
+  ]);
   const current = result?.signature === signature ? result : undefined;
   useEffect(() => {
     fail("");
@@ -62,7 +109,7 @@ export function usePlanner(
     setBusy(true);
     fail("");
     try {
-      const data = await analyze(spec, choice, key.trim(), c.signal);
+      const data = await analyze(spec, choice, key.trim(), c.signal, visible);
       if (!c.signal.aborted) save({ ...data, signature });
     } catch (e) {
       if (!c.signal.aborted || c.signal.reason === "timeout")
@@ -94,6 +141,37 @@ export function usePlanner(
             Nyxos получит текст задачи, режим, редактор и каталог навыков.
             Уберите секреты из описания. Отправка только по кнопке ниже.
           </p>
+          <div className="nt-plan">
+            {vault && (
+              <button disabled={busy || reading} onClick={snapshot}>
+                {reading
+                  ? "Читаю сцену…"
+                  : "Получить контекст редактора" +
+                    (spec.source ? " и прошлой работы" : "")}
+              </button>
+            )}
+            <label>
+              Контекст проекта · необязательно
+              <textarea
+                maxLength={4000}
+                rows={visible ? 5 : 1}
+                value={visible}
+                placeholder="Версии, открытая сцена, особенности проекта…"
+                onChange={(e) => changeContext(e.target.value)}
+              />
+            </label>
+            {visible && (
+              <>
+                <p>
+                  Этот текст уйдёт в Nyxos вместе с заданием. Проверьте имена и
+                  удалите лишнее.
+                </p>
+                <button onClick={() => changeContext("")}>
+                  Очистить контекст
+                </button>
+              </>
+            )}
+          </div>
           <div className="nyx-key">
             <input
               type="password"
@@ -125,7 +203,9 @@ export function usePlanner(
             <button
               className="nyx-run"
               onClick={run}
-              disabled={busy || !key.trim() || !spec.task || !!current}
+              disabled={
+                reading || busy || !key.trim() || !spec.task || !!current
+              }
             >
               {busy
                 ? "Подбираю…"
@@ -138,7 +218,8 @@ export function usePlanner(
                 ? current.bill == null
                   ? "Nyxos не сообщил расход токенов"
                   : "По токенам ≈ $" + current.bill.toFixed(6)
-                : "Один подбор ≈ $" + estimate(spec, choice).toFixed(6)}
+                : "Один подбор ≈ $" +
+                  estimate(spec, choice, visible).toFixed(6)}
             </small>
           </div>
           {error && (
@@ -154,7 +235,16 @@ export function usePlanner(
               <p>{current.hints.skills.join(" · ")}</p>
               {current.hints.plan &&
                 (
-                  ["goal", "priority", "steps", "checks", "reason"] as const
+                  [
+                    "goal",
+                    "priority",
+                    "steps",
+                    "checks",
+                    "reason",
+                    "scope",
+                    "conflicts",
+                    "strategy",
+                  ] as const
                 ).map((field, i) => (
                   <label key={field}>
                     {
@@ -164,6 +254,9 @@ export function usePlanner(
                         "Порядок работы",
                         "Как проверить",
                         "Почему эти навыки",
+                        "Сложность и объём",
+                        "Противоречия и решения",
+                        "Стратегия выполнения",
                       ][i]
                     }
                     <textarea

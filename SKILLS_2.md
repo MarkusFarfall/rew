@@ -1,0 +1,124 @@
+# Skills 2.0
+
+| ID | Stage | Prerequisite | Procedure |
+|---|---|---|---|
+| blender-modeler | build |  | Block silhouette against scale references, refine functional parts from large to small and compare front, side and three-quarter views. |
+| blender-hardsurface-modeling | build |  | Place panel splits at assembly joints. Test bevel width against the thinnest wall and check grazing reflections after booleans. |
+| blender-sculpting | build |  | Establish primary volumes on a duplicate before remesh. Protect UVs and shape keys on the source and inspect planes in clay. |
+| mesh-editing-and-bmesh | build |  | Match edit/object mode BMesh ownership. Rebuild lookup tables after topology changes and update the mesh before measuring normals. |
+| blender-exploded | build |  | Store assembled transforms. Separate parts along plausible assembly axes in an independent view and verify exact reassembly. |
+| blender-slices | build |  | Intersect copies with evenly spaced planes, label cross sections and inspect closed contours at the ends. |
+| blender-pbr-materials | finish |  | Wire verified maps to the target shader. Keep color and scalar data distinct, unpack packed channels and check normal orientation. |
+| blender-material-surfacing | finish |  | Separate substrate, finish and decals. Use masks tied to manufacture and contact, then inspect transitions at actual camera distance. |
+| authoring-realistic-3d-materials | finish |  | Match measured scale and reflectance references. Compare clean versus worn regions and limit wear to plausible handling zones. |
+| procedural-materials-and-shaders | finish |  | Build a reusable coordinate chain. Expose scale and seed and test a transformed second object for stretching. |
+| blender-jewels | finish |  | Set stone dimensions and facet angles before transmission. Inspect internal reflections and avoid clipped highlights at the crown. |
+| blender-environment-kits | build |  | Make a reusable kit with consistent pivots. Scatter with slope and exclusion masks and inspect repeated silhouettes from camera. |
+| blender-scene-setup | build |  | Record units, collections, active camera and dirty state. Scope changes to a named collection and preserve the original view layer. |
+| blender-architecture | build |  | Block floor plan at human scale. Align openings, wall reveals and circulation before adding repeated trim. |
+| blender-modular-level | build |  | Snap modules to a common increment. Test corner, doorway and end cap connections under rotation. |
+| blender-lighting-lookdev | finish |  | Balance key, fill and edge separation on neutral materials before final surfacing. Compare exposure across shots. |
+| blender-camera-framing | finish |  | Project subject bounds into the delivery frame. Test headroom, safe areas and near clipping across animated extremes. |
+| blender-lighting-analysis | finish |  | Compare neutral clay and final material passes under identical exposure to isolate lighting defects before editing shaders. |
+| blender-product | finish |  | Shape long reflections with area lights and flags. Keep branding legible and ground the object with a contact shadow. |
+| blender-boards | inspect |  | Map each story beat to a frame, shot duration and transition. Check screen direction in a contact sheet. |
+| blender-video-editing | build |  | Conform frame rates and source ranges, assemble strips without gaps and check first and last frame of every cut. |
+| blender-director | build |  | Lock shot intent and blocking before lens moves. Track continuity of props, eyelines and action across cuts. |
+| blender-compositing | build |  | Branch from the existing composite graph. Verify alpha handling and compare bypassed output at identical exposure. |
+| blender-rendering | finish |  | Measure a cropped proof render. Estimate full frame cost from it and validate output paths and first saved image before batch. |
+| blender-animation | build |  | Block key poses, then refine timing and arcs. Compare contact frames and root drift before polishing secondary motion. |
+| blender-loop-motion | build | blender-animation | Match endpoint pose and velocity. Exclude the duplicate last sample and inspect two consecutive cycles. |
+| blender-sprite-sheet | build | blender-animation | Lock camera and pivot. Crop to a shared transparent canvas and verify frame order, edge padding and playback speed. |
+| blender-character-rigging | build |  | Fit joint centers before binding. Inspect bends under extreme poses and keep animator controls separate from deform bones. |
+| blender-game-character | build |  | Set character scale, root and bind pose. Test skin weights, bone budget and clip names in the intended runtime. |
+| blender-facial-shapekeys | build | blender-modeler | Keep basis topology fixed. Test isolated left/right keys, combinations and neutral reset for eye and lip intersections. |
+| blender-clothing | finish |  | Fit seams and clearance around joints. Check garment thickness in a crouch before adding surface folds. |
+| blender-hair-grooming | finish |  | Bind guides to the scalp. Test root attachment in motion and compare silhouette at near and far distance. |
+| blender-clothlab | finish |  | Pin only attachment regions. Simulate a short collision sweep before increasing solver steps or baking cloth. |
+| blender-simulation | finish |  | Match solver scale and initial conditions. Test start, collision and rest states in an isolated cache. |
+| blender-weather-fx | finish |  | Coordinate wind, precipitation and wet surfaces. Match drop speed to shutter duration and check foreground readability. |
+| blender-geometry-nodes | build |  | Trace geometry and field domains independently. Expose stable controls and inspect each branch with empty input. |
+| geometry-nodes-python | build | blender-geometry-nodes | Check node type and socket availability at runtime. Create a version-compatible interface and reuse the intended group on rerun. |
+| blender-cables | build |  | Route curves through attachment points with clearance. Inspect bend radius, sag and twist at both connectors. |
+| blender-stylized-npr | finish |  | Choose tonal bands from value studies. Test transitions on rotating surfaces under the actual render engine. |
+| blender-ink | finish |  | Separate silhouette and crease lines. Test line width at final resolution and watch for temporal popping. |
+| blender-paper | finish |  | Build layered cut shapes with small physical offsets. Check cast shadows and avoid coplanar flicker. |
+| blender-game-optimization | finish |  | Measure visible triangles, batches and texture memory. Compare LOD silhouettes at transition distance before reducing further. |
+| blender-retopology-uv | build |  | Route edge loops through deforming regions. Check seams, texel density, padding and unintended overlaps. |
+| blender-texture-baking | finish | blender-retopology-uv | Pair source and target by stable names. Test cage projection on a difficult corner and inspect seams before final bake. |
+| blender-addon-development | build |  | Register dependencies in order and unregister in reverse. Test reload and undo without orphan handlers. |
+| blender-pipeline-automation | build |  | Use explicit input manifests and separate outputs. Dry-run selection and test rerun idempotency on a small subset. |
+| porting-to-blender-5 | build |  | Probe installed Blender version and failing symbols. Isolate compatibility shims and regression-test both supported branches where available. |
+| blender-asset-qa | verify |  | Review scale, surface, naming and delivery constraints. Rank visible defects before internal cleanup. |
+| blender-geometry-validation | verify |  | Inspect evaluated and base meshes separately. Distinguish intentional open surfaces from accidental holes and loose elements. |
+| blender-qc-audit | verify |  | Collect a reproducible baseline and rerun the same measurements after repair. Explain any intentional exceptions. |
+| bridge-blender-qc | verify |  | Use client qc in memory. Only opt into reports or simulated frame sampling with permission and verify warnings visually. |
+| blender-mcp | inspect |  | Discover live Blender tools and verify active scene through a read before sending scoped code. |
+| blender-core | inspect |  | Record mode, selection and active object. Prefer data operations and restore context after scoped actions. |
+| blender-gaussian-splats | build |  | Inspect capture bounds, attributes and point budget on a subset. Keep original splat data intact while trimming. |
+| blender-to-unity | finish | blender-export-pipelines | Compare source dimensions with a known Unity reference. Validate hierarchy, clips, normals and materials on a test import. |
+| blender-export-pipelines | finish |  | Export only selected deliverables to a new path. Reopen in an isolated reader and verify dependencies. |
+| engine-export-presets | finish |  | Choose destination-specific axes, units and animation settings. Validate with an asymmetric marker before batch export. |
+| unity-ui-ugui | build |  | Inspect existing Canvas scaler and EventSystem. Anchor to safe regions and test raycast blocking. Skip uGUI for UI Toolkit. |
+| unity-visual-first | inspect |  | Capture the current game view. Establish spacing and contrast at actual display size and compare before and after. |
+| unity-locale | build |  | Use stable localization keys, test long strings and missing glyphs, then switch locales without reloading. |
+| unity-sprite-motion | finish | unity-animation | Animate a visual child independently of hit geometry. Combine idle motion, click anticipation, recovery and rapid-click handling. |
+| unity-animation | finish |  | Inspect animator parameters and layers. Exercise interrupted transitions and verify state reset after pooling. |
+| unity-atlas | finish |  | Group sprites by loading lifetime. Inspect mip bleed, padding and resident texture size after packing. |
+| unity-script-architecture | build |  | Separate domain state from presentation. Bind events symmetrically and verify one callback after repeated activation. |
+| unity-serialized-data | build |  | Preserve existing field values, GUIDs and references. Test migration on an existing serialized instance. |
+| unity-prefabs | build |  | Determine source versus instance ownership. Apply only intended overrides and compare a second instance. |
+| unity-vfx | finish |  | Bind bursts to actual events, cap concurrent emitters and recycle after particle expiry. |
+| unity-lighting-vfx | finish |  | Match effect brightness to scene exposure and inspect transient light cost when several effects overlap. |
+| unity-graphics | finish |  | Inventory supported shader features on the target device. Verify batching and texture formats in the running scene. |
+| unity-rendering | build |  | Trace active quality level to pipeline asset and renderer. Preserve the active pipeline and choose compatible passes. |
+| unity-urp | build | unity-rendering | Use existing URP renderer data. Check depth and opaque texture dependencies and camera stack ordering. |
+| unity-hdrp | build | unity-rendering | Use the active HDRP volume hierarchy. Check physical light units and per-camera exposure overrides. |
+| unity-stylized | build |  | Quantize light and simplify shapes consistently. Check outline stability and shadows at target resolution. |
+| unity-project-structure | build |  | Locate entry scene, assemblies and conventions. Extend existing folders without moving GUID-linked assets. |
+| unity-scene-loading | build |  | Define ownership across scene transitions. Test additive load, unload and duplicate persistent managers. |
+| unity-checkpoints | build | unity-savegame | Store a safe respawn transform and checkpoint state. Test death during activation and repeated respawn. |
+| unity-savegame | build |  | Version save records and validate before replacing. Test missing, older and corrupt data using disposable saves. |
+| unity-progression | build |  | Model unlock conditions explicitly. Test boundary XP, repeated rewards and restored progression. |
+| unity-physics-2d | build |  | Use 2D physics components and layers only for the 2D simulation. Test fast bodies, triggers and slopes. |
+| unity-platformer | build | unity-physics-2d | Tune jump height, coyote time and input buffer together. Test ledges, ceilings and moving platforms. |
+| unity-tiles | build |  | Set tile grid and palette scale before painting. Verify collider seams and corner traversal. |
+| unity-pixel | build |  | Align pixels per unit, orthographic scale and filtering. Check motion at integer and fractional zoom. |
+| unity-parallax | build |  | Compute layer offsets from a stable camera origin. Test wrapping, teleports and aspect changes. |
+| unity-physics-movement | build |  | Choose one motion authority. Sample input separately from physics and test collisions at several frame rates. |
+| unity-third-person | build |  | Resolve orbit occlusion and shoulder offset. Verify facing during movement and target lock. |
+| unity-first-person | build |  | Separate yaw and pitch, clamp vertical rotation and restore cursor capture after menus. |
+| unity-isometric | build |  | Project input to ground axes and resolve sorting by depth. Test tall occluders and diagonal paths. |
+| unity-topdown | build |  | Map pointer or stick direction to the play plane. Test dead zones and normalized diagonals. |
+| unity-planar-3d | build |  | Constrain depth while preserving 3D contacts. Test knockback and camera alignment along the playable plane. |
+| unity-worldbuilding | build |  | Block landmarks and sight lines around traversal. Walk the critical route before adding decoration. |
+| unity-terrain | build |  | Choose terrain resolution from world size. Check neighboring height edges, layer blends and vegetation distances. |
+| unity-navmesh | build | unity-worldbuilding | Match agent dimensions to walkable clearances. Test disconnected islands, dynamic obstacles and unreachable destinations. |
+| unity-combat-system | build |  | Define windup, active and recovery windows. Deduplicate damage per swing and test simultaneous hits. |
+| unity-abilities | build | unity-combat-system | Separate ability definitions from runtime cooldowns. Test cancellation, resource refunds and target loss. |
+| unity-boss | build | unity-combat-system | Gate phase transitions atomically. Check telegraph readability and death during a phase switch. |
+| unity-inventory | build |  | Keep item definitions separate from stacks. Test split, merge, full capacity and persistence. |
+| unity-quests | build | unity-objectives | Model prerequisites and terminal states. Test out-of-order events and idempotent rewards. |
+| unity-objectives | build |  | Track progress by stable event identity. Verify UI counters after reload and avoid duplicate increments. |
+| unity-economy | build |  | Apply cost and reward atomically. Test insufficient funds, repeated purchase and rounding. |
+| unity-rpg | build |  | Separate base stats and temporary modifiers. Test equip order, stacking and derived values after load. |
+| unity-vehicle | build |  | Set mass distribution and traction from scale. Test braking, steering at speed and recovery after rollover. |
+| unity-strategy | build |  | Separate selection from orders. Test group paths, invalid targets and command cancellation. |
+| unity-roguelike | build |  | Record seed and isolate run state from meta progression. Verify generated routes reach an exit. |
+| unity-survival | build |  | Balance resource drains against available pickups. Check recovery from low resources and time scaling. |
+| unity-puzzles | build |  | Represent puzzle state independently of visuals. Verify solvability, reset and repeated interactions. |
+| unity-coop | build |  | Identify authority and player ownership. Test simultaneous interaction, late entry and disconnect where supported. |
+| unity-desktop | build |  | Check resolution transitions, cursor capture, focus loss and keyboard navigation on desktop. |
+| unity-android | build | unity-touch | Budget memory and draw calls for the target device. Test back navigation, suspend and resume. |
+| unity-ios | build | unity-touch | Respect safe area and orientation. Check interruption recovery and device-specific build constraints. |
+| unity-webgame | build |  | Check browser restrictions, download size, input focus and first-gesture audio activation. |
+| unity-touch | build |  | Track finger identity throughout gestures. Keep UI touches separate from gameplay and test cancellation. |
+| unity-gamepad | build |  | Set action dead zones and focus navigation. Test hot unplug, reconnect and menu return. |
+| unity-rebind | build | unity-gamepad | Detect conflicting bindings and support cancel/reset. Verify persisted overrides after restart. |
+| unity-agent-workflow | inspect |  | Discover available Unity commands and establish a console baseline. Wait for compilation before dependent actions. |
+| unity-scene-hierarchy | inspect |  | Read root objects before expanding branches. Resolve duplicate names by stable identifiers and verify parent changes. |
+| unity-optimization | verify |  | Profile a reproducible bottleneck. Compare frame time, allocations and rendering counters under the same workload. |
+| unity-mcp-orchestrator | inspect |  | Inspect live schemas and editor readiness. Batch only independent reads and serialize changes across reloads. |
+| unity-tags-layers | build |  | Inspect existing tag and layer assignments before edits. Validate collision masks and camera culling on relevant objects. |
+| unity-audio | finish |  | Route through the existing mixer and pool repeated cues. Test attenuation, overlapping events and mute behavior. |
+| blender-game-prototype | build |  | Scope interactive logic to the Blender viewport. Provide a clean stop path and remove timers and handlers on exit. |
