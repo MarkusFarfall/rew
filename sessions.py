@@ -249,6 +249,8 @@ def cli(args, path, send, read):
             q["parent"]=int(args[1])
         q["text"]=" ".join(args[2:] if op=="reply" else args[1:])
         return print(json.dumps(send(q),ensure_ascii=False))
+    compact=args[:1] in (["begin"],["resume"],["status"],["handoff"]) and args[-1:]==["--brief"]
+    if compact: args=args[:-1]
     match args:
         case ["begin", name, source]:
             q = dict(op="begin", id=name, spec=read(source), run=secrets.token_hex(16))
@@ -269,8 +271,15 @@ def cli(args, path, send, read):
             )
     require(q["id"], "no session selected")
     response = send(q)
+    if compact:
+        response.pop("recent_calls",None)
+        for key in ("spec","task","last_update"):
+            response.get("data",{}).pop(key,None)
+        for msg in response.get("handoff",{}).get("conversation",[]):
+            if msg.get("kind") in ("progress","reply") and len(msg["body"])>160:
+                msg["body"]=msg["body"][:160]+"… [session handoff]"
     if q["op"]=="handoff":
-        return print(json.dumps(response["handoff"],ensure_ascii=False))
+        return print(json.dumps(response if compact else response["handoff"],ensure_ascii=False))
     run = response.pop("run", local.get("run"))
     if q["op"] in ("finish", "block"):
         path.unlink(missing_ok=True)

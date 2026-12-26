@@ -1,0 +1,31 @@
+# Workflows and acceptance checks
+
+## Short workflows in 10.1 (prefix python mcp.py)
+Use session handoff to reread messages and calls without starting a new run. The client already checks inbox after commands. Avoid shell wrappers, piping into head or dumping archives. Capture output directly to a file if needed.
+Use project inspect (respect --backend) to get a Blender mesh, scene and missing image summary and/or Unity active scene and recent console. blender audit is a quick sample, qc and scan are deeper checks. Before changes compare open file, scene and dirty state against expected project, especially after a crash. Never discard unsaved changes. Use blender run FILE.py --prompt TEXT and unity run FILE.cs (editor snippet). Use unity wait-ready 90 then unity check after compilation. Readiness alone does not prove correct behavior. Check Play results and new console exceptions separately.
+Only when saving and source transfer are allowed, use unity pull NEW.zip Assets/Example/A.cs Assets/Example/B.cs for explicit non-sensitive project sources via exchange, and sources v1.zip generated.py MyScript.cs to preserve your own generated scripts (distinct filenames). Record the returned hash filename in session mark. Do not send configs, client code, private inputs or credentials. Verify backups include textures and Unity .meta before destructive changes.
+
+## Fast review
+On Bridge 10.1 use file review compare.jpg renders/before.jpg renders/after.jpg. Inspect the sheet and read frame indices, duplicate_of, alpha and luma (0–255). Mean channel difference compares equal-size thumbnails against the first. Low contrast is a hint only. Use consistent views, verify actual results. New output names keep earlier sheets intact. On PC this requires Studio or Pillow in the standalone server. The agent needs only the Python standard library.
+With permission to save, unity shots fresh.jpg "Main Camera" "Hall" renders 1–8 uniquely named active cameras into the exchange. Use file review with the printed paths if only the download failed. These are isolated camera renders, not screen overlay or proof of player input. Some pipelines do not support Camera.Render. Validate Play and console separately.
+For an authorized scene rebuild first verify the project and menu. Run unity build "Project/Build" Assets/Scenes/Demo.unity Assets/Demo.prefab with only files expected to be updated. Compares size and write timestamps plus recent errors. A missing change is unconfirmed. Verify live state before retrying. No implicit retries of the menu command.
+Use session resume ID --brief to avoid echoing TASK. Preserve project sources via session mark @progress.json --sources generated.py Builder.cs when authorized. Include prior files in progress.json. The command uploads an archive under its hash and adds that name to files before marking. If marking fails the archive remains in exchange. Never use session mark for guessed success.
+
+## Execution
+
+Build the smallest usable version across all requested outcomes first. Plan expensive work from real timings. Quick limits optional polish. Standard includes review and repair. Maximum iterates on the largest remaining visible defects. Never sacrifice delivery for optional polish.
+
+- Blender assets: choose a plausible specific subject, check silhouette, dimensions, joints, supports, shading, UVs and material scale. Group and name parts, give movable elements useful pivots. A model plus a scene requires both. Stage scale cues, lighting, focal point and a working camera. Evaluate from multiple angles and in the final camera. Keep a clean reusable asset. Avoid gratuitous rigging.
+- Film: preserve the source, make a shot plan, check camera continuity and actual animation at extremes and cut boundaries. Test a representative frame before committing to a render. If full export cannot finish, deliver a playable preview or render-ready file and exact remaining steps. Do not call a timeline a finished film.
+- UI and interactive motion: inspect the real hierarchy and target resolutions, preserve input bindings. Identify whether the asset is a single image, layered sprite, rig or mesh. Choose practical separation, deformation, frames or procedural motion. Respect pivots and occlusion. Design anticipation, primary reaction, secondary motion and recovery. Implement requested behavior, not only an animation. Test repeated clicks, focus changes, disabled state, interaction with existing actions and console regressions. Use restrained effects that reinforce feedback.
+- Games: complete a playable input → action → feedback → success/failure → restart cycle before adding content. Test in Play Mode when authorized, then check edit-mode state and persistence. Audit: rank issues by impact, include exact evidence and a repair path without edits.
+
+## Evidence and recovery
+
+With an active session, after each meaningful verification use session mark @progress.json. Keep cumulative facts, stable object names, file locations, limitations, decisions, chosen skills and exact next step. Example:
+```json
+{"verified":"Selected mesh checked in four views","next":"Check final camera","requirements":["Model verified","Scene pending"],"files":["exports/plane.blend"],"issues":[],"scene":"Airfield","skills":["blender-modeler"]}
+```
+Only verified evidence supports a completion claim. Recent calls show attempted operations, not successful delivery. running may indicate an interrupted connection. Inspect state before repeating an ambiguous action. On timeout of a submitted job query work result ID before doing anything else. Use a unique job ID. Compare before/after, repair defects and retest. Never blindly retry writes. On interruption recover from session status and inspect the scene even if there are no marks. Do not let one blocker stop unrelated deliverables.
+
+Use session finish @progress.json only after verifying all required outcomes (next can be "none"). Otherwise session block @progress.json with honest gaps. Finish the chat with concise results, paths, evidence, unverified items and task ID. If incomplete, include a paste-ready handoff for a fresh chat without credentials. Never claim access to private reasoning or that the agent keeps working after the chat ends.

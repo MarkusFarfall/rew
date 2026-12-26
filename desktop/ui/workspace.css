@@ -273,3 +273,16 @@ header {
     padding: 18px 10px;
   }
 }
+
+.frame-review { padding: 14px 0; min-width: 0; }
+.frame-review .controls { flex-wrap: wrap; }
+.frame-review .controls b { margin-right: auto; }
+.frame-review p { font-size: 13px; opacity: .8; }
+.frame-review input { width: 100%; }
+.frame-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(235px,100%),1fr)); gap: 5px; max-height: 184px; overflow-y: auto; margin: 10px 0; }
+.frame-list button { display: grid; grid-template-columns: 19px 1fr auto; gap: 6px; min-width: 0; text-align: left; align-items: center; }
+.frame-list strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.frame-list small { opacity: .7; font-size: 11px; }
+.frame-list button[aria-pressed="true"] { border-color: #9685fc; background: #8976ff24; }
+.frame-review img { width: 100%; border-radius: 10px; }
+.frame-info { padding: 6px 0; font-size: 13px; overflow-wrap: anywhere; }

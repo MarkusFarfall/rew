@@ -573,6 +573,9 @@ def command(q):
         return journal(action, q.get("id"), q.get("rev"))
     if action == "files":
         return listing()
+    if action == "review":
+        import frame_review
+        return frame_review.review(shared(),q["names"])
     if action == "preview":
         return preview(q)
     if action == "import":

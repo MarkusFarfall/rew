@@ -76,9 +76,31 @@ def ready(ws, seconds, failed):
         time.sleep(2)
 
 
-def run(ws, scope, cmd, args, show, failed, upload, folder=None, download=None):
+def run(
+    ws, scope, cmd, args, show, failed, upload, folder=None, download=None, review=None
+):
     if scope and cmd in ("blender", "unity") and cmd != scope:
         raise ValueError("Editor outside selected scope")
+    if cmd == "unity" and args[:1] == ["build"] and len(args) >= 3:
+        return build_once(ws, args[1], args[2:], failed)
+    if cmd == "unity" and args[:1] == ["shots"] and len(args) >= 3:
+        import secrets
+
+        dest = Path(args[1])
+        if (
+            dest.exists()
+            or dest.suffix.lower() not in (".jpg", ".jpeg")
+            or not dest.parent.is_dir()
+        ):
+            raise ValueError("Choose a fresh local .jpg path in an existing folder")
+        prefix = "renders/cam-" + secrets.token_hex(8)
+        names = [prefix + "-" + str(i + 1) + ".jpg" for i in range(len(args) - 2)]
+        base = folder().replace(chr(92), "/")
+        code = camera_code(args[2:], [base + "/" + n for n in names])
+        print(json.dumps(dict(zip(names, args[2:])), ensure_ascii=False), flush=True)
+        if not show(ws.call("unity.execute_code", dict(action="execute", code=code))):
+            raise SystemExit(1)
+        return review(str(dest), names)
     if cmd == "unity" and args[:1] == ["pull"] and len(args) >= 3:
         import secrets
 
@@ -86,7 +108,7 @@ def run(ws, scope, cmd, args, show, failed, upload, folder=None, download=None):
         if dest.suffix.lower() != ".zip" or dest.exists():
             raise ValueError("Choose a new local ZIP path")
         remote = "exports/sources-" + secrets.token_hex(10) + ".zip"
-        code = pull_code(args[2:], Path(folder()).as_posix() + "/" + remote)
+        code = pull_code(args[2:], folder().replace(chr(92), "/") + "/" + remote)
         print("Exchange:", remote, flush=True)
         if not show(ws.call("unity.execute_code", dict(action="execute", code=code))):
             raise SystemExit(1)
@@ -212,5 +234,197 @@ using(var zip=new System.IO.Compression.ZipArchive(stream,System.IO.Compression.
     using(var dest=zip.CreateEntry(name).Open()) src.CopyTo(dest);
 }
 return names.Length+" files, bytes "+bytes;
+"""
+    )
+
+
+def response_data(result, failed):
+    if failed(result):
+        raise ValueError(
+            "Unity returned a tool error. Inspect the console and project before repeating changes."
+        )
+    value = result.get("structuredContent")
+    if value is None:
+        text = next(
+            (
+                x.get("text")
+                for x in result.get("content", [])
+                if x.get("type") == "text"
+            ),
+            None,
+        )
+        if not text:
+            raise ValueError("No Unity response")
+        value = json.loads(text)
+    if isinstance(value, dict):
+        value = value.get("data", value)
+    return value
+
+
+def file_probe(paths):
+    if not 1 <= len(paths) <= 12 or len(set(paths)) != len(paths):
+        raise ValueError("Specify 1–12 distinct expected output files")
+    for p in paths:
+        if (
+            not re.fullmatch(
+                r"Assets/(?:[\w-][\w .-]*/)*[\w-][\w .-]*\.(unity|prefab|asset|mat|fbx)",
+                p,
+            )
+            or len(p) > 250
+        ):
+            raise ValueError("Expected project-relative output files in Assets/")
+    return (
+        """
+var rows = new System.Collections.Generic.List<string>();
+foreach (var name in new string[]{"""
+        + ",".join(json.dumps(p, ensure_ascii=False) for p in paths)
+        + """}) {
+    var p=System.IO.Path.GetDirectoryName(UnityEngine.Application.dataPath);
+    foreach(var part in name.Split('/')) {
+        p=System.IO.Path.Combine(p,part);
+        if((System.IO.Directory.Exists(p) || System.IO.File.Exists(p)) &&
+            (System.IO.File.GetAttributes(p)&System.IO.FileAttributes.ReparsePoint)!=0)
+            throw new System.IO.IOException("Link in project path");
+    }
+    var info=new System.IO.FileInfo(p);
+    rows.Add(info.Exists ? info.Length.ToString()+":"+info.LastWriteTimeUtc.Ticks.ToString() : "0:0");
+}
+return string.Join("|", rows.ToArray());
+"""
+    )
+
+
+def build_once(ws, menu, paths, failed):
+    if not menu.strip() or "\n" in menu:
+        raise ValueError("Supply the exact project build menu path")
+    probe = file_probe(paths)
+
+    def snapshot():
+        result = response_data(
+            ws.call("unity.execute_code", dict(action="execute", code=probe)), failed
+        )
+        rows = result.get("result", "").split("|") if isinstance(result, dict) else []
+        if len(rows) != len(paths) or not all(
+            re.fullmatch(r"\d+:\d+", r) for r in rows
+        ):
+            raise ValueError("Could not verify project output metadata")
+        return rows
+
+    def errors():
+        rows = response_data(
+            ws.call(
+                "unity.read_console", {"action": "get", "types": ["error"], "count": 30}
+            ),
+            failed,
+        )
+        if not isinstance(rows, list):
+            raise ValueError("Console unavailable")
+        return [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows]
+
+    ready(ws, 90, failed)
+    before = snapshot()
+    previous = errors()
+    print(
+        json.dumps(
+            dict(
+                menu=menu,
+                baseline=dict(zip(paths, before)),
+                warning="Dispatch once. Inspect on timeout.",
+            )
+        ),
+        flush=True,
+    )
+    try:
+        accepted = ws.call("unity.execute_menu_item", {"menu_path": menu})
+        if failed(accepted):
+            raise ValueError("Menu request was not confirmed")
+        ready(ws, 90, failed)
+        after = snapshot()
+        # A menu may queue work for the next editor tick. Never submit twice.
+        deadline = time.monotonic() + 12
+        while (
+            any(a == b or a.startswith("0:") for a, b in zip(after, before))
+            and time.monotonic() < deadline
+        ):
+            time.sleep(2)
+            ready(ws, 30, failed)
+            after = snapshot()
+        latest = errors()
+    except Exception as exc:
+        raise ValueError(
+            "Build outcome uncertain. Inspect editor and files before retrying. "
+            + str(exc)[:240]
+        ) from exc
+    from collections import Counter
+
+    new = list((Counter(latest) - Counter(previous)).elements())
+    changed = [
+        p for p, a, b in zip(paths, after, before) if a != b and not a.startswith("0:")
+    ]
+    report = dict(
+        updated=changed,
+        unconfirmed=[p for p in paths if p not in changed],
+        sampled_errors=len(latest),
+        new_errors=[e[:500] for e in new[:5]],
+        evidence="File sizes/timestamps and recent console only. Check behavior in Play.",
+    )
+    print(json.dumps(report, ensure_ascii=False))
+    if new or report["unconfirmed"]:
+        raise SystemExit(1)
+
+
+def camera_code(names, paths):
+    if (
+        not 1 <= len(names) <= 8
+        or len(set(names)) != len(names)
+        or len(paths) != len(names)
+        or any(not n.strip() or len(n) > 160 for n in names)
+    ):
+        raise ValueError("Choose 1–8 distinct active camera names")
+
+    def strings(values):
+        return (
+            "new string[]{"
+            + ",".join(json.dumps(x, ensure_ascii=False) for x in values)
+            + "}"
+        )
+
+    return (
+        """
+var names="""
+        + strings(names)
+        + """;
+var files="""
+        + strings(paths)
+        + """;
+var cameras=new System.Collections.Generic.List<UnityEngine.Camera>();
+foreach(var name in names) {
+    var matches=System.Array.FindAll(UnityEngine.Camera.allCameras,c=>c.name==name);
+    if(matches.Length!=1) throw new System.Exception("Expected one active camera: "+name);
+    cameras.Add(matches[0]);
+}
+for(int i=0;i<cameras.Count;i++) {
+    var cam=cameras[i];
+    var prev=cam.targetTexture;
+    var active=UnityEngine.RenderTexture.active;
+    var target=UnityEngine.RenderTexture.GetTemporary(960,540,24);
+    UnityEngine.Texture2D pixels=null;
+    try {
+        cam.targetTexture=target;
+        cam.Render();
+        UnityEngine.RenderTexture.active=target;
+        pixels=new UnityEngine.Texture2D(960,540,UnityEngine.TextureFormat.RGB24,false);
+        pixels.ReadPixels(new UnityEngine.Rect(0,0,960,540),0,0);
+        pixels.Apply();
+        var data=UnityEngine.ImageConversion.EncodeToJPG(pixels,89);
+        using(var file=new System.IO.FileStream(files[i],System.IO.FileMode.CreateNew))file.Write(data,0,data.Length);
+    } finally {
+        cam.targetTexture=prev;
+        UnityEngine.RenderTexture.active=active;
+        UnityEngine.RenderTexture.ReleaseTemporary(target);
+        if(pixels!=null) UnityEngine.Object.DestroyImmediate(pixels);
+    }
+}
+return cameras.Count+" camera images";
 """
     )

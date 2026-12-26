@@ -13,11 +13,14 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   work submit ID editor.tool @args | jobs | result ID | wait ID
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
+  file review OUT.jpg renders/a.jpg [renders/b.png ...]  compare up to 12 images on PC
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 10.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 10.1, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
-  session handoff                review messages and activity without a new run
+  session resume ID --brief | session handoff [--brief] | session mark @progress.json --sources FILE...
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
+  unity build MENU Assets/path.unity [Assets/path.prefab ...]   run once and check saved outputs
+  unity shots OUT.jpg CAMERA ...  render named active cameras into exchange
   unity run FILE.cs | unity wait-ready [SECONDS] | unity check
   blender run FILE.py [--prompt TEXT] | blender audit | project inspect
   sources NAME.zip FILE...       preserve explicitly selected generated scripts
@@ -214,7 +217,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "10.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "10.1"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -565,6 +568,23 @@ def run(cmd: str, args: list[str]) -> None:
     run_id=load_json(RUN_PATH,{}).get("run")
     if cmd == "session":
         import sessions,work
+        if args[:1]==["mark"] and args[2:3]==["--sources"]:
+            import exchange,workflow,tempfile,contextlib,io
+            if not run_id: raise BridgeError("No active session")
+            progress=read_arguments(args[1])
+            if not isinstance(progress,dict) or not all(isinstance(progress.get(k),str) and progress[k].strip() for k in ("verified","next")):
+                raise BridgeError("Supply verified and next in progress JSON")
+            files=progress.setdefault("files",[])
+            if not isinstance(files,list): raise BridgeError("Expected files array")
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/"source.zip"
+                workflow.archive(path,args[3:])
+                name=exchange.digest(path)+".zip"
+                with contextlib.redirect_stdout(io.StringIO()):
+                    exchange.resilient_transfer(base,token,["put",str(path)],NoRedirect)
+                if name not in files: files.append(name)
+                print("Verified source archive:",name,file=sys.stderr)
+            args=["mark",json.dumps(progress)]
         return sessions.cli(args,RUN_PATH,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
     if cmd == "work" and run_id and args[:1]==['save']:
         raise BridgeError('Use session mark, finish or block while bound')
@@ -586,7 +606,8 @@ def run(cmd: str, args: list[str]) -> None:
         return workflow.run(ws,scope,cmd,args,show,tool_failed,
             lambda path: exchange.resilient_transfer(base,token,["put",str(path)],NoRedirect),
             lambda: work.request(base,token,dict(op="folder"),NoRedirect),
-            lambda remote,path: exchange.resilient_transfer(base,token,["get",remote,path],NoRedirect))
+            lambda remote,path: exchange.resilient_transfer(base,token,["get",remote,path],NoRedirect),
+            lambda dest,images: exchange.resilient_transfer(base,token,["review",dest,*images],NoRedirect))
 
     if cmd == "doctor":
         verify_connection(base,token)
@@ -781,7 +802,7 @@ def main() -> None:
                     minutes=int((time.time()-local.get("started",time.time()))/60)
                     age=int((time.time()-local.get("marked",time.time()))/60)
                     if age>=7:
-                        tip="Checkpoint verified changes and preserve authorized source files. Continue while useful."
+                        tip="Checkpoint verified changes and preserve authorized source files. Continue while useful"
                         print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})

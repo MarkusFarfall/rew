@@ -51,6 +51,12 @@ def serve(handler, root):
         prepare(root)
         base = root
         directories = [root] + [root / f for f in FOLDERS]
+        if action == "review":
+            import frame_review, json
+            if not 0 < size <= 16384:
+                raise ValueError("Invalid image list")
+            handler.connection.settimeout(30)
+            return handler._json(200,frame_review.review(base,json.loads(handler.rfile.read(size))))
         if action == "list":
             with LOCK:
                 names = sorted(f.relative_to(root).as_posix() for directory in directories for f in directory.iterdir() if valid(f.name)
@@ -146,7 +152,8 @@ def resilient_transfer(base, token, args, redirect):
 def transfer(base, token, args, redirect):
     import json
     browse = args in (["folder"], ["list"])
-    if not browse and not (len(args) == 2 and args[0] in ("put", "get", "view", "stat")
+    review = args[:1]==["review"] and 3<=len(args)<=14
+    if not browse and not review and not (len(args) == 2 and args[0] in ("put", "get", "view", "stat")
                            or len(args) == 3 and args[0] == "get"):
         raise ValueError("file folder | list | view NAME | put LOCAL | get NAME [LOCAL]")
     upload = args[0] == "put"
@@ -158,9 +165,9 @@ def transfer(base, token, args, redirect):
         sha = digest(local)
         name = sha + (local.suffix or ".bin")
     else:
-        name = "" if browse else args[1]
-        if args[0] == "get" and local.exists():
-            raise ValueError("destination exists")
+        name = "" if browse or review else args[1]
+        if args[0]=="get" and local.is_symlink():
+            raise ValueError("invalid destination")
 
     def request(action, offset=0, data=b""):
         req = urllib.request.Request(base.rstrip("/") + "/files", data=data, headers={
@@ -176,6 +183,18 @@ def transfer(base, token, args, redirect):
                              error.read(256).decode(errors="replace")) from None
         return raw if action == "read" else json.loads(raw)
 
+    if review:
+        import base64
+        output=Path(args[1])
+        if output.suffix.lower() not in (".jpg",".jpeg"):
+            raise ValueError("file review OUT.jpg renders/a.png [renders/b.jpg ...]")
+        result=request("review",data=json.dumps(args[2:],ensure_ascii=False).encode())
+        data=base64.b64decode(result["jpeg"],validate=True)
+        if output.is_symlink() or (output.exists() and (not output.is_file() or digest(output)!=hashlib.sha256(data).hexdigest())):
+            raise ValueError("Sheet changed, choose another output path")
+        if not output.exists():
+            with output.open("xb") as f: f.write(data)
+        return print(json.dumps(dict(sheet=str(output),frames=result["frames"]),ensure_ascii=False))
     if browse:
         page = request("list")
         if args[0] == "folder":
@@ -208,6 +227,10 @@ def transfer(base, token, args, redirect):
         sha = status["sha"]
         if not re.fullmatch("[a-f0-9]{64}", sha) or not 0 <= status["size"] <= LIMIT:
             raise ValueError("invalid metadata")
+        if local.exists():
+            if local.is_file() and not local.is_symlink() and local.stat().st_size==status["size"] and digest(local)==sha:
+                return print(local,sha,"cached")
+            raise ValueError("Destination differs from remote file. Choose a new local path.")
         part = local.with_name(local.name + "." + sha + ".partial")
         if part.is_symlink() or (part.exists() and part.stat().st_nlink != 1):
             raise ValueError("invalid temporary file")

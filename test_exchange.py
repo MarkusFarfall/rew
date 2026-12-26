@@ -56,8 +56,14 @@ class TransferTest(unittest.TestCase):
                             run(*args)
                             self.assertEqual(seen[4], 3 * exchange.CHUNK)
                     self.assertEqual(exchange.digest(src), exchange.digest(dest))
-                    with self.assertRaises(ValueError):
-                        run("get", name, dest)
+                    with patch.object(urllib.request.OpenerDirector,"open",interrupt):
+                        seen.clear()
+                        run("get",name,dest)
+                        self.assertEqual(seen,[])
+                    dest.write_bytes(b"edited")
+                    with self.assertRaisesRegex(ValueError,"differs"):
+                        run("get",name,dest)
+                    self.assertEqual(dest.read_bytes(),b"edited")
                 finally:
                     server.shutdown()
 

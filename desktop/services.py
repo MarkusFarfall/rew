@@ -104,7 +104,7 @@ def notify():
     """)
 
 def upgrade(version,home,root):
-    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(4,0,0):
+    if not re.fullmatch(r"\d+\.\d+\.\d+",version) or tuple(map(int,version.split(".")))<=(4,1,0):
         raise ValueError("Нужна новая версия")
     portable=(home/"portable.flag").exists()
     filename="Bridge-Studio-"+version+("-Portable.zip" if portable else "-Setup.exe")

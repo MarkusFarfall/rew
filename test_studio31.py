@@ -15,7 +15,7 @@ class Upgrade(unittest.TestCase):
             pkg = Path(tmp)/"sample.zip"
             with zipfile.ZipFile(pkg,"w") as archive:
                 archive.writestr("Bridge Studio/Bridge Studio.exe", b"fixture")
-            name="Bridge-Studio-4.0.1-Portable.zip"
+            name="Bridge-Studio-4.1.1-Portable.zip"
             meta=dict(isDraft=False,isPrerelease=False,assets=[dict(name=name,digest="invalid")])
             def release(args,**kw):
                 if args[2]=="download":
@@ -23,10 +23,10 @@ class Upgrade(unittest.TestCase):
                 return subprocess.CompletedProcess(args,0,json.dumps(meta).encode())
             with patch.object(services,"powershell") as launch,patch.object(services.subprocess,"run",release):
                 with self.assertRaises(ValueError):
-                    services.upgrade("4.0.1",home,root)
+                    services.upgrade("4.1.1",home,root)
                 launch.assert_not_called()
                 meta["assets"][0]["digest"]="sha256:"+hashlib.sha256(pkg.read_bytes()).hexdigest()
-                target=Path(services.upgrade("4.0.1",home,root))
+                target=Path(services.upgrade("4.1.1",home,root))
                 launch.assert_called_once()
                 self.assertNotEqual(target.parent,home)
                 for base in [home,target.parent]:
@@ -36,7 +36,7 @@ class Upgrade(unittest.TestCase):
 class Skills(unittest.TestCase):
     def test_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with zipfile.ZipFile("mcp-agent-v10.0.zip") as z:
+            with zipfile.ZipFile("mcp-agent-v10.1.zip") as z:
                 z.extractall(tmp)
                 cards=json.loads(z.read("cards.json"))
                 self.assertEqual(len(cards),120)

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { FrameReview } from "./FrameReview";
 import { call } from "./api";
 import { makeId } from "../../src/tasks";
 import { sensitive } from "../../src/nyx";
@@ -153,7 +154,7 @@ export function Updates({ running }: { running: boolean }) {
   }, []);
   return typeof v === "string" &&
     v &&
-    v.localeCompare("4.0.0", undefined, { numeric: true }) > 0 ? (
+    v.localeCompare("4.1.0", undefined, { numeric: true }) > 0 ? (
     <p className="warn">
       Доступна Studio {v}{" "}
       {running ? (
@@ -382,6 +383,8 @@ export default function Dialog({
                   ))}
                 </div>
               ) : tab === "Превью" ? (
+                <>
+                <FrameReview key={id}/>
                 <div className="shots">
                   {!messages.some((m) => m.kind === "image") && (
                     <p>
@@ -402,6 +405,7 @@ export default function Dialog({
                       </figure>
                     ))}
                 </div>
+                </>
               ) : (
                 <>
                   <div ref={feed} className="mail">

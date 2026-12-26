@@ -140,16 +140,16 @@ export function brief(
   const history = spec.history;
   const command = history
     ? resume
-      ? "session resume " + id
-      : "session begin " + id + " -"
+      ? "session resume " + id + " --brief"
+      : "session begin " + id + " - --brief"
     : "session off";
   const load = history && !resume;
   const instruction = en
     ? "Deliver all requested outcomes in this single chat. User follow-ups are possible only via Studio. No questions or plan-only response. Inspect the actual scene, choose compatible methods independently, build a usable baseline early, verify, repair and deliver. Long sessions may exceed an hour but no deadline is guaranteed. Never wait for a time target. Follow explicit permissions over skill suggestions. No paid services without explicit permission in this task. Avoid overwriting user work. Report paths, evidence, unverified parts and a credential-free handoff if blocked."
     : "Выполни все части задачи за один чат. Пользователь может уточнять задачу только через Studio. Не задавай вопросов и не заканчивай на плане. Осмотри реальное состояние, самостоятельно выбери совместимые методы, рано получи рабочую версию, проверь и исправь. Сеанс может длиться больше часа, точный лимит неизвестен. Не жди таймера. Настройки важнее советов скиллов. Не трать деньги без явного разрешения в этой задаче. Не перезаписывай чужую работу. В конце укажи пути, доказательства, пробелы и при блокере дай инструкцию для нового чата без секретов.";
   const bootstrap = en
-    ? "Prefer the attached mcp-agent-v10.0.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
-    : "Используй приложенный mcp-agent-v10.0.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
+    ? "Prefer the attached mcp-agent-v10.1.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
+    : "Используй приложенный mcp-agent-v10.1.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
   const session = en
     ? "On Bridge 8/9/10 before edits run"
     : "На Bridge 8/9/10 до правок выполни";
@@ -186,8 +186,8 @@ export function brief(
       note +
       source,
     en
-      ? "Tool steps may run out without warning. Group reads, verify each stage and preserve authorized results early. Use project inspect, unity check and session handoff where relevant. Continue while useful."
-      : "Лимит шагов может закончиться внезапно. Объединяй проверки, подтверждай каждый этап и сразу сохраняй разрешённые результаты. По ситуации используй project inspect, unity check и session handoff. Продолжай, пока есть полезная работа.",
+      ? "Tool steps may run out without warning. Group reads, verify each stage and preserve authorized results early. Use project inspect, unity build with expected files, file review for contact sheets and session handoff as needed. Avoid fixed sleeps and repeated downloads. Continue while useful."
+      : "Лимит шагов может закончиться внезапно. Объединяй проверки, подтверждай каждый этап и сразу сохраняй разрешённые результаты. Используй project inspect, unity build с ожидаемыми файлами, file review для сравнения кадров и session handoff по ситуации. Избегай фиксированных пауз и повторных загрузок. Продолжай, пока есть полезная работа.",
     resume
       ? en
         ? "Resume the latest verified state, check unconfirmed calls before repeating. Paid services disabled."
