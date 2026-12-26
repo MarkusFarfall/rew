@@ -1,0 +1,353 @@
+[
+  {
+    "engine": "blender",
+    "title": "Форма и конструкция",
+    "pattern": "модел|самол[её]т|airplane|aircraft|корабл|машин|автомоб|транспорт|техник|model|vehicle|предмет|объект|оружи|мебел|стул|робот|3d.model",
+    "skills": [
+      "blender-modeler",
+      "blender-hardsurface-modeling",
+      "blender-sculpting",
+      "mesh-editing-and-bmesh",
+      "blender-exploded",
+      "blender-slices"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Поверхности и материалы",
+    "pattern": "реализ[м]|реалист|фотореал|материал|pbr|realism|realistic|texture|текстур|краск|металл|шейдер",
+    "skills": [
+      "blender-pbr-materials",
+      "blender-material-surfacing",
+      "authoring-realistic-3d-materials",
+      "procedural-materials-and-shaders",
+      "blender-jewels"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Окружение",
+    "pattern": "окружен|сцен|пейзаж|интерьер|архитектур|аэродром|город|локаци|environment|scene|terrain|level|world|лес|замок",
+    "skills": [
+      "blender-environment-kits",
+      "blender-scene-setup",
+      "blender-architecture",
+      "blender-modular-level"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Свет и композиция",
+    "pattern": "красив|свет|рендер|сцен|lighting|render|реалист|фото|film|кино|фильм|видео",
+    "skills": [
+      "blender-lighting-lookdev",
+      "blender-camera-framing",
+      "blender-lighting-analysis",
+      "blender-product"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Кино и монтаж",
+    "pattern": "фильм|видео|кино|ролик|синемат|монтаж|film|video|cinematic|трейлер",
+    "skills": [
+      "blender-boards",
+      "blender-video-editing",
+      "blender-director",
+      "blender-compositing"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Рендер",
+    "pattern": "рендер|кадр|видео|фильм|film|render|video|изображени",
+    "skills": [
+      "blender-rendering"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Движение",
+    "pattern": "аним|ожив|движен|пол[её]т|взл[её]т|летит|фильм|animation|animate|motion|film|rigging",
+    "skills": [
+      "blender-animation",
+      "blender-loop-motion",
+      "blender-sprite-sheet"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Персонаж и риг",
+    "pattern": "персонаж|ригг|скелет|character|лицо|мимик|кости|rig\\b",
+    "skills": [
+      "blender-character-rigging",
+      "blender-game-character",
+      "blender-facial-shapekeys"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Одежда и волосы",
+    "pattern": "одежд|волос|мех\\b|шерст|ткани|cloth|hair",
+    "skills": [
+      "blender-clothing",
+      "blender-hair-grooming",
+      "blender-clothlab"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Симуляции",
+    "pattern": "симуляц|погод|жидкост|огонь|дожд|облак|частиц|smoke|simulation|weather",
+    "skills": [
+      "blender-simulation",
+      "blender-weather-fx"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Процедурная геометрия",
+    "pattern": "нод|процедур|кабел|geometry nodes|procedural",
+    "skills": [
+      "blender-geometry-nodes",
+      "geometry-nodes-python",
+      "blender-cables"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Стилизация",
+    "pattern": "стилиз|мульт|бумаг|чернил|toon|stylized",
+    "skills": [
+      "blender-stylized-npr",
+      "blender-ink",
+      "blender-paper"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Подготовка игрового ассета",
+    "pattern": "запек|ретопол|разв[её]рт|для игр|для unity|game.ready|bake|low.poly",
+    "skills": [
+      "blender-game-optimization",
+      "blender-retopology-uv",
+      "blender-texture-baking"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Инструменты Blender",
+    "pattern": "аддон|скрипт|плагин|bpy|автоматизац|addon|python",
+    "skills": [
+      "blender-addon-development",
+      "blender-pipeline-automation",
+      "porting-to-blender-5"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Проверка модели",
+    "pattern": "провер|аудит|исправ|audit|оптимиз|ошиб|поправ|fix",
+    "skills": [
+      "blender-asset-qa",
+      "blender-geometry-validation",
+      "blender-qc-audit",
+      "bridge-blender-qc"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Осмотр Blender",
+    "pattern": "блендер|blender|сплат|splat",
+    "skills": [
+      "blender-mcp",
+      "blender-core",
+      "blender-gaussian-splats"
+    ]
+  },
+  {
+    "engine": "transfer",
+    "title": "Перенос между редакторами",
+    "pattern": "перене|перенос|экспорт|импорт|из blender|в unity из|fbx|glb|export|import",
+    "skills": [
+      "blender-to-unity",
+      "blender-export-pipelines",
+      "engine-export-presets"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Интерфейс",
+    "pattern": "интерфейс|меню|кноп|канвас|hud|\\bui\\b|ugui|canvas|interface|экран",
+    "skills": [
+      "unity-ui-ugui",
+      "unity-visual-first",
+      "unity-locale"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Движение спрайта",
+    "pattern": "статич|изображен|спрайт|ожив|аним|ворон|sprite|animate|animation",
+    "skills": [
+      "unity-sprite-motion",
+      "unity-animation",
+      "unity-atlas"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "События и логика",
+    "pattern": "логику|клик|нажат|скрипт|логик|код|программ|click|code|input|интерактив",
+    "skills": [
+      "unity-script-architecture",
+      "unity-serialized-data",
+      "unity-prefabs"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Эффекты и свет",
+    "pattern": "эффект|частиц|свет|vfx|шейдер|свечен|effects|lighting",
+    "skills": [
+      "unity-vfx",
+      "unity-lighting-vfx",
+      "unity-graphics"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Графика и пайплайн",
+    "pattern": "график|материал|рендер|urp|hdrp|render|стилиз",
+    "skills": [
+      "unity-rendering",
+      "unity-urp",
+      "unity-hdrp",
+      "unity-stylized"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Игровой цикл",
+    "pattern": "игр[ауые]|game|геймпле|прототип|уровень|игров",
+    "skills": [
+      "unity-project-structure",
+      "unity-scene-loading",
+      "unity-checkpoints",
+      "unity-savegame",
+      "unity-progression"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Двумерная игра",
+    "pattern": "2d|2д|платформ|пиксел|тайл|platformer|pixel",
+    "skills": [
+      "unity-physics-2d",
+      "unity-platformer",
+      "unity-tiles",
+      "unity-pixel",
+      "unity-parallax"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Камера и управление",
+    "pattern": "камер|управлен|первого лица|третьего лица|изометр|сверху|2\\.5|3d|3д|camera|third.person",
+    "skills": [
+      "unity-physics-movement",
+      "unity-third-person",
+      "unity-first-person",
+      "unity-isometric",
+      "unity-topdown",
+      "unity-planar-3d"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Мир и навигация",
+    "pattern": "мир|terrain|окружен|ландшафт|навигац|противни|враг|navmesh|локаци",
+    "skills": [
+      "unity-worldbuilding",
+      "unity-terrain",
+      "unity-navmesh"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Сражения",
+    "pattern": "(?:^| )бо[ейя]|способност|босс|combat|boss|стрельб",
+    "skills": [
+      "unity-combat-system",
+      "unity-abilities",
+      "unity-boss"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Предметы и задания",
+    "pattern": "экономик|предмет|инвентар|магазин|квест|задани|quest|rpg",
+    "skills": [
+      "unity-inventory",
+      "unity-quests",
+      "unity-objectives",
+      "unity-economy",
+      "unity-rpg"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Жанровые механики",
+    "pattern": "стратег|рогал|выживан|головолом|кооп|гонк|автомоб|машин|vehicle|puzzle|survival|rogue",
+    "skills": [
+      "unity-vehicle",
+      "unity-strategy",
+      "unity-roguelike",
+      "unity-survival",
+      "unity-puzzles",
+      "unity-coop"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Платформа и ввод",
+    "pattern": "мобил|телефон|android|ios|webgl|геймпад|клавиш|пк\\b|touch|gamepad",
+    "skills": [
+      "unity-desktop",
+      "unity-android",
+      "unity-ios",
+      "unity-webgame",
+      "unity-touch",
+      "unity-gamepad",
+      "unity-rebind"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Диагностика Unity",
+    "pattern": "юнити|unity|ошиб|исправ|п[оа]прав|сцен|аудит|оптимиз|audit|fix",
+    "skills": [
+      "unity-agent-workflow",
+      "unity-scene-hierarchy",
+      "unity-optimization",
+      "unity-mcp-orchestrator",
+      "unity-tags-layers"
+    ]
+  },
+  {
+    "engine": "unity",
+    "title": "Звук",
+    "pattern": "музык|звук|sound|music|audio",
+    "skills": [
+      "unity-audio"
+    ]
+  },
+  {
+    "engine": "blender",
+    "title": "Прототип во вьюпорте",
+    "pattern": "прототип|игр[ауые]|game",
+    "skills": [
+      "blender-game-prototype"
+    ]
+  }
+]

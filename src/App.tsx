@@ -1,3 +1,4 @@
+import NewTask from "./NewTask";
 import {migrateResults} from "./presets";
 import {updatedProfiles as latest} from "./prompts/routing";
 import {freedom, gameFields, gameValues} from "./prompts/direction";
@@ -168,6 +169,7 @@ export default function App() {
     kitUrl: DEFAULT_KIT_URL,
   }));
   const [area, setArea] = useState("all");
+  const [simple,setSimple]=useState(true);
   const [tab, setTab] = useState("home");
   const [topic, setTopic] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -261,14 +263,15 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-icon">{icons.logo}</span>
-          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 7.0</span></div>
+          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 8.0</span></div>
         </div>
         <div className="topbar-actions">
-          <button className="kit-link" aria-label="Скачать MCP 7.0" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>
-            {icons.download}<span>Скачать MCP 7.0</span>
+          <button className="kit-link" aria-label="Скачать MCP 8.0" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>
+            {icons.download}<span>Скачать MCP 8.0</span>
           </button>
-          <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
-          <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
+          {!simple&&<button className="kit-link" onClick={()=>setSimple(true)}>Новая задача</button>}
+          {!simple&&<><Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
+          <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button></>}
           <Button className="tool-btn" aria-label="Инструкция" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>{icons.help}<span>Инструкция</span></Button>
           <div className="lang-switch" role="group" aria-label="Язык промта">
             {(["ru", "en"] as const).map(l => (
@@ -277,7 +280,12 @@ export default function App() {
           </div>
         </div>
       </header>
-      <main className="workspace" data-mobile-tab={tab}>
+      <div className="nt-scroll" hidden={!simple}>
+        <NewTask en={lang==="en"} connected={!!connection.trim()} canRemember={!!connection.trim()} connection={connection} setConnection={changeConnection}
+          manual={()=>{setSimple(false);setTab("home");setExpanded(false)}} archive={()=>{const a=document.createElement("a");a.href=agentData;a.download="mcp-agent-v8.0.zip";a.click()}}
+          submit={async text=>{if(!await copyText(text))throw Error("Буфер обмена недоступен. Разрешите копирование в браузере.")}}/>
+      </div>
+      {!simple&&<><main className="workspace" data-mobile-tab={tab}>
         <aside className="sidebar" aria-label="Профили">
           <div className="sidebar-head">
             <div className="sidebar-title-row">
@@ -439,8 +447,8 @@ export default function App() {
                     <details className="options-box">
                       <summary>Архив для агента</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 08:05 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
-                      <a className="kit-link" href={agentData} download="mcp-agent-v7.0.zip">{icons.download} ZIP для агента 7.0</a>
+                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 08:55 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
+                      <a className="kit-link" href={agentData} download="mcp-agent-v8.0.zip">{icons.download} ZIP для агента 8.0</a>
                     </details>
                   </div>
                 </div>
@@ -484,7 +492,7 @@ export default function App() {
             {key === "profiles" && <span className="mobile-badge">{PROFILES.length}</span>}
           </Button>
         ))}
-      </nav>
+      </nav></>}
       <dialog onClick={closeOutside} className="sample-dialog" ref={sampleDialog} aria-labelledby="sample-title">
         <div className="modal-head">
           <span className="profile-kicker">{sample ? editorLabel(sample) : "Пример профиля"}</span>
@@ -513,16 +521,16 @@ export default function App() {
       </dialog>
       <dialog onClick={closeOutside} ref={guide} className="modal" aria-labelledby="guideTitle">
         <div className="modal-head">
-          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v7.0</h2>
+          <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v8.0</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
         <div className="kit-options">
-          <a className="kit-link" href="https://github.com/MarkusFarfall/rew/releases/tag/studio-v1.1.0" target="_blank" rel="noopener noreferrer">{icons.download} Bridge Studio · Windows x64</a>
+          <a className="kit-link" href="https://github.com/MarkusFarfall/rew/releases/tag/studio-v2.0.0" target="_blank" rel="noopener noreferrer">{icons.download} Bridge Studio · Windows x64</a>
           <p className="mcp-sub">Приложение с генератором промтов, проектами и обменом файлами. Выбери Setup или распакуй Portable и открой Bridge Studio.exe. Для скачивания нужен доступ к репозиторию на GitHub. Комплект со START.bat ниже работает отдельно.</p>
-          <a className="kit-link" href={agentData} download="mcp-agent-v7.0.zip">{icons.download} Для агента · 7.0</a>
-          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 08:05 UTC.</p>
-          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v7.0.zip">{icons.download} Для ПК · Windows</a>
-          <p className="mcp-sub">Полный комплект со START.bat. Для сохранения прогресса между чатами распакуй 7.0 в новую папку, останови старый мост и запусти новый START.bat. Рядом со START.bat появятся папка exchange и журнал projects.sqlite3. Они доступны агентам с токеном. Для продолжения в новом чате укажи ID проекта и актуальное подключение.</p>
+          <a className="kit-link" href={agentData} download="mcp-agent-v8.0.zip">{icons.download} Для агента · 8.0</a>
+          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 08:55 UTC.</p>
+          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v8.0.zip">{icons.download} Для ПК · Windows</a>
+          <p className="mcp-sub">Полный комплект со START.bat. Для сохранения прогресса между чатами распакуй 8.0 в новую папку, останови старый мост и запусти новый START.bat. Рядом со START.bat появятся папка exchange и журнал projects.sqlite3. Они доступны агентам с токеном. Для продолжения в новом чате укажи ID проекта и актуальное подключение.</p>
         </div>
         <Guide />
       </dialog>

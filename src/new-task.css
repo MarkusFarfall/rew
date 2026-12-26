@@ -1,0 +1,236 @@
+.nt-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  padding: clamp(16px, 4vw, 48px) 18px;
+  background: radial-gradient(ellipse at 50% 0, #8877ff0e, transparent 70%);
+}
+.newtask {
+  --edge: var(--border, var(--line));
+  --sub: var(--accent, var(--violet));
+  max-width: 860px;
+  margin: 0 auto 30px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.newtask svg {
+  width: 16px;
+  height: 16px;
+}
+.newtask h2 {
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.8px;
+  margin: 18px 0 7px;
+}
+.newtask p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
+.newtask button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.3;
+  font-size: 13px;
+  white-space: normal;
+  border-radius: 10px;
+  padding: 8px 11px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--edge);
+}
+.newtask button:hover:not(:disabled),
+.newtask button[aria-pressed="true"] {
+  color: var(--sub);
+  background: #9984ff1c;
+  border-color: #957ffe69;
+}
+.newtask button:disabled {
+  opacity: 0.55;
+}
+.nt-top,
+.nt-top span,
+.nt-tools,
+.nt-actions,
+.nt-origin,
+.nt-route > div,
+.nt-row,
+.nt-row > div,
+.nt-flags,
+.newtask label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nt-top,
+.nt-origin,
+.nt-row {
+  justify-content: space-between;
+}
+.nt-top span,
+.nt-origin span {
+  color: var(--sub);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.nt-origin {
+  margin-top: 16px;
+}
+.nt-entry,
+.nt-card,
+.nt-route,
+.nt-files,
+.newtask pre,
+.newtask .nt-connect {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  margin-top: 18px;
+  padding: 18px 22px;
+}
+.nt-entry {
+  background: linear-gradient(120deg, #8b67fe0d, transparent), var(--panel);
+  border-color: #9c85ff66;
+  box-shadow: 0 12px 60px #5240ff09;
+}
+.nt-entry:focus-within {
+  border-color: var(--sub);
+}
+.nt-entry textarea {
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  border: none;
+  outline: 0;
+  background: transparent;
+  width: 100%;
+  padding: 0;
+  min-height: 105px;
+  resize: vertical;
+}
+.nt-tools {
+  margin-top: 8px;
+}
+.nt-tools button {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.nt-tools button:disabled {
+  display: none;
+}
+.nt-clear {
+  margin-left: auto;
+}
+.nt-route {
+  background: #9983fe09;
+}
+.nt-route > div:first-child {
+  justify-content: space-between;
+}
+.nt-route > div:nth-child(2) {
+  margin: 10px 0;
+}
+.nt-route span {
+  color: var(--sub);
+  font-size: 12px;
+}
+.nt-route > div:nth-child(2) span {
+  border-radius: 6px;
+  background: #a391ff16;
+  padding: 4px 9px;
+}
+.nt-row {
+  margin-bottom: 13px;
+}
+.nt-flags {
+  border-top: 1px solid var(--edge);
+  padding: 15px 0 8px;
+  gap: 12px 22px;
+}
+.newtask input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #8869ea;
+  margin: 0;
+  flex-shrink: 0;
+}
+.newtask details {
+  margin-top: 15px;
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.newtask summary {
+  color: var(--sub);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 550;
+}
+.newtask details[open] summary {
+  margin-bottom: 16px;
+}
+.newtask .nt-connect {
+  width: 100%;
+  font-size: 13px;
+  color: var(--text);
+  padding: 13px 17px;
+  border-radius: 12px;
+}
+.nt-actions {
+  margin: 18px 0 10px;
+}
+.nt-actions button {
+  padding: 12px 15px;
+}
+.nt-actions button:first-child {
+  background: linear-gradient(110deg, #8568ed, #6e50d6);
+  color: #fff;
+  font-weight: 600;
+}
+.nt-actions button:first-child:hover:not(:disabled) {
+  background: #8065e9;
+  color: white;
+}
+.newtask pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.nt-files {
+  max-height: 180px;
+  overflow: auto;
+}
+.nt-files label {
+  padding: 5px 0;
+  word-break: break-all;
+}
+@media (max-width: 640px) {
+  .newtask .nt-top span {
+    font-size: 12px;
+  }
+  .nt-card,
+  .nt-entry,
+  .nt-route {
+    padding: 14px;
+  }
+  .nt-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .nt-row button {
+    padding: 7px 8px;
+  }
+  .nt-actions button:first-child {
+    width: 100%;
+    justify-content: center;
+  }
+  .nt-scroll {
+    padding: 16px 12px;
+  }
+}

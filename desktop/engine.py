@@ -292,7 +292,7 @@ def stop():
 
 def journal(op, name=None, rev=None):
     if legacy:
-        if not str(state.get("version", "")).startswith("7."):
+        if not str(state.get("version", "")).startswith(("7.","8.")):
             raise ValueError(
                 "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
             )
@@ -310,7 +310,7 @@ def journal(op, name=None, rev=None):
 def shared():
     if not legacy:
         return b.EXCHANGE
-    if not str(state.get("version", "")).startswith("7."):
+    if not str(state.get("version", "")).startswith(("7.","8.")):
         raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
     path = Path(journal("folder"))
     if (
@@ -470,6 +470,13 @@ def command(q):
         return start()
     if action == "refresh":
         return refresh()
+    if action == "task":
+        conn=line()
+        if q["spec"].get("history"):
+            if legacy and not str(state.get("version","")).startswith("8."):
+                raise ValueError("Для истории запустите Bridge 8")
+            work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
+        return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))
     if action == "copy":
         data = q.get("text", "")
         if q.get("connect", True):
@@ -490,7 +497,7 @@ def command(q):
         CONFIG.mkdir(exist_ok=True, parents=True)
         settings.write_text(json.dumps(opts), encoding="utf8")
         return
-    if action in ("projects", "jobs", "history", "load", "result"):
+    if action in ("projects", "jobs", "history", "load", "result", "summary"):
         return journal(action, q.get("id"), q.get("rev"))
     if action == "files":
         return listing()

@@ -1,0 +1,85 @@
+import json, tempfile, unittest
+from pathlib import Path
+import sessions, work
+
+
+class Sessions(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "history.db"
+        self.db = work.Journal(self.path)
+        self.spec = dict(task="plane and scene", history=True, mode="create", save=True)
+        self.progress = dict(verified="plane", next="scene", files=["plane.blend"])
+
+    def send(self, op, **kw):
+        return self.db.dispatch(dict(op=op, id="plane", **kw))
+
+    def test_interruption(self):
+        self.send("prepare", spec=self.spec)
+        self.assertEqual(self.send("summary")["data"]["state"], "prepared")
+        self.send("resume", run="a" * 32)
+        cmd = json.dumps(
+            dict(
+                method="tools/call",
+                params=dict(name="execute_blender_code", arguments=dict(code="SECRET")),
+            )
+        ).encode()
+        receipt = sessions.record(self.db, "a" * 32, "blender", cmd)
+        self.assertTrue(receipt)
+        self.db = work.Journal(self.path)
+        data = self.send("resume", run="b" * 32)
+        self.assertEqual(data["recent_calls"][0]["status"], "unknown")
+        self.assertNotIn("SECRET", json.dumps(data))
+        with self.assertRaises(ValueError):
+            sessions.record(self.db, "a" * 32, "blender", cmd)
+        with self.assertRaises(ValueError):
+            self.send("mark", run="a" * 32, rev=3, data=self.progress)
+        self.send("mark", run="b" * 32, rev=3, data=self.progress, update="x")
+        self.send("mark", run="b" * 32, rev=3, data=self.progress, update="x")
+        self.send(
+            "finish",
+            run="b" * 32,
+            rev=4,
+            data=dict(self.progress, verified="all", next="none"),
+        )
+        self.assertEqual(self.send("summary")["rev"], 5)
+        with self.assertRaises(ValueError):
+            self.send("resume", run="c" * 32)
+        self.db.dispatch(
+            dict(
+                id="film",
+                op="begin",
+                spec=dict(self.spec, task="film", source=dict(id="plane", rev=5)),
+                run="d" * 32,
+            )
+        )
+        self.assertEqual(self.send("load", rev=5)["data"]["task"], self.spec["task"])
+
+    def test_read_only(self):
+        for spec in (dict(self.spec, history=False), dict(self.spec, mode="audit")):
+            with self.assertRaises(ValueError):
+                self.send("prepare", spec=spec)
+        self.assertIsNone(sessions.record(self.db, None, "unity", b""))
+        self.assertEqual(self.db.dispatch(dict(op="projects")), [])
+
+    def test_binding_and_failed(self):
+        self.send("begin", spec=self.spec, run="a" * 32)
+        receipt = sessions.record(
+            self.db,
+            "a" * 32,
+            "unity",
+            b'{"method":"tools/call","params":{"name":"manage_scene"}}',
+        )
+        sessions.settle(
+            self.db,
+            receipt,
+            b'{"result":{"structuredContent":{"success":false}}}',
+            200,
+            True,
+        )
+        self.assertEqual(self.send("summary")["recent_calls"][0]["status"], "failed")
+        self.send("block", run="a" * 32, rev=2, data=self.progress)
+        self.assertEqual(self.send("resume", run="b" * 32)["data"]["next"], "scene")
+        with self.assertRaises(ValueError):
+            self.send("prepare", spec=dict(self.spec, task="new"))

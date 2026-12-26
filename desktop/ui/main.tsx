@@ -22,6 +22,8 @@ import {
   Orbit,
   ExternalLink,
 } from "lucide-react";
+import NewTask from "../../src/NewTask";
+import { TaskSource } from "../../src/tasks";
 import { call, Status, stamp } from "./api";
 import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
@@ -29,10 +31,10 @@ import "./style.css";
 const Builder = lazy(() => import("./builder"));
 const pages = [
   ["Обзор", LayoutDashboard],
-  ["Проекты", Layers3],
+  ["Мои работы", Layers3],
   ["Файлы", FolderOpen],
   ["Запросы", Activity],
-  ["Генератор", Sparkles],
+  ["Новая задача", Sparkles],
   ["Скиллы", Library],
   ["Настройки", SlidersHorizontal],
 ] as const;
@@ -163,6 +165,8 @@ function Editor({ name, s }: { name: string; s: Status }) {
   );
 }
 function App() {
+  const [manual, setManual] = useState(false);
+  const [source, link] = useState<TaskSource>();
   const [s, set] = useState<Status>(),
     [page, go] = useState(0),
     [msg, notify] = useState(""),
@@ -277,8 +281,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "7.0"}
-          <span>v1.1</span>
+          MCP Bridge {external ? s.version : "8.0"}
+          <span>v2.0</span>
         </div>
       </aside>
       <main>
@@ -352,7 +356,7 @@ function App() {
                   {ready && (
                     <button className="glass" onClick={() => go(4)}>
                       <Sparkles />
-                      Создать промт
+                      Новая задача
                     </button>
                   )}
                 </div>
@@ -384,9 +388,9 @@ function App() {
                 </div>
                 <div className="card shortcuts">
                   {[
-                    [4, "Собрать промт", "Выбрать профиль и описать задачу"],
+                    [4, "Новая задача", "Описать результат своими словами"],
                     [2, "Обмен файлами", "Передать ассеты или референсы"],
-                    [1, "Продолжить проект", "Вернуться к сохранённому этапу"],
+                    [1, "Мои работы", "Вернуться к сохранённому этапу"],
                   ].map(([n, a, b]) => {
                     const Icon = pages[Number(n)][1];
                     return (
@@ -423,7 +427,7 @@ function App() {
                       <li>Откройте Blender или Unity с плагином MCP.</li>
                       <li>Запустите мост и дождитесь отметки «Готов».</li>
                       <li>
-                        Создайте промт и отправьте его агенту вместе с ZIP из
+                        Опишите задачу и отправьте его агенту вместе с ZIP из
                         раздела «Скиллы».
                       </li>
                     </ol>
@@ -442,15 +446,50 @@ function App() {
           </section>
         ) : page === 6 ? (
           <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
-        ) : page === 4 ? (
-          <Suspense fallback={<p>Загружаем профили…</p>}>
-            <Builder ready={ready} say={say} />
-          </Suspense>
-        ) : (
+        ) : page !== 4 ? (
           <LibraryPage
+            follow={(src) => {
+              link(src);
+              setManual(false);
+              go(4);
+            }}
             key={page + String(external)}
             {...{ page, s, say, ready }}
           />
+        ) : null}
+        <div hidden={page !== 4 || manual}>
+          <NewTask
+            key={source?.id + ":" + source?.rev}
+            desktop
+            source={source}
+            unlink={() => link(undefined)}
+            connected={ready}
+            canRemember={ready && (!external || !!s.version?.startsWith("8."))}
+            manual={() => setManual(true)}
+            archive={() =>
+              call("open", { group: "agent" }).catch((e) => say(String(e)))
+            }
+            listFiles={async () =>
+              (await call("files")).map((f: { group: string; name: string }) =>
+                [f.group, f.name].filter(Boolean).join("/"),
+              )
+            }
+            submit={async (text, id, spec) => {
+              if (ready) await call("task", { text, id, spec });
+              else await call("copy", { text, connect: false });
+            }}
+          />
+        </div>
+        {manual && page === 4 && (
+          <Suspense fallback={<p>Загружаем профили…</p>}>
+            <button
+              style={{ marginBottom: 15 }}
+              onClick={() => setManual(false)}
+            >
+              ← К простой задаче
+            </button>
+            <Builder ready={ready} say={say} />
+          </Suspense>
         )}
       </main>
       {msg && (

@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v7.0.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v8.0.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -122,6 +122,30 @@ with tempfile.TemporaryDirectory() as t:
                             )
                         assert token not in json.dumps(item)
                     assert not ask("trace", clear=True)
+                    import zipfile
+                    client = Path(t) / "client"
+                    with zipfile.ZipFile(env["STUDIO_AGENT"]) as archive:
+                        archive.extractall(client)
+                    def cli(*args, stdin=None):
+                        result = subprocess.run(
+                            [sys.executable, "-B", "mcp.py", *args],
+                            cwd=client, input=stdin, encoding="utf8",
+                            env={**os.environ, "PYTHONUTF8": "1"},
+                            capture_output=True, timeout=35,
+                        )
+                        assert result.returncode == 0, (args[0], result.stderr.replace(token, "hidden")[:250])
+                        return result.stdout
+                    line = "MCP-CONNECT " + status["address"] + "#" + token
+                    cli("connect", "-", stdin=line)
+                    cli("session", "begin", "plane", "-", stdin=json.dumps(dict(task="Inspect scene", history=True, save=False, mode="edit")))
+                    cli("call", "unity.manage_scene", '{"action":"get_active"}')
+                    assert json.loads(cli("session", "status"))["recent_calls"][0]["status"] == "returned"
+                    cli("connect", "-", stdin=line)
+                    cli("session", "resume", "plane")
+                    for op in ("mark", "finish"):
+                        cli("session", op, "-", stdin=json.dumps(dict(verified="scene inspected", next="none")))
+                    assert ask("summary", id="plane")["data"]["verified"] == "scene inspected"
+                    print("Client resume OK")
                 body = dict(
                     op="save",
                     id="sample",

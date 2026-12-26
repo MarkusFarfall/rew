@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "7.0"
+BRIDGE_VERSION = "8.0"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -546,6 +546,14 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
     def _forward(self, backend: str, path: str, body: bytes | None, method: str, headers: dict) -> None:
         sp = urlsplit(self.cfg[f"{backend}_url"])
         started, sent = time.monotonic(), False
+        import sessions
+        receipt=None
+        run=self.headers.get("X-Bridge-Run")
+        if run and body:
+            try:
+                receipt=sessions.record(self.server.journal,run,backend,body)
+            except Exception:
+                return self._json(409,{"error":"Session inactive or storage unavailable; inspect before retrying"})
         observer = getattr(self, "observer", None)
         trace = observer.begin(self, backend, body) if observer else None
         captured, complete, status_code = bytearray(), False, 0
@@ -562,7 +570,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             # read1 forwards SSE events as soon as they arrive
             while chunk := resp.read1(65536):
-                if trace and len(captured) <= 262144:
+                if (trace or receipt) and len(captured) <= 262144:
                     captured.extend(chunk[:262145-len(captured)])
                 self.wfile.write(chunk)
             complete = len(captured) <= 262144
@@ -575,6 +583,11 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 self._json(502, {"error": f"{backend} is unreachable: {exc}"})
         finally:
             conn.close()
+            if receipt:
+                try:
+                    sessions.settle(self.server.journal, receipt, captured, status_code, complete)
+                except Exception:
+                    log("Could not confirm operation receipt")
             if trace:
                 observer.finish(trace, captured, status_code, time.monotonic()-started, complete)
 

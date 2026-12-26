@@ -54,7 +54,8 @@ export const when = (ts: number) =>
     minute: "2-digit",
   });
 export const names: Record<string, string> = {
-  active: "В работе",
+  prepared:"Задание создано",
+  active: "Не завершено",
   done: "Готово",
   blocked: "Пауза",
   running: "Выполняется",

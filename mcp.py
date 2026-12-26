@@ -8,12 +8,13 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   tools [filter] [--refresh]     list blender.* and unity.* tools
   describe <tool>                description and input schema
   call <tool> ['{json}' | @file.json | -]
+  session begin ID @spec.json | resume ID | status | mark/finish/block @progress.json | off
   work projects | save ID REV @file | load ID [REV] | history ID
   work submit ID editor.tool @args | jobs | result ID | wait ID
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 7.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 8.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   exec <script.py> [--prompt "user's request"]        run Python inside Blender
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
@@ -46,6 +47,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ENV_PATH = HERE / ".env"
+RUN_PATH = HERE / ".task-session.json"
 SESSIONS_PATH = HERE / ".sessions.json"
 CACHE_PATH = HERE / ".toolcache.json"
 SKILLS_ROOT = HERE / "skills"
@@ -167,6 +169,7 @@ class MCPClient:
     """One cached MCP session per backend."""
 
     def __init__(self, base: str, token: str, backend: str):
+        self.run_id = None
         self.base, self.token, self.backend = base, token, backend
         self.session_id = load_json(SESSIONS_PATH, {}).get(backend)
         self.ready = bool(self.session_id)
@@ -193,7 +196,8 @@ class MCPClient:
                 http_get(f"{self.base}/rpc?{q}", self.token)
             query["ref"] = upload
         headers, text = http_get(f"{self.base}/rpc?{urllib.parse.urlencode(query)}", self.token, {
-            "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": PROTO_VERSION})
+            "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": PROTO_VERSION,
+            **({"X-Bridge-Run":self.run_id} if self.run_id else {})})
         sid = headers.get("Mcp-Session-Id")
         if sid and sid != self.session_id:
             self._save_session(sid)
@@ -205,7 +209,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "7.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "8.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -399,7 +403,7 @@ def connect(args: list[str], backend: str = "") -> None:
         os.replace(pending.name, ENV_PATH)
     finally:
         Path(pending.name).unlink(missing_ok=True)
-    for path in (SESSIONS_PATH, CACHE_PATH):
+    for path in (SESSIONS_PATH, CACHE_PATH, RUN_PATH):
         path.unlink(missing_ok=True)
     print("Saved verified connection to .env")
     show_catalog(url, token, backend)
@@ -420,8 +424,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"[67](?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x or 7.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"[678](?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x, 7.x or 8.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -533,9 +537,15 @@ def run(cmd: str, args: list[str]) -> None:
     base, token = load_env()
     if not base or not token:
         sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
+    run_id=load_json(RUN_PATH,{}).get("run")
+    if cmd == "session":
+        import sessions,work
+        return sessions.cli(args,RUN_PATH,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
+    if cmd == "work" and run_id and args[:1]==['save']:
+        raise BridgeError('Use session mark, finish or block while bound')
     if cmd == "work":
         import work
-        return work.cli(base,token,args,NoRedirect,read_arguments)
+        return work.cli(base,token,args,NoRedirect,read_arguments,run_id)
     if cmd == "file":
         import exchange
         try:
@@ -543,6 +553,8 @@ def run(cmd: str, args: list[str]) -> None:
         except (ValueError, OSError) as exc:
             raise BridgeError(str(exc)) from None
     ws = Workspace(base, token, scope)
+    if run_id:
+        for client in ws.clients.values():client.run_id=run_id
 
     if cmd == "doctor":
         verify_connection(base,token)

@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import sessions
 import threading
 import time
 import urllib.request
@@ -25,6 +26,7 @@ class Journal:
     def __init__(self, path):
         self.path = path
         with closing(sqlite3.connect(path)) as db, db:
+            db.executescript(sessions.SCHEMA)
             db.executescript("""
             CREATE TABLE IF NOT EXISTS revisions (
               project TEXT, rev INTEGER, ts INTEGER, state TEXT, body TEXT,
@@ -42,11 +44,13 @@ class Journal:
             db.execute("BEGIN IMMEDIATE")
             if op == "projects":
                 return [dict(r) for r in db.execute(
-                    "SELECT project,max(rev) rev,ts,state FROM revisions GROUP BY project ORDER BY ts DESC LIMIT 100")]
+                    "SELECT project,max(rev) rev,ts,state,substr(json_extract(body,'$.task'),1,120) title FROM revisions GROUP BY project ORDER BY ts DESC LIMIT 500")]
             if op == "jobs":
                 return [dict(r) for r in db.execute(
                     "SELECT id,backend,tool,ts,status FROM jobs ORDER BY ts DESC LIMIT 100")]
             name = key(q.get("id"))
+            if op in sessions.OPS:
+                return sessions.dispatch(db,name,q)
             if op in ("history", "load", "save"):
                 if op == "history":
                     return [dict(r) for r in db.execute(
@@ -66,6 +70,7 @@ class Journal:
                 current = row["rev"] if row else 0
                 if row and current == rev + 1 and body == row["body"]:
                     return dict(rev=current)
+                check(not row or "spec" not in json.loads(row["body"]), "Use session commands for this task")
                 check(current == rev, f"revision conflict, load current revision {current}")
                 db.execute("INSERT INTO revisions VALUES(?,?,?,?,?)",
                            (name, rev+1, time.time_ns(), data["state"], body))
@@ -115,6 +120,7 @@ def serve(handler, journal):
     def execute(tool,args):
         backend, action = tool.split(".",1)
         client = mcp.MCPClient(f"http://127.0.0.1:{port}", token, backend)
+        client.run_id=q.get("run")
         client.ready = False
         client._save_session = lambda sid: setattr(client,"session_id",sid)
         result = client.rpc("tools/call", {"name":action,"arguments":args})
@@ -130,6 +136,8 @@ def serve(handler, journal):
         raw = json.dumps(q,ensure_ascii=False)
         check(token not in raw and not re.search(r"MCP-CONNECT\s+https?://|BRIDGE_TOKEN=",raw,re.I),
               "remove credentials")
+        if q.get("op") in sessions.OPS:
+            check(not re.search(r"(?i)(?:bearer\s+|(?:api[_-]?key|password|token)\s*[:=]\s*)[\w.-]{6,}",raw),"remove secrets before saving")
         result = str(journal.path.parent / "exchange") if q.get("op")=="folder" else journal.dispatch(q,execute)
     except (ValueError,TypeError) as exc:
         return handler._json(400,{"error":str(exc)})
@@ -154,7 +162,7 @@ def request(base,token,q,redirect):
     raise ValueError("connection lost, reconnect and inspect history or job ID")
 
 
-def cli(base,token,args,redirect,read):
+def cli(base,token,args,redirect,read,run=None):
     match args:
         case ["projects" | "jobs" as op]:
             q = dict(op=op)
@@ -165,7 +173,7 @@ def cli(base,token,args,redirect,read):
         case ["save",name,rev,data]:
             q = dict(op="save",id=name,rev=int(rev),data=read(data))
         case ["submit",name,tool,data]:
-            q = dict(op="submit",id=name,tool=tool,args=read(data))
+            q = dict(op="submit",id=name,tool=tool,args=read(data),run=run)
         case _:
             raise ValueError("work projects | save ID REV @file | load ID [REV] | history ID | submit ID editor.tool @args | jobs | result ID | wait ID")
     deadline = time.monotonic()+210
