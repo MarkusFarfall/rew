@@ -4,9 +4,9 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-export const DEFAULT_KIT_URL = "https://filebin.net/44ff36f94af4417b87f3/mcp-bridge-kit-v6.3.zip";
+export const DEFAULT_KIT_URL = "https://filebin.net/14bf2198f2114d6f9f74/mcp-agent-v6.3.zip";
 
-const KIT_SHA256 = "f7ac8152dd07e61b7743953bc9a89041064b32c2fd9707f5cdef1495ebd19576";
+const KIT_SHA256 = "672b62c9de254a9ed019d6cba91b283ae3c68426c830e381c4f6bd7c964acb87";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -75,8 +75,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     if (index >= 0) {
       const { title, body } = list[index];
       list[index] = s(title.ru, title.en,
-        "При скачивании с Filebin используй curl -fL и до распаковки сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
-        "For Filebin use curl -fL and verify SHA-256 before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
+        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v6.3.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru,
+        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v6.3.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

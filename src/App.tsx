@@ -23,7 +23,9 @@ import { skillsFor, choices } from "./prompts/modules";
 import { Results } from "./Results";
 
 declare const __KIT_DATA__: string;
+declare const __AGENT_DATA__: string;
 const kitData = __KIT_DATA__;
+const agentData = __AGENT_DATA__;
 const topics = [
   ["2D и иллюстрация", "pixel tiles atlas ink paper"],
   ["Предметы и конструкция", "cables exploded jewels clothlab slices product"],
@@ -262,9 +264,9 @@ export default function App() {
           <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 6.3</span></div>
         </div>
         <div className="topbar-actions">
-          <a className="kit-link" href={Date.now() >= Date.parse("2027-01-01T04:30:00Z") ? kitData : DEFAULT_KIT_URL} download="mcp-bridge-kit-v6.3.zip" target="_blank" rel="noopener noreferrer" title="Скачать MCP Bridge Kit 6.3 · Filebin до 01.01.2027, 04:30 UTC" aria-label="Скачать MCP Bridge Kit 6.3">
+          <button className="kit-link" aria-label="Скачать MCP 6.3" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>
             {icons.download}<span>Скачать MCP 6.3</span>
-          </a>
+          </button>
           <Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
           <Button className="tool-btn" id="all" onClick={downloadAll} title="Скачать все профили на обоих языках" aria-label="Все промты">{icons.all}<span>Экспорт</span></Button>
           <Button className="tool-btn" aria-label="Инструкция" onClick={() => {guide.current?.showModal(); if(guide.current) guide.current.scrollTop=0;}}>{icons.help}<span>Инструкция</span></Button>
@@ -435,9 +437,10 @@ export default function App() {
                       {options.save && <label className="full-row">Папка для экспорта<input className="field" placeholder="~/Downloads" value={options.outDir} onChange={e => set("outDir", e.target.value)} /></label>}
                     </>}
                     <details className="options-box">
-                      <summary>Ссылка на архив MCP Bridge Kit</summary>
+                      <summary>Архив для агента</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
-                      <p className="mcp-sub">Filebin хранит архив 6.3 до 01.01.2027, 04:30 UTC. Встроенную копию можно скачать в «Инструкции» и приложить к чату.</p>
+                      <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 04:44 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
+                      <a className="kit-link" href={agentData} download="mcp-agent-v6.3.zip">{icons.download} ZIP для агента</a>
                     </details>
                   </div>
                 </div>
@@ -513,8 +516,12 @@ export default function App() {
           <h2 className="modal-title" id="guideTitle">Инструкция по запуску MCP Bridge Kit v6.3</h2>
           <Button className="modal-close" aria-label="Закрыть" onClick={() => guide.current?.close()}>{icons.close}</Button>
         </div>
-        <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.3.zip">{icons.download} Встроенный ZIP · 120 скиллов · 1,2 МБ</a>
-        <p className="mcp-sub">Filebin · до 01.01.2027, 04:30 UTC</p>
+        <div className="kit-options">
+          <a className="kit-link" href={agentData} download="mcp-agent-v6.3.zip">{icons.download} Для агента · ZIP</a>
+          <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта. Filebin до 01.01.2027, 04:44 UTC.</p>
+          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v6.3.zip">{icons.download} Для ПК · Windows</a>
+          <p className="mcp-sub">Полный комплект со START.bat. Если мост 6.1–6.3 уже работает, переустановка не нужна.</p>
+        </div>
         <Guide />
       </dialog>
       <div role="status" className={toast ? "toast show" : "toast"}>{toast && <span className="toast-dot" />}{toast}</div>
