@@ -1,3 +1,4 @@
+import {multiEngine, variants} from "./prompts/editors";
 import { Reference } from "./Reference";
 import { Modules, SkillPicker } from "./Modules";
 import { useEffect, useRef, useMemo, useState } from "react";
@@ -84,6 +85,7 @@ function suggest(task: string): Profile | null {
   if (example) return example;
   const unity = /unity|юнити/.test(text);
   const blender = /blender|блендер/.test(text);
+  if (/игру|игра под ключ|make a game|game prototype/.test(text)) return PROFILES.find(p=>p.id==="game")!;
   if (!blender && /кодовым? зам|кодов.*замк|combination lock/.test(text)) return PROFILES.find(p => p.id === "escape")!;
   if (/скелет|skeleton|анимир|анимац.*персонаж|animate.*character/.test(text)) return PROFILES.find(p => p.id === "animation")!;
   let best: Profile | null = null;
@@ -175,7 +177,7 @@ export default function App() {
   const profile = PROFILES.find((p) => p.id === id) ?? PROFILES[0];
   const query = search.trim().toLowerCase();
   const visible = PROFILES.filter(p => {
-    const matchesArea = area === "all" || p.area === area || p.area === "both" || p.area === "all";
+    const matchesArea = area === "both" ? p.area === "both" : area === "all" || p.area === area || p.area === "both" || p.area === "all";
     return (!topic || (topic === "latest" && latest.has(p.id)) || topics.some(g => g.name === topic && g.items.includes(p))) && matchesArea && [p.name.ru, p.name.en, p.tagline.ru, p.tagline.en, p.id, ...p.keywords, ...choices[p.id]?.flat() ?? []]
       .some(text => text.toLowerCase().includes(query));
   });
@@ -200,7 +202,9 @@ export default function App() {
   const previewRef = useRef<HTMLDivElement>(null);
   const [sample, setSample] = useState<Profile | null>(null);
   const sampleDialog = useRef<HTMLDialogElement>(null);
-  const showExample = (p: Profile) => {
+  const [fromCatalog, setFromCatalog] = useState(false);
+  const showExample = (p: Profile, catalog = false) => {
+    setFromCatalog(catalog);
     sampleDialog.current?.querySelectorAll("details").forEach(d => d.open = false);
     setSample(p);
     sampleDialog.current?.showModal();
@@ -213,12 +217,17 @@ export default function App() {
     const target = pane?.querySelectorAll("strong")[index];
     if (pane && target) pane.scrollTop = index === 0 ? 0 : target.offsetTop - 20;
   };
-  const choose = (p: Profile) => {
+  const choose = (p: Profile, inferred?: Options["engine"]) => {
+    if (multiEngine.includes(p.id)) {
+      if (inferred) set("engine", inferred);
+      else if (area === "unity" || area === "blender" || area === "both") set("engine", area);
+    }
     setExpanded(false);
     setId(p.id);
     if (p !== profile) setAdvanced(false);
     setTab("builder");
   };
+  const sampleOptions: Options = fromCatalog && sample && multiEngine.includes(sample.id) && area !== "all" ? {...options, engine: area as Options["engine"]} : options;
   const words = task.toLowerCase();
   const pick = suggest(task) ?? PROFILES.find(p => p.id === (/blender|блендер/.test(words) ? "blender" : "universal"))!;
   const extras = [
@@ -233,9 +242,10 @@ export default function App() {
     if (suggestedMode) set("choices", { ...options.choices, [pick.id]: suggestedMode[0] });
     if (pick.id === "animation") {
       const modules = [...new Set([...(options.modules.animation ?? []), ...matches.flatMap(m => m[2])])];
-      setOptions({ ...options, engine: /blender|блендер/.test(words) ? "blender" : /unity|юнити/.test(words) ? "unity" : options.engine, modules: {...options.modules, animation: modules} });
+      setOptions({ ...options, modules: {...options.modules, animation: modules} });
     }
-    choose(pick);
+    const b = /blender|блендер/.test(words), u = /unity|юнити/.test(words);
+    choose(pick, b && u ? "both" : b ? "blender" : u ? "unity" : undefined);
   };
   const saveSettings = () => {
     try {
@@ -280,7 +290,7 @@ export default function App() {
               <Input className="search-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Поиск профиля..." aria-label="Поиск профиля" />
             </div>
             <div className="filter-pills" role="group" aria-label="Фильтр движка">
-              {(["all", "blender", "unity"] as const).map(key => (
+              {(["all", "blender", "unity", "both"] as const).map(key => (
                 <Button className={area === key ? "filter-pill active" : "filter-pill"} key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{key === "all" ? "Все" : areas[key]}</Button>
               ))}
             </div>
@@ -303,7 +313,7 @@ export default function App() {
                 </span>
                 {profile === p && <span className="active-dot" />}
               </Button>
-              <button className="inspect" title="Посмотреть пример" aria-label={"Пример · " + title(p)} onClick={() => showExample(p)}><Eye/></button></div>
+              <button className="inspect" title="Посмотреть пример" aria-label={"Пример · " + title(p)} onClick={() => showExample(p,true)}><Eye/></button></div>
             ))}</section> : null;
             })}
           </div>
@@ -356,6 +366,14 @@ export default function App() {
               </div>
               {hint && hint !== profile && <Button className="example-btn" onClick={() => { setArea("all"); setTopic(""); setSearch(""); choose(hint); }}>Подойдёт профиль «{title(hint)}» →</Button>}
             </div>
+            {multiEngine.includes(profile.id) && <section className="engine-choice">
+              <h2>Где выполнять задачу</h2>
+              <Seg<Options["engine"]> value={options.engine} onChange={v => set("engine",v)} items={[["auto","Авто"],["unity","Unity"],["blender","Blender"],["both","Оба"]]}/>
+              <p className="mode-note">{options.engine === "both" ?
+                (variants[profile.id] || profile.id === "animation" ? "Ассеты в Blender → сборка и проверка в Unity." : "Работа и проверка в каждом редакторе.") :
+                options.engine === "auto" ? (variants[profile.id] ? "По умолчанию используется Unity." : "Агент выберет редактор по задаче.") :
+                profile.id === "game" && options.engine === "blender" ? "Интерактивный прототип во вьюпорте Blender с управлением через Python." : "Только " + areas[options.engine] + "."}</p>
+            </section>}
             <Results id={profile.id} options={options} update={setOptions} />
             <div className="section-block connection">
               <div className={connectEnabled ? "mcp-row enabled" : "mcp-row"}>
@@ -458,18 +476,18 @@ export default function App() {
             <h2 id="sample-title">{title(sample)}</h2>
             <p>{sample.tagline.ru}</p>
           </div>
-          <Reference id={sample.id}/>
+          <Reference key={sample.id} id={sample.id} engine={multiEngine.includes(sample.id) ? sampleOptions.engine : undefined}/>
           <h3>Пример задачи · {lang.toUpperCase()}</h3>
           <blockquote>{sample.example[lang]}</blockquote>
           {choices[sample.id]?.length > 0 && <><h3>Доступные режимы</h3>
             <div className="chips-wrap">{choices[sample.id].map(([key,label]) => <span className="module-chip" key={key}>{label}</span>)}</div></>}
-          {skillsFor(sample.id, options).some(name => examples[name]) && <><h3>Что умеют подключённые скиллы</h3>
-            {skillsFor(sample.id, options).filter(name => examples[name]).map(name => <details className="skill-help" key={name}>
+          {skillsFor(sample.id, sampleOptions).some(name => examples[name]) && <><h3>Что умеют подключённые скиллы</h3>
+            {skillsFor(sample.id, sampleOptions).filter(name => examples[name]).map(name => <details className="skill-help" key={name}>
               <summary>{examples[name][0]}</summary><code>{name}</code><p>{examples[name][1]}</p><Reference id={name} exclude={sample.id}/>
             </details>)}</>}
           <div className="sample-actions">
-            <button className="example-btn" onClick={() => {choose(sample); sampleDialog.current?.close();}}>Открыть профиль</button>
-            <button className="begin" onClick={() => {choose(sample); setTask(sample.example[lang]); sampleDialog.current?.close();}}>{task.trim() ? "Заменить задачу примером" : "Вставить пример"}</button>
+            <button className="example-btn" onClick={() => {choose(sample, sampleOptions.engine); sampleDialog.current?.close();}}>Открыть профиль</button>
+            <button className="begin" onClick={() => {choose(sample, sampleOptions.engine); setTask(sample.example[lang]); sampleDialog.current?.close();}}>{task.trim() ? "Заменить задачу примером" : "Вставить пример"}</button>
           </div>
         </>}
       </dialog>

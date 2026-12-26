@@ -44,4 +44,4 @@ npm run build      # одна сборка: dist/index.html
 
 ## Иллюстрации
 
-Встроенные WebP — примеры из [Blender Manual](https://docs.blender.org/manual/en/latest/) (Blender Documentation Team, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), уменьшены и перекодированы) и [Godot Demo Projects](https://github.com/godotengine/godot-demo-projects) ([MIT](src/references/MIT.txt)). В карточках приведены ссылки на страницы оригиналов. Скриншоты Godot показывают визуальные аналоги игровых механик.
+Руководство [Blender](https://docs.blender.org/manual/en/latest/) — Blender Documentation Team, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Кадры реальных проектов Unity перечислены в [лицензиях](src/references/licenses.json). В карточках есть ссылки на оригиналы. Изображения уменьшены и перекодированы в WebP.

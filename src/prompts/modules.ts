@@ -1,3 +1,4 @@
+import { multiEngine, variants } from "./editors";
 import { specialties } from "./specialties";
 import type { Options } from "./profiles";
 import { s, type Section } from "./shared";
@@ -73,9 +74,9 @@ export const groups: Record<string, Feature[]> = {
   animation: ["poses", "rig", "animator", "ik", "root", "audio", "input"],
   debug: ["console", "physics", "perf", "tests"],
   audit: ["console", "perf", "materials", "physics"],
-  game: ["hud", "audio", "fx", "progress", "combat", "tests", "perf"],
-  world: ["terrain", "light", "post", "nav", "collider", "lod", "perf"],
-  character: ["physics", "animator", "ik", "root", "combat", "audio", "prefab"],
+  game: ["physics", "light", "materials", "hud", "audio", "fx", "progress", "combat", "tests", "perf"],
+  world: ["materials", "terrain", "light", "post", "nav", "collider", "lod", "perf"],
+  character: ["rig", "poses", "physics", "animator", "ik", "root", "combat", "audio", "prefab"],
   ai: ["nav", "combat", "animator", "audio", "tests", "perf"],
 };
 
@@ -116,7 +117,7 @@ for (const item of specialties) {
   choices[item.id] = item.modes;
 }
 
-export const multiEngine = ["lookdev", "debug", "animation", "audit"];
+
 const blenderSkills: Partial<Record<Feature, string>> = {
   light: "blender-lighting-lookdev", materials: "blender-pbr-materials", post: "blender-compositing",
   poses: "blender-animation", rig: "blender-character-rigging", ik: "blender-character-rigging", root: "blender-animation",
@@ -144,17 +145,23 @@ export function skillsFor(id: string, options: Options) {
   if (!groups[id]) return [...new Set(custom)];
   const blender = (multiEngine.includes(id) && options.engine === "blender") ||
     specialties.some(item => item.id === id && item.area === "blender");
-  const auto = multiEngine.includes(id) && options.engine === "auto";
+  const auto = multiEngine.includes(id) && (options.engine === "both" || (options.engine === "auto" && !variants[id]));
+  const variant = variants[id];
   const skills: (string | undefined)[] = selected(id, options).map(key => blender ? blenderSkills[key] ?? features[key].skill : features[key].skill);
   if (auto) skills.push("blender-mcp", ...selected(id, options).map(key => blenderSkills[key]));
+  if (variant && (blender || auto)) skills.push(variant[0]);
+  if (options.engine === "both" && variant) skills.push("blender-to-unity");
   if (id === "animation") {
+    if (options.engine === "both") skills.push("blender-to-unity");
     if (blender || auto) skills.push("blender-animation");
     if (!blender) skills.push("unity-animation");
   }
   if (id === "pipeline" && ["file", "imported"].includes(options.choices.pipeline)) skills.push("unity-project-structure");
-  else skills.push(...core[id] ?? []);
+  else if (!blender || !variant) skills.push(...core[id] ?? []);
   return [...new Set([blender ? "blender-mcp" : "unity-mcp-orchestrator", ...skills,
-    ...custom].filter((skill): skill is string => !!skill))];
+    ...custom].filter((skill): skill is string => !!skill && (!multiEngine.includes(id) ||
+      (options.engine !== "blender" || !skill.startsWith("unity-")) &&
+      (options.engine !== "unity" || !skill.startsWith("blender-")))))];
 }
 
 export function moduleSections(id: string, options: Options): Section[] {
@@ -171,14 +178,20 @@ export function moduleSections(id: string, options: Options): Section[] {
   const mode = modes?.find(([key]) => key === options.choices[id]) ?? modes?.[0];
   const uiScope = id === "unity-ui" && options.modules[id]?.length === 0;
   const fullScreen = id === "unity-ui" && ["logic", "motion", "matrix", "prefab"].every(k => options.modules[id]?.includes(k));
-  const editor = multiEngine.includes(id) && options.engine !== "auto" ? options.engine : "";
+  const editor = multiEngine.includes(id) && ["unity", "blender"].includes(options.engine) ? options.engine : "";
   const shot = id === "unity-video" ? [(options.duration || 10) + " s", options.fps + " fps", options.resolution].join(" · ") : "";
   const summary = (index: 1 | 2) => [mode?.[index], editor, shot, id === "pipeline" && options.choices.platform].filter(Boolean).join(" · ");
   const auditLabels: Partial<Record<Feature, string>> = {
     console: "Console and missing references", perf: "Performance", materials: "Materials", physics: "Physics",
   };
+  const blenderText: Partial<Record<Feature, [string,string]>> = {
+    perf: ["Сравни плотность сетки и скорость просмотра до и после.", "Compare mesh density and viewport performance before and after."],
+    root: ["Проверь траекторию корневой кости.", "Verify the root bone trajectory."],
+    audio: ["Проверь синхронизацию звука на таймлайне.", "Check audio sync on the timeline."],
+    physics: ["Проверь коллизии и физику в сцене.", "Check collisions and physics in the scene."],
+  };
   const lines = (lang: "ru" | "en") => keys.map(k =>
-    "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : features[k][lang])).join("\n");
+    "- " + (audit ? (lang === "ru" ? features[k].label : auditLabels[k]) : (editor === "blender" && blenderText[k]?.[lang === "ru" ? 0 : 1]) || features[k][lang])).join("\n");
   return [s("МОДУЛИ И СКИЛЛЫ", "MODULES AND SKILLS",
     (mode || shot ? "Выбранный режим: " : "") + summary(1) + (fullScreen ? "\nСобери готовый экран, подключи действия и проверь весь сценарий. При доработке используй существующий экран." : "") + (uiScope ? "\nТолько оформление. Сохрани существующие действия и привязки, не добавляй игровую логику." : "") + (editor ? " — работай только в этом редакторе, пропускай указания для другого." : "") + "\n" + (audit ? "Только чтение. Проверь выбранные области в первую очередь." : "Выполни базовую задачу и выбранные дополнения. Остальное добавляй только по явной задаче.") +
     "\n" + lines("ru") + "\nПроверь список через python3 mcp.py skills (v6.2 также поддерживает check-skills <имена>). Загрузи применимые через python3 mcp.py skill <name>: " + skills +

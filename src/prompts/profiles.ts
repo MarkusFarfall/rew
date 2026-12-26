@@ -1,3 +1,4 @@
+import { variants } from "./editors";
 import { specialties } from "./specialties";
 import {
   blenderRules,
@@ -22,7 +23,7 @@ const r = String.raw;
 export type Options = {
   modules: Record<string, string[]>;
   extraSkills: string;
-  engine: "auto" | "unity" | "blender";
+  engine: "both" | "auto" | "unity" | "blender";
   choices: Record<string, string>;
   duration: number;
   fps: number;
@@ -53,6 +54,7 @@ export type Profile = {
 function editorRules(o: Options): Section[] {
   if (o.engine === "unity") return [UNITY];
   if (o.engine === "blender") return [blenderRules(o.save)];
+  if (o.engine === "both") return [blenderRules(o.save), UNITY];
   return [s("ВЫБОР РЕДАКТОРА", "EDITOR SELECTION",
     "Определи редактор по задаче и открытому проекту. Применяй только его правила.",
     "Infer the editor from the task and open project. Apply only its rules."), BLENDER, UNITY];
@@ -597,25 +599,25 @@ const animation: Profile = {
 - Сначала тайминг: таблица ключевых поз с кадрами при 30 или 60 fps.
 - Принципы: anticipation, ускорение и замедление, дуги, overshoot, follow-through. Линейная интерполяция только намеренно.
 - Циклы замыкаются без скачка; стопы не скользят.
-- Blender 5.x: экшены слоистые — action.layers[0].strips[0].channelbag(slot).fcurves (сверься со скиллом).
-- Unity: скилл unity-animation, группа animation. Типизированные параметры, осознанные Has Exit Time и прерывания, blend tree для скорости, безопасные Animation Events.`,
+${o.engine === "unity" ? "" : "- Blender 5.x: экшены слоистые — action.layers[0].strips[0].channelbag(slot).fcurves (сверься со скиллом)."}
+${o.engine === "blender" ? "" : "- Unity: скилл unity-animation, группа animation. Типизированные параметры, осознанные Has Exit Time и прерывания, blend tree для скорости, безопасные Animation Events."}`,
           r`
 - Timing first: a table of key poses with frames at 30 or 60 fps.
 - Principles: anticipation, ease in/out, arcs, overshoot, follow-through. Linear interpolation only on purpose.
 - Loops close without a pop; feet do not slide.
-- Blender 5.x actions are layered: action.layers[0].strips[0].channelbag(slot).fcurves (check the skill).
-- Unity: unity-animation skill, animation group. Typed parameters, deliberate Has Exit Time and interruption, blend trees for speed, safe Animation Events.`,
+${o.engine === "unity" ? "" : "- Blender 5.x actions are layered: action.layers[0].strips[0].channelbag(slot).fcurves (check the skill)."}
+${o.engine === "blender" ? "" : "- Unity: unity-animation skill, animation group. Typed parameters, deliberate Has Exit Time and interruption, blend trees for speed, safe Animation Events."}`,
         ),
         s(
           "ПРОВЕРКА ДВИЖЕНИЯ",
           "VERIFY MOTION",
           r`
-Одна картинка не доказывает анимацию. Blender: look в режиме frames (ключевые и промежуточные кадры), проверь значения кривых. Unity: Play Mode, снимки в нескольких фазах, проверь текущее состояние Animator и переходы туда-обратно, консоль. Выйди из Play Mode.`,
+Одна картинка не доказывает анимацию. ${o.engine === "unity" ? "" : "Blender: look в режиме frames (ключевые и промежуточные кадры), проверь значения кривых."} ${o.engine === "blender" ? "" : "Unity: Play Mode, снимки в нескольких фазах, проверь текущее состояние Animator и переходы туда-обратно, консоль. Выйди из Play Mode."}`,
           r`
-One picture does not prove animation. Blender: look in frames mode (key and in-between frames), check curve values. Unity: Play Mode, captures at several phases, check the Animator state and transitions both ways, console. Exit Play Mode.`,
+One picture does not prove animation. ${o.engine === "unity" ? "" : "Blender: look in frames mode (key and in-between frames), check curve values."} ${o.engine === "blender" ? "" : "Unity: Play Mode, captures at several phases, check the Animator state and transitions both ways, console. Exit Play Mode."}`,
         ),
       ],
-      [report("Кости и деформации или клипы, длительности, fps, параметры Animator и как запустить.", "Bones and deformations or clips, durations, fps, Animator parameters and how to trigger them.")],
+      [report("Кости и деформации или клипы, длительности, fps, параметры воспроизведения и как запустить.", "Bones and deformations or clips, durations, fps, playback settings and how to trigger them.")],
     ),
 };
 
@@ -643,14 +645,14 @@ const debug: Profile = {
           "METHOD",
           r`
 Чини только в том редакторе, где живёт проблема. При разрешённой записи сначала сделай чекпойнт.
-1. Симптом: что ожидалось и что происходит. Unity: read_console целиком, первая ошибка важнее последующих; посмотри skills/unity-extra/SYMPTOMS.md (через skill-ref или чтение файла).
+1. Симптом: что ожидалось и что происходит. ${o.engine === "blender" ? "" : "Unity: read_console целиком, первая ошибка важнее последующих; посмотри skills/unity-extra/SYMPTOMS.md (через skill-ref или чтение файла)."}
 2. Воспроизведи и запиши шаги. Не воспроизводится — добавь диагностику, а не «исправления наугад».
 3. 2–3 гипотезы по убыванию вероятности; для каждой — проверка, способная её опровергнуть.
 4. Исправь корневую причину, а не симптом (не глуши try/catch и не отключай объект).
 5. Повтори шаги воспроизведения: бага нет. Проверь соседнее поведение. Убери диагностику.`,
           r`
 Fix only in the editor where the problem lives. Checkpoint first if saving is enabled.
-1. Symptom: expected versus actual. Unity: read the whole console; the first error matters more than later ones; see skills/unity-extra/SYMPTOMS.md (skill-ref or read the file).
+1. Symptom: expected versus actual. ${o.engine === "blender" ? "" : "Unity: read the whole console; the first error matters more than later ones; see skills/unity-extra/SYMPTOMS.md (skill-ref or read the file)."}
 2. Reproduce and record the steps. If it does not reproduce, add diagnostics rather than speculative fixes.
 3. 2–3 hypotheses by likelihood, each with a test that can disprove it.
 4. Fix the root cause, not the symptom (no swallowing try/catch, no disabling the object).
@@ -685,13 +687,13 @@ const audit: Profile = {
       "WHAT TO CHECK (read-only)",
       r`
 - Разрешены: scene, get_scene_info, look, qc, resource, read_console, find_gameobjects, скриншоты. Любой изменяющий вызов запрещён, даже «мелкое исправление». manage_tools (видимость инструментов) можно.
-- Blender: python3 mcp.py qc и scene_audit (они ничего не сохраняют в .blend), масштаб, нормали, топология, плотность, материалы, свет, камера.
-- Unity: консоль, missing-ссылки, структура иерархии и префабов, пайплайн и материалы, UI на разных разрешениях, скрипты (Find в Update, аллокации), настройки импорта и производительность (skill unity-agent-workflow, references/performance.md).
+${o.engine === "unity" ? "" : "- Blender: python3 mcp.py qc и scene_audit (они ничего не сохраняют в .blend), масштаб, нормали, топология, плотность, материалы, свет, камера."}
+${o.engine === "blender" ? "" : "- Unity: консоль, missing-ссылки, структура иерархии и префабов, пайплайн и материалы, UI на разных разрешениях, скрипты (Find в Update, аллокации), настройки импорта и производительность (skill unity-agent-workflow, references/performance.md)."}
 - Не выдумывай замеры. Если что-то не проверить без изменений — напиши «не проверено».`,
       r`
 - Allowed: scene, get_scene_info, look, qc, resource, read_console, find_gameobjects, screenshots. Any mutating call is forbidden, even a "tiny fix". manage_tools (tool visibility) is fine.
-- Blender: python3 mcp.py qc and scene_audit (they save nothing into the .blend), scale, normals, topology, density, materials, light, camera.
-- Unity: console, missing references, hierarchy and prefab structure, pipeline and materials, UI across resolutions, scripts (Find in Update, allocations), import settings and performance (unity-agent-workflow skill, references/performance.md).
+${o.engine === "unity" ? "" : "- Blender: python3 mcp.py qc and scene_audit (they save nothing into the .blend), scale, normals, topology, density, materials, light, camera."}
+${o.engine === "blender" ? "" : "- Unity: console, missing references, hierarchy and prefab structure, pipeline and materials, UI across resolutions, scripts (Find in Update, allocations), import settings and performance (unity-agent-workflow skill, references/performance.md)."}
 - Do not invent measurements. If something cannot be checked without changes, write "not checked".`,
     ),
     s(
@@ -858,4 +860,21 @@ const specialtyProfiles = specialties.map<Profile>(({ brief, modes, ...info }) =
   },
 }));
 
-export const PROFILES: Profile[] = [universal, master, blenderScene, unityUI, unityCode, ...gameplay, ...specialtyProfiles, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];
+const catalog: Profile[] = [universal, master, blenderScene, unityUI, unityCode, ...gameplay, ...specialtyProfiles, pipeline, lookdev, animation, debug, audit, blenderVideo, unityVideo];
+
+export const PROFILES = catalog.map<Profile>(profile => {
+  const variant = variants[profile.id];
+  if (!variant) return profile;
+  const [, ru, en] = variant;
+  return { ...profile, area: "both",
+    role: {ru: "Специализация — " + profile.name.ru + ". Работай через MCP в указанных редакторах.", en: "Specialty: " + profile.name.en + ". Use MCP in the selected editors."},
+    sections(o) {
+      const stage = s("ЭТАП BLENDER", "BLENDER STAGE", ru, en);
+      if (o.engine === "blender") return standard(o, [blenderRules(o.save)], [stage], [report("Объекты, запуск и проверка в Blender.", "Objects, launch steps and Blender checks.")]);
+      const list = profile.sections(o);
+      if (o.engine === "both") list.splice(list.indexOf(UNITY), 0, blenderRules(o.save), profile.id === "game" ?
+        s("АССЕТЫ ИГРЫ", "GAME ASSETS", "Подготовь в Blender уровень и ключевые модели в едином масштабе. Управление и игровой цикл реализуй в Unity.", "Build level geometry and key models at consistent scale in Blender. Implement controls and the gameplay loop in Unity.") : stage);
+      return list;
+    },
+  };
+});

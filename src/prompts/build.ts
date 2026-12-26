@@ -1,3 +1,4 @@
+import {multiEngine, variants} from "./editors";
 import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
@@ -56,6 +57,14 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
   }
   const modules = moduleSections(profile.id, config);
   list.splice(list.findIndex(section => section.title.en.startsWith("OPERATING CONTRACT")) + 1, 0, ...modules);
+  if (multiEngine.includes(profile.id) && options.engine === "both") {
+    const transfer = variants[profile.id] || profile.id === "animation";
+    list.splice(1,0,s("ОБА РЕДАКТОРА", "BOTH EDITORS",
+      "Обязательно проверь подключения Blender и Unity. Работай в обоих редакторах и приведи отдельные доказательства для каждого. Если один недоступен, выполни независимые этапы и отметь непроверенное." +
+      (transfer ? " Подготовь ассеты в Blender, перенеси в Unity и проверь масштаб, оси, материалы и клипы. При запрете записи не экспортируй файлы, проверь существующие ассеты и укажи пропущенный перенос." : ""),
+      "Verify both Blender and Unity connections. Work in both editors and provide separate evidence for each. If one is unavailable complete independent work and flag unverified steps." +
+      (transfer ? " Prepare assets in Blender, transfer into Unity and verify scale, axes, materials and clips. If saving is forbidden do not export files; verify existing assets and report skipped transfer." : "")));
+  }
   if (kitUrl === DEFAULT_KIT_URL) {
     const index = list.findIndex(section => section.title.en.startsWith("CONNECT"));
     if (index >= 0) {

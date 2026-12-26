@@ -1,6 +1,6 @@
 import { Button } from "@openuidev/react-ui/Button";
 import { Check, Plus } from "lucide-react";
-import { applyPreset, currentPreset, presets } from "./presets";
+import { applyPreset, currentPreset, presetList } from "./presets";
 import type { Options } from "./prompts/profiles";
 
 const blenderOptions = [
@@ -22,7 +22,7 @@ type Props = {
 
 export function Results({ id, options, update }: Props) {
   const active = currentPreset(id, options);
-  const items = presets[id];
+  const items = presetList(id, options);
   const cards = id === "blender" ? blenderOptions.map(([key, title, detail]) => ({
     title, detail, selected: options[key], disabled: false,
     choose: () => update({ ...options, [key]: !options[key] }),

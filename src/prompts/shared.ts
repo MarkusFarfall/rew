@@ -42,8 +42,8 @@ export const outputSection = (save: boolean, outDir: string): Section => {
     ? s(
         "КУДА СОХРАНЯТЬ",
         "OUTPUT LOCATION",
-        `Файлы проекта Unity размещай внутри проекта по его соглашениям. Для внешнего экспорта используй папку ${dir}. Это путь пользователя — можно указать диск целиком (например D:/). Если папки нет — создай её. Пути внешнего экспорта бери из этого каталога. Этот раздел главнее любых других путей.`,
-        `Keep Unity project files inside the project following its conventions. Use this folder for external outputs: ${dir}. This is the user's path — a whole drive is fine (e.g. D:/). Create the folder if it does not exist. Take external export paths from this directory. This section overrides any other path.`,
+        `Файлы проекта размещай внутри проекта по его соглашениям. Для внешнего экспорта используй папку ${dir}. Это путь пользователя — можно указать диск целиком (например D:/). Если папки нет — создай её. Пути внешнего экспорта бери из этого каталога. Этот раздел главнее любых других путей.`,
+        `Keep project files inside the project following its conventions. Use this folder for external outputs: ${dir}. This is the user's path — a whole drive is fine (e.g. D:/). Create the folder if it does not exist. Take external export paths from this directory. This section overrides any other path.`,
       )
     : s(
         "КУДА СОХРАНЯТЬ",

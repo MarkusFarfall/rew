@@ -3,7 +3,7 @@ import { examples } from "./examples";
 import { useState } from "react";
 import { kitSkills } from "./prompts/kitSkills";
 import type { Options } from "./prompts/profiles";
-import { available, choices, features, groups, multiEngine, selected, skillsFor } from "./prompts/modules";
+import { available, choices, features, groups, selected, skillsFor } from "./prompts/modules";
 
 type Props = {
   id: string;
@@ -21,13 +21,6 @@ export function Modules({ id, options, set }: Props) {
 
   return (
     <section className="options-box">
-      {multiEngine.includes(id) && (
-        <label >Редактор
-          <select className={field} value={options.engine} onChange={e => set("engine", e.target.value as Options["engine"])}>
-            <option value="auto">По задаче</option><option value="unity">Unity</option><option value="blender">Blender</option>
-          </select>
-        </label>
-      )}
       {modes && <label >
         {id === "unity-ui" ? "Стиль" : id === "pipeline" ? "Источник модели" : "Режим"}
         <select className={field} value={options.choices[id] ?? modes[0][0]} onChange={e => choose(id, e.target.value)}>
@@ -86,10 +79,10 @@ export function SkillPicker({ id, options, set }: Props) {
       <summary className="form-label">Скиллы MCP · {kitSkills.length} в наборе · {manual.length} добавлено</summary>
       <p className="mcp-sub">Выбор действует для текущего профиля. Базовые инструкции подключаются автоматически.</p>
       {active.length > 0 && <div className="chips-wrap">
-        {active.map(name => manual.includes(name) ?
+        {[...new Set([...active,...manual])].map(name => manual.includes(name) ?
           <button key={name} className="module-chip selected" onClick={() => set("modules", {
             ...options.modules, [key]: manual.filter(skill => skill !== name)
-          })}>{name} ×</button> : <code key={name} className="module-chip">{name}</code>)}
+          })}>{name}{!active.includes(name) && " · отключён"} ×</button> : <code key={name} className="module-chip">{name}</code>)}
       </div>}
       <input type="search" className="field" placeholder="Поиск по названию или примеру" aria-label="Поиск скилла" value={query} onChange={e => setQuery(e.target.value)} />
       <div className="skill-list">
@@ -99,7 +92,7 @@ export function SkillPicker({ id, options, set }: Props) {
               <summary>{examples[name][0]}<code>{name}</code></summary>
               <p>{examples[name][1]}</p><Reference id={name}/>
             </details>
-            <button className="inspect" aria-label={"Добавить " + name} disabled={active.includes(name)}
+            <button className="inspect" aria-label={"Добавить " + name} disabled={active.includes(name) || manual.includes(name)}
               onClick={() => set("modules", { ...options.modules, [key]: [...manual, name] })}>
               {active.includes(name) ? "✓" : "+"}
             </button>

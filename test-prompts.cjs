@@ -1,5 +1,5 @@
 const assert=require("assert")
-const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
+const result=require("esbuild").buildSync({stdin:{contents:'export * from "./src/prompts/editors";export * from "./src/examples";export * from "./src/prompts/build"; export * from "./src/prompts/profiles"; export * from "./src/prompts/modules";export * from "./src/prompts/kitSkills";export * from "./src/prompts/specialties"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
 const api={}
 new Function("module",result.outputFiles[0].text)(api)
 const {PROFILES,buildPrompt,getSections,groups,features,selected}=api.exports
@@ -42,3 +42,18 @@ for(const spec of specialties){
 console.log('Archive, skills and specialty modes OK')
 
 for(const skill of kitSkills) assert(api.exports.examples[skill]?.every(Boolean),skill)
+
+for(const id of api.exports.multiEngine) for(const engine of ["unity","blender","both"]) for(const lang of ["ru","en"]) for(const mode of ["full","thin"]) {
+  const profile=PROFILES.find(p=>p.id===id)
+  const options={kitUrl:"",outDir:"",modules:groups,choices:{},mode,engine,extraSkills:"",save:false}
+  const skills=api.exports.skillsFor(id,options)
+  assert.equal(skills.includes("blender-mcp"),engine!=="unity",id)
+  assert.equal(skills.includes("unity-mcp-orchestrator"),engine!=="blender",id)
+  if(engine!=="both") assert(!skills.some(s=>s.startsWith(engine==="unity"?"blender-":"unity-")),id)
+  const prompt=buildPrompt({profile,options,lang,task:"test",connection:""})
+  if(engine==="both") assert(prompt.includes(lang==="ru"?"ОБА РЕДАКТОРА":"BOTH EDITORS"),id)
+  if(id==="game" && engine==="blender") assert(prompt.includes(lang==="ru"?"модальный оператор":"modal bpy operator"))
+  if(id==="animation" && engine==="unity") assert(!prompt.includes("channelbag(slot)"))
+  if(id==="animation" && engine==="blender") assert(!prompt.includes("Has Exit Time"))
+}
+console.log("Editor routing OK")

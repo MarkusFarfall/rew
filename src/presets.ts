@@ -123,10 +123,21 @@ for (const profile of specialties) {
   presets[profile.id] ??= profile.modes.map(([choice, name]) => result(name, profile.tagline.ru, [], choice));
 }
 
+const blenderPresets: Record<string, Preset[]> = {
+  game: [result("Прототип", "Игровой цикл во вьюпорте"), result("Физика", "Контакты и столкновения", ["physics"]), result("С оформлением", "Материалы и свет", ["materials","light"])],
+  world: [result("План уровня", "Маршруты и ориентиры"), result("Освещение", "Свет и тени", ["light"]), result("Детализация", "Материалы и плотность сетки", ["materials","perf"])],
+  character: [result("Скелет", "Кости и веса", ["rig"]), result("Позы", "Ключи и контакты", ["poses","ik"]), result("В движении", "Скелет, позы и перемещение", ["rig","poses","root"])],
+  vehicle: [result("Аркада", "Упрощённое движение", ["rig"],"0"), result("Симуляция", "Механика колёс и подвески", ["rig","perf"],"1"), result("Гибрид", "Механика и материалы", ["rig","materials"],"2")],
+  vfx: [result("Импульс", "Вспышка", ["light"],"0"), result("Цикл", "Бесшовное повторение", [],"1"), result("След", "Материал шлейфа", ["materials"],"2")],
+};
+export function presetList(id: string, options: Options) {
+  return options.engine === "blender" && blenderPresets[id] ? blenderPresets[id] : presets[id];
+}
+
 export function currentPreset(id: string, options: Options) {
   const keys = options.modules[id] ?? [];
   if (id === "unity-ui" && !options.modules[id]) return undefined;
-  return presets[id]?.find(item =>
+  return presetList(id, options)?.find(item =>
     (!item.choice || item.choice === (options.choices[id] ?? choices[id]?.[0][0])) &&
     item.modules.length === keys.length && item.modules.every(key => keys.includes(key)));
 }
