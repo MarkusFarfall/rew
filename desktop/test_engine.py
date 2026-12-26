@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.1.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.2.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -106,6 +106,15 @@ with tempfile.TemporaryDirectory() as t:
                 export.write_bytes(b"sample")
                 assert Path(json.loads(invoke("deliver","exports/model.glb"))["path"]).read_bytes()==b"sample"
                 assert (target/"hub/model.glb").read_bytes()==b"sample"
+                prefs=ask("critic",id="hub")["prefs"]
+                prefs["mode"]="all"
+                ask("critic",id="hub",prefs=prefs)
+                out=json.loads(invoke("session","mark","-",stdin=json.dumps(dict(verified="sample",next="test",review_stage="doors"))))
+                assert out["critic"]["state"]=="skip",out
+                assert out["state"]=="active"
+                prefs["mode"]="off"
+                ask("critic",id="hub",prefs=prefs)
+                print("Critic fallback OK")
                 invoke("session","finish","-",stdin=json.dumps(dict(verified="test",next="none")))
                 report=ask("dialog",id="hub")
                 assert report["data"]["state"]=="active" and report["data"]["close_request"]=="finish"

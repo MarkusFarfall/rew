@@ -525,8 +525,20 @@ def command(q):
     if action in ("nyx_save", "nyx_read", "nyx_delete"):
         if action=="nyx_delete" and not storage_error:
             assistant.disable_auto()
+            if DB.exists():
+                import critic
+                with critic.connection(DB) as db:
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+                        for row in db.execute("SELECT task,prefs FROM critic_settings").fetchall():
+                            prefs=json.loads(row["prefs"])
+                            prefs["mode"]="off"
+                            db.execute("UPDATE critic_settings SET prefs=? WHERE task=?",(json.dumps(prefs),row["task"]))
         return nyx_key(q)
     import services
+    if action=="critic":
+        import critic
+        if legacy or not DB.exists():raise ValueError("Нужна история Studio")
+        return critic.panel(DB,q)
     if action=="companion":
         if legacy or not DB.exists() or storage_error:raise ValueError("Нужна история на собственном мосте Studio")
         return assistant.handle(q)
@@ -751,6 +763,8 @@ def main():
             emit("Найден запущенный мост")
             refresh()
     if not legacy and not storage_error:
+        import critic
+        threading.Thread(target=critic.monitor,args=(DB,ROOT,assistant.key),daemon=True).start()
         threading.Thread(target=assistant.monitor,daemon=True).start()
     try:
         for raw in sys.stdin.buffer:

@@ -159,10 +159,10 @@ def serve(handler, journal):
 def request(base,token,q,redirect):
     req = urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(q).encode(),
         headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
-    for delay in (0,1,3,6):
+    for delay in ((0,) if q.get("critic_rev") else (0,1,3,6)):
         time.sleep(delay)
         try:
-            with urllib.request.build_opener(redirect()).open(req, timeout=15) as resp:
+            with urllib.request.build_opener(redirect()).open(req, timeout=3 if q.get("critic_rev") else 15) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
             if exc.code not in (502,503,504,524):

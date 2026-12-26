@@ -296,8 +296,8 @@ function App() {
         {nav(6)}
         <div className="version">
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "11.1"}
-          <span>v5.0.2</span>
+          MCP Bridge {external ? s.version : "11.2"}
+          <span>v5.1.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":""}>

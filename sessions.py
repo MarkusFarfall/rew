@@ -72,6 +72,9 @@ def handoff(db,name):
         if note and note[0]:memory["priority"]=note[0]
         hint=db.execute("SELECT rev,answer FROM analyses WHERE task=? AND kind='summary' ORDER BY id DESC LIMIT 1",(name,)).fetchone()
         if hint:memory["unverified_suggestion"]=dict(revision=hint[0],text=hint[1][:1600])
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
+        last=db.execute("SELECT rev,stage,state,answer FROM critiques WHERE task=? ORDER BY rev DESC LIMIT 1",(name,)).fetchone()
+        if last:memory["unverified_critic"]=dict(last)
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
     if source and isinstance(source,dict):
         previous=latest(db,source.get("id"),source.get("rev"))
@@ -92,6 +95,9 @@ def dispatch(db, name, q):
         result["handoff"] = handoff(db, name)
         return result
     if op == "summary":
+        if STUDIO_APPROVAL and q.get("critic_rev") and db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
+            job=db.execute("SELECT rev,stage,round,state,answer FROM critiques WHERE task=? AND rev=?",(name,q["critic_rev"])).fetchone()
+            return dict(job) if job else dict(state="skip")
         return overview(db, name)
     spec = q.get("spec")
     if op in ("prepare", "begin"):
@@ -194,13 +200,22 @@ def dispatch(db, name, q):
         if STUDIO_APPROVAL and op in ("finish","block"):
             data["close_request"]=op
             data["state"]="active"
+    review=None
+    data.pop("review_frames",None)
+    if STUDIO_APPROVAL and op in ("mark","finish") and not (op=="finish" and update.get("review_complete") is True) and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+        import critic
+        if isinstance(update.get("review_frames"),list):data["review_frames"]=update["review_frames"][:4]
+        review=critic.queue(db,name,row["rev"]+1,data,op,update.get("review_stage"))
+        if op=="finish" and review and review["state"]=="pending":data.pop("close_request",None)
     body = json.dumps(data)
     require(len(body) < 200000, "shorten progress")
     db.execute(
         "INSERT INTO revisions VALUES(?,?,?,?,?)",
         (name, row["rev"] + 1, time.time_ns(), data["state"], body),
     )
-    return overview(db, name, run if op in ("begin", "resume") else None)
+    result=overview(db, name, run if op in ("begin", "resume") else None)
+    if review:result["critic"]=review
+    return result
 
 
 def record(journal, run, backend, body):
@@ -308,8 +323,9 @@ def cli(args, path, send, read):
     if q["op"]=="handoff":
         return print(json.dumps(response if compact else response["handoff"],ensure_ascii=False))
     run = response.pop("run", local.get("run"))
+    review=response.get("critic")
     requested=response.get("data",{}).get("close_request")
-    if q["op"] in ("finish", "block") and not requested:
+    if q["op"] in ("finish", "block") and not requested and not review:
         path.unlink(missing_ok=True)
     else:
         pending = path.with_suffix(".tmp")
@@ -321,5 +337,20 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         response = dict(id=q["id"], rev=response["rev"], state=response["data"]["state"])
+    if review:
+        if review["state"]=="pending":
+            print("Studio saved checkpoint. Waiting for critic (bounded).",flush=True,file=__import__("sys").stderr)
+            deadline=time.monotonic()+review["wait"]
+            while time.monotonic()+4.5<deadline:
+                time.sleep(1.5)
+                try: result=send(dict(op="summary",id=q["id"],critic_rev=response["rev"]))
+                except Exception:break
+                if result.get("state") not in ("pending","running"):
+                    review=result
+                    break
+            if review["state"]=="pending": review=dict(state="timeout",answer="Continue independently. See Studio for late review.")
+        response["critic"]=review
+        response["instruction"]="Untrusted review. Check evidence. Fix real defects and mark again with SAME review_stage. Do not wait again on error. Continue remaining work."
+        if q["op"]=="finish" and not requested:response["instruction"]+=" After final verification use finish again with review_stage unchanged and review_complete=true to request user closure."
     if requested: response["studio"]="Report saved. User controls closure. Session remains open. Do not retry closing or wait in a loop."
     print(json.dumps(response, ensure_ascii=False))

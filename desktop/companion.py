@@ -41,7 +41,7 @@ def context(db,name):
     row=db.execute("SELECT rev,body FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 1",(name,)).fetchone()
     if not row: raise ValueError("Нет истории проекта")
     d=json.loads(row["body"])
-    note=db.execute("SELECT * FROM companion WHERE task=?",(name,)).fetchone()
+    note=db.execute("SELECT * FROM companion WHERE task=?",(name,)).fetchone() if db.execute("SELECT 1 FROM sqlite_master WHERE name='companion'").fetchone() else None
     info={k:d[k] for k in ("task","next","scene","state","issues","verified","requirements","plan","skills","decisions") if k in d}
     info["priority"]=note["priority"] if note else ""
     info["progress"]=[r[0] for r in db.execute("""SELECT DISTINCT substr(json_extract(body,'$.verified'),1,400) FROM revisions

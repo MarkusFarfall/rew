@@ -258,6 +258,7 @@ def observe_host(bridge, work):
     def monitored(journal,q,execute=None):
         result=dispatch(journal,q,execute)
         op=q.get("op")
+        if op=="finish" and not result.get("data",{}).get("close_request"):op="mark"
         if op in ("finish","block"):op="request_"+op
         if op in ("begin","resume","mark","request_finish","request_block","post","inbox"):
             send(q["kind"] if op=="post" else op,q.get("id",""),q.get("run",""))
