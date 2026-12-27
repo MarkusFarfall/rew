@@ -349,5 +349,185 @@
     "skills": [
       "blender-game-prototype"
     ]
+  },
+  {
+    "engine": "babylon",
+    "title": "Осмотр сцены",
+    "pattern": "babylon|бабилон|вавилон",
+    "skills": [
+      "babylon-editor"
+    ],
+    "phase": "inspect"
+  },
+  {
+    "engine": "babylon",
+    "title": "Фотореализм и масштаб",
+    "pattern": "реализ|реалист|фото|realism|realistic|референс",
+    "skills": [
+      "babylon-realism"
+    ],
+    "phase": "finish"
+  },
+  {
+    "engine": "babylon",
+    "title": "Материалы PBR и текстуры",
+    "pattern": "pbr|материал|текстур|стекл|металл|ткань|material|texture|реалист",
+    "skills": [
+      "babylon-pbr"
+    ],
+    "phase": "finish"
+  },
+  {
+    "engine": "babylon",
+    "title": "Свет, HDR и тени",
+    "pattern": "освеще|свет|тен[ьи]|hdr|ibl|light|shadow|реалист",
+    "skills": [
+      "babylon-lighting"
+    ],
+    "phase": "finish"
+  },
+  {
+    "engine": "babylon",
+    "title": "Физика Havok и столкновения",
+    "pattern": "физик|колли|столк|паден|гравитац|havok|collision|physics|рикошет",
+    "skills": [
+      "babylon-physics"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Шарниры и механизмы",
+    "pattern": "шарнир|маятник|петл|подвеск|двер|пружин|joint|hinge",
+    "skills": [
+      "babylon-joints"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Персонаж и управление",
+    "pattern": "персонаж|игрок|прыж|ходьб|первого лица|fps.controller|player|character",
+    "skills": [
+      "babylon-character"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Камера и композиция",
+    "pattern": "камер|ракурс|облет|облёт|camera|cinematic",
+    "skills": [
+      "babylon-camera"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Анимация и скелеты",
+    "pattern": "анимац|скелет|ригг|кости|походк|animat|skeleton",
+    "skills": [
+      "babylon-animation"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Blender и перенос GLB",
+    "pattern": "glb|gltf|blender|блендер|импорт|экспорт|import|export",
+    "skills": [
+      "babylon-gltf"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Ландшафт и большие миры",
+    "pattern": "ландшафт|terrain|карта|город|окружен|лес|открыт.*мир|world",
+    "skills": [
+      "babylon-world"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Игровая логика TypeScript",
+    "pattern": "игр[ауые]|game|скрипт|логик|typescript|интеракт|механик",
+    "skills": [
+      "babylon-gameplay"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Навигация и NPC",
+    "pattern": "npc|боты|навигац|поиск пути|navmesh|враг|патрул",
+    "skills": [
+      "babylon-navigation"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Интерфейс и управление",
+    "pattern": "интерфейс|меню|кнопк|hud|\\bui\\b|gui|панел",
+    "skills": [
+      "babylon-gui"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Частицы и эффекты",
+    "pattern": "частиц|эффект|взрыв|огонь|дым|дожд|снег|vfx|particle",
+    "skills": [
+      "babylon-vfx"
+    ],
+    "phase": "finish"
+  },
+  {
+    "engine": "babylon",
+    "title": "Цвет и постобработка",
+    "pattern": "постобработ|цветокор|глубин.*резк|bloom|ssao|postprocess",
+    "skills": [
+      "babylon-post"
+    ],
+    "phase": "finish"
+  },
+  {
+    "engine": "babylon",
+    "title": "Пространственный звук",
+    "pattern": "звук|аудио|audio|sound",
+    "skills": [
+      "babylon-audio"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Профилирование и WebGPU",
+    "pattern": "оптимиз|производит|тормоз|фпс|fps|webgpu|webgl|performance",
+    "skills": [
+      "babylon-performance"
+    ],
+    "phase": "verify"
+  },
+  {
+    "engine": "babylon",
+    "title": "WebXR и VR",
+    "pattern": "webxr|виртуальн.*реальн|\\bvr\\b|\\bar\\b",
+    "skills": [
+      "babylon-xr"
+    ],
+    "phase": "build"
+  },
+  {
+    "engine": "babylon",
+    "title": "Проверка сцены и Play",
+    "pattern": "провер|баг|отлад|ошиб|тест|audit|debug|test",
+    "skills": [
+      "babylon-qa"
+    ],
+    "phase": "verify"
   }
 ]

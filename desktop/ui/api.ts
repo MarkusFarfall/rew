@@ -36,7 +36,9 @@ export type Status = {
   path: string;
   storageError?:string;
   uv: boolean;
+  babylonMode?:string;
   options: {
+    babylon_mode?:"off"|"read"|"edit"; babylon_port?:number;
     port: number;
     auto: boolean;
     tunnel: string;
@@ -44,7 +46,7 @@ export type Status = {
     unity: number;
   };
   events: { text: string; at: number }[];
-  editors: Record<string, { status: string; count: number; ms?: number }>;
+  editors: Record<string, { status: string; count: number; scene?:string; meshes?:number; ms?: number }>;
 };
 export const stamp = (sec: number) =>
   new Date(sec * 1000).toLocaleTimeString("ru");

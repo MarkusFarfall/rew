@@ -130,7 +130,7 @@ function Editor({ name, s }: { name: string; s: Status }) {
   return (
     <div className="editor card">
       <div className={"editoricon " + (blend ? "orange" : "white")}>
-        {blend ? (
+        {name==="Babylon" ? <b>B.js</b> : blend ? (
           <Orbit size={31} />
         ) : (
           <svg
@@ -157,8 +157,8 @@ function Editor({ name, s }: { name: string; s: Status }) {
                 ? "Проверяем сцену…"
                 : "Ожидание запуска"
               : ok
-                ? e.count + " инструментов"
-                : e.status === "plugin"
+                ? name==="Babylon" ? (e.scene || "Сцена") + " · " + (s.babylonMode==="read"?"Просмотр":"Редактирование") : e.count + " инструментов"
+                : name==="Babylon" ? "Проверьте AI Assistant и перезапустите мост" : e.status === "plugin"
                   ? "Проверьте плагин в редакторе"
                   : "Сервер не отвечает"}
         </span>
@@ -321,10 +321,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 6.0.0 · MCP "+(external ? s.version : "12.4")}>
+        <div className="version" title={"Bridge Studio 6.1.0 · MCP "+(external ? s.version : "12.5")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.4"}
-          <span>v6.0.0</span>
+          MCP Bridge {external ? s.version : "12.5"}
+          <span>v6.1.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -431,13 +431,14 @@ function App() {
               <h2>Редакторы</h2>
               <span>
                 {s.active
-                  ? online + " из 2 подключено"
+                  ? online + (s.babylonMode && s.babylonMode!=="off" ? " из 3 подключено" : " из 2 подключено")
                   : "Достаточно одного редактора"}
               </span>
             </div>
             <div className="grid">
               <Editor s={s} name="Blender" />
               <Editor s={s} name="Unity" />
+              {s.babylonMode && s.babylonMode!=="off" && <Editor s={s} name="Babylon"/>}
             </div>
             <Desk
               model={desk}
@@ -538,7 +539,7 @@ function App() {
           />
         ) : null}
         <div hidden={page !== 4 || manual}>
-          <NewTask
+          <NewTask babylonMode={s.babylonMode}
             vault={call}
             key={source?.id + ":" + source?.rev}
             desktop

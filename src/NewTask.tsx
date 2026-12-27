@@ -47,6 +47,7 @@ type Props = {
   connected: boolean;
   canRemember: boolean;
   desktop?: boolean;
+  babylonMode?:string;
   vault?: (action: string, fields?: object) => Promise<string>;
   en?: boolean;
   manual: () => void;
@@ -59,7 +60,9 @@ type Props = {
 const labels: Record<string, string> = {
   blender: "Blender",
   unity: "Unity",
-  both: "Оба",
+  both: "Blender + Unity",
+  babylon:"Babylon.js", "babylon-blender":"Babylon.js + Blender",
+  "babylon-unity":"Babylon.js + Unity", "babylon-blender-unity":"Все три",
   auto: "Авто",
   edit: "Доработка",
   create: "С нуля",
@@ -125,7 +128,7 @@ export default function NewTask(p: Props) {
           {Object.entries(opts).map(([v, n]) => (
             <button
               key={v}
-              aria-pressed={o[k] === v}
+              aria-pressed={o[k] === v || (v==="babylon" && o.engine.startsWith("babylon"))}
               onClick={() => toggle(k, v)}
             >
               {n}
@@ -298,8 +301,20 @@ export default function NewTask(p: Props) {
           auto: "Авто",
           blender: "Blender",
           unity: "Unity",
-          both: "Оба",
+          both: p.desktop?"Blender + Unity":"Оба",
+          babylon:"Babylon.js",
         })}
+        {o.engine.startsWith("babylon") && <div className="hub-card">
+          <b>Основная сцена · Babylon.js</b>
+          <div className="nt-flags">{["blender","unity"].map(k=><label key={k}>
+            <input type="checkbox" checked={o.engine.includes(k)} onChange={()=>{
+              const others=["blender","unity"].filter(v=>v===k?!o.engine.includes(v):o.engine.includes(v));
+              toggle("engine",["babylon",...others].join("-"))
+            }}/>{k==="blender"?"Модели из Blender":"Также Unity"}</label>)}</div>
+          <p>{!p.desktop?"Для подключения используйте Bridge Studio 6.1 или новее.":p.babylonMode==="edit"?"Редактирование разрешено настройками моста.":p.babylonMode==="read"?"Мост разрешает только просмотр.":"Включите Babylon.js в настройках подключения и перезапустите мост."}</p>
+          <button type="button" onClick={p.archive}>{p.desktop?"Открыть папку агента":"Скачать ZIP агента"}</button>
+          <p>Если агент не может скачать архив, приложите mcp-agent-v12.5.zip к сообщению.</p>
+        </div>}
         {buttons("quality", "Проработка", {
           quick: "Быстро",
           standard: "Стандарт",

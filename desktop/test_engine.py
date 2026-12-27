@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.4.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.5.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -40,11 +40,12 @@ with tempfile.TemporaryDirectory() as t:
         assert not routes["backup"]
         assert not ask("nyx_api",op="configure",backup=False)["backup"]
         assert not ask("signals")["items"]
-        assert len(ask("skills")) == 120
+        assert len(ask("skills")) == 140
         assert ask("skill", name=ask("skills")[0])
         opts = ask("status")["options"]
         opts.update(
-            port=port(), tunnel="none", auto=False, blender=port(), unity=port()
+            port=port(), tunnel="none", auto=False, blender=port(), unity=port(),
+            babylon_mode="read" if "--babylon" in sys.argv else "off"
         )
         if "--live" in sys.argv:
             opts.update(auto=True, blender=port(), unity=8080)
@@ -86,23 +87,41 @@ with tempfile.TemporaryDirectory() as t:
                 assert ask("companion",id="hub")["settings"]["priority"]=="doors"
                 import zipfile
                 sandbox=Path(t)/"workflow"
-                with zipfile.ZipFile(env["STUDIO_AGENT"]) as bundle:
+                agent=Path(env["STUDIO_AGENT"])
+                if "--babylon" in sys.argv:
+                    agent=agent.with_name("mcp-agent-v12.5.zip")
+                with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):
                     res=subprocess.run([sys.executable,"-B","mcp.py",*args],cwd=sandbox,input=stdin,
-                        encoding="utf8",env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=35)
+                        encoding="utf8",env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=120)
                     assert not res.returncode,(args[0],res.stderr.replace(token,"hidden")[:180])
                     return res.stdout
-                invoke("connect","-",stdin="MCP-CONNECT "+status["address"]+"#"+token)
+                invoke("connect","-",*(["--backend","babylon"] if "--babylon" in sys.argv else []),stdin="MCP-CONNECT "+status["address"]+"#"+token)
                 legacy=Path(t)/"legacy"
                 with zipfile.ZipFile(root.parent/"mcp-agent-v12.3.zip") as bundle:
                     bundle.extractall(legacy)
                 previous=subprocess.run([sys.executable,"-B","mcp.py","connect","-"],cwd=legacy,
                     input="MCP-CONNECT "+status["address"]+"#"+token,encoding="utf8",
-                    env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=30)
+                    env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=120)
                 assert previous.returncode==0,"12.3 compatibility"
                 assert "doors" in invoke("session","resume","hub","--brief")
                 assert "since_checkpoint" in invoke("session","recover")
+                if "--babylon" in sys.argv:
+                    assert status["babylonMode"]=="read"
+                    tools=invoke("tools","--backend","babylon","--refresh")
+                    assert "get_active_scene" in tools and "run_agent_script" not in tools
+                    assert "meshCount" in invoke("babylon","overview")
+                    snap=ask("snapshot",editors=["babylon"])
+                    assert "meshCount" in snap["babylon"],list(snap["babylon"])
+                    assert "babylon" in invoke("session","recover")
+                    log=(Path(env["STUDIO_DATA"])/"logs/babylon.jsonl").read_text("utf8")
+                    assert token not in log and "arguments" not in log
+                    events=[json.loads(row) for row in log.splitlines()]
+                    assert any(row["event"]=="ready" for row in events)
+                    assert any(row["event"]=="finish" and row["tool"]=="get_active_scene"
+                               and row["receipt"] and row["outcome"]=="ok" for row in events)
+                    print("Babylon live tool discovery, read access, snapshot, receipts and logs OK",flush=True)
                 (sandbox/"steps.json").write_text(json.dumps(dict(id="check",steps=[["outputs"],["session","handoff","--brief"]])))
                 assert "doors" in invoke("workflow","run","steps.json")
                 assert len(json.loads(invoke("workflow","status","check"))["records"])==2

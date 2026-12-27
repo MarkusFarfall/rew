@@ -96,10 +96,11 @@ export default function Feed({ external }: { external: boolean }) {
       <p style={{ marginTop: 8, fontSize: 13 }}>
         Последние 150 вызовов редакторов хранятся в памяти до выхода из Studio.
         Пауза останавливает только обновление списка.
+        {editor==="babylon" && <><br/>Журнал подключения и времени вызовов без содержимого запросов сохраняется в Workspace/logs/babylon.jsonl.</>}
       </p>
       <div className="chips">
-        {["Все", "Blender", "Unity", "Ошибки"].map((n, i) => {
-          const k = ["", "blender", "unity", "failed"][i];
+        {["Все", "Blender", "Unity", "Babylon.js", "Ошибки"].map((n, i) => {
+          const k = ["", "blender", "unity", "babylon", "failed"][i];
           return (
             <button
               key={k}
@@ -125,7 +126,7 @@ export default function Feed({ external }: { external: boolean }) {
           <div className="empty">
             {rows.length
               ? "Нет совпадений"
-              : "Когда агент вызовет инструмент Blender или Unity, выберите строку, чтобы увидеть код, аргументы и ответ."}
+              : "Когда агент вызовет инструмент Blender, Unity или Babylon.js, выберите строку, чтобы увидеть код, аргументы и ответ."}
           </div>
         ) : (
           filtered.map((r) => (
@@ -140,7 +141,7 @@ export default function Feed({ external }: { external: boolean }) {
               <time>{stamp(r.at / 1000)}</time>
               <strong
                 style={{
-                  color: r.editor === "unity" ? "#879eff" : "#ed944d",
+                  color: r.editor === "babylon" ? "#59dcbc" : r.editor === "unity" ? "#879eff" : "#ed944d",
                   textTransform: "capitalize",
                 }}
               >

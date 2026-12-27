@@ -106,6 +106,15 @@ async function check(browser) {
   assert(box && box.y + box.height <= 640,"Copy is below the fold");
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes("Модель самолёта"));
+  await click("Babylon.js");
+  await page.getByLabel("Модели из Blender").check();
+  await text.press("Control+Enter");
+  await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
+  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.5.zip"));
+  await page.getByLabel("Также Unity").check();
+  await text.press("Control+Enter");
+  await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender-unity"'));
+  await page.locator(".nt-row").filter({hasText:"Редакторы"}).getByRole("button",{name:"Авто",exact:true}).click();
   await click("Haiku 5.5");
   await click("Подобрать через ИИ");
   await page.getByText(/Nyxos не может направить запрос/).waitFor();

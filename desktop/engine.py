@@ -192,10 +192,14 @@ def refresh():
                 if name == "blender"
                 else ("manage_scene", {"action": "get_active"})
             )
+            if name=="babylon":tool,args="get_active_scene",{}
             res = client.rpc("tools/call", {"name": tool, "arguments": args})
             data = res.get("structuredContent") or {}
             if not res.get("isError") and data.get("success") is not False:
-                if name == "unity":
+                if name=="babylon":
+                    scene=json.loads(res["content"][0]["text"])
+                    result.update(scene=scene["path"],meshes=scene["meshCount"])
+                elif name == "unity":
                     if not (data.get("data") or {}).get("isLoaded"):
                         raise ValueError()
                 elif not re.search(
@@ -212,12 +216,12 @@ def refresh():
 
     def run():
         threads = [
-            threading.Thread(target=probe, args=(n,), daemon=True) for n in mcp.BACKENDS
+            threading.Thread(target=probe, args=(n,), daemon=True) for n in (("blender","unity","babylon") if cfg.get("babylon_mode") in ("read","edit") else ("blender","unity"))
         ]
         for t in threads:
             t.start()
         for t in threads:
-            t.join(12)
+            t.join(45 if cfg.get("babylon_mode") in ("read","edit") else 12)
         if epoch == generation:
             state["checking"] = False
             emit("Проверка редакторов завершена")
@@ -275,6 +279,7 @@ def options():
         "port": 8787,
         "tunnel": "cloudflared",
         "auto": True,
+        "babylon_mode":"off", "babylon_port":0,
         "blender": 8000,
         "unity": 8080,
         **b.read_json(settings),
@@ -296,8 +301,9 @@ def start():
         proxy_port=opts["port"],
         tunnel=opts["tunnel"],
         auto_start_backends=opts["auto"],
+        babylon_mode=opts["babylon_mode"], babylon_port=opts["babylon_port"],
     )
-    for editor in mcp.BACKENDS:
+    for editor in ("unity","blender"):
         cfg[editor + "_url"] = "http://127.0.0.1:" + str(opts[editor])
     alerts.reset()
     b.save_config(cfg)
@@ -752,6 +758,7 @@ def command(q):
         return dict(
             **state,
             monitor=dict(alerts.status(),renders=render_jobs.recent(b.EXCHANGE,overview=True)),
+            babylonMode=cfg.get("babylon_mode","off") if active() else "off",
             active=active(),
             legacy=legacy,
             options=options(),
@@ -785,6 +792,9 @@ def command(q):
         return clipboard(data)
     if action == "save":
         opts = q["options"]
+        port=opts.get("babylon_port",0)
+        if opts.get("babylon_mode","off") not in ("read","edit") or type(port)!=int or port and not 1024<=port<=65535:
+            raise ValueError("Проверьте режим и порт Babylon")
         ports = [opts[p] for p in ("port", "blender", "unity")]
         if len(set(ports)) < 3 or not all(
             type(p) == int and 1024 <= p <= 65535 for p in ports

@@ -9,7 +9,7 @@ def read_context(mcp,address,token,editors):
             self.session_id=sid
     result={}
     for name in editors:
-        if name not in ("unity","blender"): continue
+        if name not in ("unity","blender","babylon"): continue
         client=Reader(address,token,name)
         client.ready=False
         try:
@@ -19,7 +19,10 @@ def read_context(mcp,address,token,editors):
                 if res.get("isError"): raise ValueError()
                 data=res.get("structuredContent") or {}
                 return data.get("data") or data.get("result") or res.get("content")
-            if name=="unity":
+            if name=="babylon":
+                scene=json.loads(invoke("get_active_scene",{})[0]["text"])
+                result[name]={k:scene[k] for k in ("name","meshCount","lightCount","materialCount") if k in scene}
+            elif name=="unity":
                 scene=invoke("manage_scene",{"action":"get_active"})
                 result[name]={k:scene[k] for k in ("name","rootCount","isDirty","isLoaded") if k in scene}
                 tree=invoke("manage_scene",{"action":"get_hierarchy","page_size":25,"max_depth":1})

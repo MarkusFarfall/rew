@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "12.4"
+BRIDGE_VERSION = "12.5"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -439,6 +439,7 @@ def run_tunnel(cfg: dict) -> None:
 
 class BridgeHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"  # one request per connection; avoids tunnel pipelining bugs
+    rpc_backends = ("blender", "unity")
     cfg: dict = DEFAULT_CONFIG
 
     def log_message(self, fmt: str, *args) -> None:
@@ -503,8 +504,8 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                         raise ValueError("upload too large")
                 return self._json(200, {"ok": True})
             backend = q.get("backend", "")
-            if backend not in ("blender", "unity"):
-                raise ValueError("backend must be blender or unity")
+            if backend not in self.rpc_backends:
+                raise ValueError("backend must be " + " or ".join(self.rpc_backends))
             if "ref" in q:
                 with UPLOADS_LOCK:
                     up = UPLOADS.pop(q["ref"])
@@ -544,6 +545,9 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         self._forward(m.group(1), m.group(2) or "/mcp", body, self.command, headers)
 
     def _forward(self, backend: str, path: str, body: bytes | None, method: str, headers: dict) -> None:
+        if backend=="babylon":
+            import babylon_editor
+            return babylon_editor.forward(self,body)
         import coordination
         default = self.cfg[f"{backend}_url"]
         run = self.headers.get("X-Bridge-Run")
@@ -667,6 +671,8 @@ def main() -> None:
         cfg["auto_start_backends"] = False
 
     BridgeHandler.cfg = cfg
+    if cfg.get("babylon_mode") in ("read","edit"):
+        BridgeHandler.rpc_backends=("blender","unity","babylon")
     try:
         server = BridgeServer((cfg["proxy_host"], cfg["proxy_port"]), BridgeHandler)
     except OSError as exc:

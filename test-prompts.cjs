@@ -165,7 +165,31 @@ for (const profile of PROFILES) for(const lang of ["ru","en"]) for(const mode of
   assert(text.includes("work load ID") && (text.includes("work save ID") === Boolean(options.save && profile.id!=="audit")))
   assert(text.includes("python3")&&!text.includes("mcp-agent-v11.2.zip"))
   assert.equal(text.split(hash).length,2)
-  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v12.4.zip"),profile.id+" "+mode)
+  assert(text.includes(DEFAULT_KIT_URL)&&text.includes(hash)&&text.includes("mcp-agent-v12.5.zip"),profile.id+" "+mode)
   assert(!text.includes("mcp-bridge-kit-v")&&!text.includes("44ff36f94af4417b87f3"))
 }
 console.log("Agent ZIP references OK")
+
+// The AI may return a different editor or an incompatible skill. Preserve user scope.
+const routing={}
+const bundle=require("esbuild").buildSync({stdin:{contents:'export * from "./src/tasks";export * from "./src/nyx"',resolveDir:process.cwd()},bundle:true,platform:"node",write:false})
+new Function("module",bundle.outputFiles[0].text)(routing)
+const {specification,initial,brief,requestFor,parseHints}=routing.exports
+const sample=specification("Babylon.js и Blender, реалистичный робот с физикой и шарнирами",initial)
+assert.equal(sample.engine,"babylon-blender")
+for(const id of ["editor","physics","joints","realism","gltf","pbr"])assert(sample.hints.skills.includes("babylon-"+id),id)
+for(const model of ["glm-5.3-flash","claude-haiku-5-5"]){
+  const payload=requestFor(sample,model)
+  assert(payload.system.includes("babylon-physics")&&!payload.system.includes("unity-urp"))
+  const hints=parseHints(JSON.stringify({editor:"unity",skills:["unity-urp","babylon-physics","bogus"],plan:{goal:"Робот",checks:"Проверить шарниры"}}),sample)
+  assert.equal(hints.editor,sample.engine)
+  assert(!hints.skills.includes("unity-urp")&&hints.skills.includes("babylon-joints"))
+  const text=brief({...sample,hints},"t-check","",true)
+  assert(text.includes(hash)&&text.includes(DEFAULT_KIT_URL)&&text.includes("connect - --backend babylon"))
+}
+for(const engine of ["both","unity","blender","auto"]){
+  const s=specification("реалистичный робот с физикой",{...initial,engine})
+  assert(!s.hints.skills.some(x=>x.startsWith("babylon-")))
+  assert(!brief(s,"t-check","",true).includes("--backend babylon"))
+}
+console.log("Babylon routing, AI response validation and isolation OK")

@@ -4,6 +4,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
   blender proof LOCAL_DIR CAMERA... | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
+  babylon overview | babylon preview | tools --backend babylon | skill babylon-editor
   project overview | project verify [--backend blender|unity]
   session recover | session finalize @progress.json [--backend blender|unity]
   unity diagnose | unity playtest [NAME...] | blender preview OUT_DIR CAMERA...
@@ -32,7 +33,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.4, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.5, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -80,6 +81,7 @@ CACHE_PATH = HERE / ".toolcache.json"
 SKILLS_ROOT = HERE / "skills"
 PROTO_VERSION = "2025-06-18"
 BACKENDS = ("blender", "unity")
+SUPPORTED = (*BACKENDS,"babylon")
 CHUNK = 7000  # tunnels limit URL length (Cloudflare: 16 KB)
 SAFE_TO_RETRY = {"initialize", "tools/list", "resources/list", "resources/read"}
 
@@ -236,7 +238,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.4"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.5"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -298,7 +300,7 @@ class MCPClient:
 
 class Workspace:
     def __init__(self, base: str, token: str, backend: str = ""):
-        self.clients = {b: MCPClient(base, token, b) for b in BACKENDS if not backend or b == backend}
+        self.clients = {b: MCPClient(base, token, b) for b in ((backend,) if backend else BACKENDS)}
 
     def client(self, name: str):
         if name not in self.clients:
@@ -336,7 +338,7 @@ class Workspace:
     def resolve(self, name: str, cat=None) -> tuple[str, dict]:
         if cat is None:
             prefix = name.partition(".")[0]
-            cat = self.catalog(only=prefix if prefix in BACKENDS else "")
+            cat = self.catalog(only=prefix if prefix in SUPPORTED else "")
         hits = [name] if name in cat else [k for k in cat if k.split(".", 1)[1] == name]
         if len(hits) == 1:
             return hits[0], cat[hits[0]]
@@ -544,8 +546,15 @@ def read_arguments(value: str):
 
 def run(cmd: str, args: list[str]) -> None:
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
-    if scope and scope not in BACKENDS:
-        raise BridgeError("Expected --backend blender or --backend unity")
+    if scope and scope not in SUPPORTED:
+        raise BridgeError("Expected --backend blender|unity|babylon")
+    if cmd=="skill" and args==["babylon-editor"]:
+        return print((HERE/"BABYLON.md").read_text("utf8"))
+    if cmd=="babylon" or (cmd in ("call","describe") and args and args[0].startswith("babylon.")):
+        if scope and scope!="babylon":raise BridgeError("Babylon outside selected scope")
+        scope="babylon"
+    if scope=="babylon" and cmd=="project" and args in (["overview"],["verify"],["inspect"],["inspect","--full"]):
+        cmd,args="babylon",["overview"]
     if cmd=="project" and args==["overview"]:
         args=["inspect","--full"]
     if cmd=="session" and args==["recover"]:
@@ -738,6 +747,16 @@ def run(cmd: str, args: list[str]) -> None:
     if run_id:
         for client in ws.clients.values():client.run_id=run_id
 
+    if cmd=="babylon":
+        if args==["overview"]:
+            for action in ("get_active_scene","get_scene_hierarchy"):
+                if not show(ws.call("babylon."+action,{})): raise BridgeError("Check Babylon Assistant")
+            return
+        if args==["preview"]:
+            if not show(ws.call("babylon.get_screenshot",{"width":960,"height":540})):
+                raise BridgeError("Keep editor preview visible and check Assistant")
+            return
+        raise BridgeError("babylon overview | babylon preview | tools --backend babylon")
     if (cmd,args) in (("blender",["audit"]),("unity",["diagnose"]),("project",["verify"])):
         import technical
         return technical.verify(ws,scope if cmd=="project" else cmd,show)
@@ -844,7 +863,7 @@ def run(cmd: str, args: list[str]) -> None:
                 tools = ws.tools(backend,True)
                 if not tools:
                     raise BridgeError("empty catalog")
-                tool, arguments = (("get_scene_info",{}) if backend=="blender" else
+                tool, arguments = (("get_active_scene",{}) if backend=="babylon" else ("get_scene_info",{}) if backend=="blender" else
                                    ("manage_scene",{"action":"get_active"}))
                 res = ws.client(backend).rpc("tools/call", {"name":tool,"arguments":arguments})
                 print(backend, len(tools), "tools", round(time.monotonic()-start,2), "s")

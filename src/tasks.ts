@@ -2,7 +2,7 @@ import routes from "./routes.json";
 import { DEFAULT_KIT_URL, KIT_SHA256, executionStart } from "./prompts/build";
 export type TaskSource = { id: string; rev: number; title: string };
 export type Settings = {
-  engine: "auto" | "blender" | "unity" | "both";
+  engine: "auto" | "blender" | "unity" | "both" | "babylon" | "babylon-blender" | "babylon-unity" | "babylon-blender-unity";
   mode: "auto" | "create" | "edit" | "audit";
   quality: "quick" | "standard" | "maximum";
   freedom: "strict" | "balanced" | "creative";
@@ -49,6 +49,8 @@ export function route(task: string, o: Settings) {
   const engine =
     o.engine !== "auto"
       ? o.engine
+      : /babylon|бабилон|вавилон\.js/.test(text)
+        ? b ? u ? "babylon-blender-unity" : "babylon-blender" : u ? "babylon-unity" : "babylon"
       : cross
         ? "both"
         : b
@@ -72,10 +74,10 @@ export function route(task: string, o: Settings) {
           : "auto";
   const candidates = rules.filter(
     (r) =>
-      (engine === "both" ||
+      ((engine === "both" && r.engine!=="babylon") || (engine.startsWith("babylon-") && engine.split("-").includes(r.engine)) ||
         r.engine === engine ||
-        (engine === "auto" && r.engine !== "transfer")) &&
-      r.match.test(text),
+        (engine === "auto" && r.engine !== "transfer" && r.engine!=="babylon")) &&
+      (r.match.test(text) || (r.skills.includes("babylon-gltf") && engine.includes("blender") && /модел|ассет|model|asset|экспорт|импорт/.test(text))),
   );
   return { engine, mode, candidates };
 }
@@ -89,6 +91,7 @@ export function specification(
   const audit = o.mode === "audit";
   return {
     ...o,
+    engine: plan.engine.startsWith("babylon") ? plan.engine : o.engine,
     task: task.trim(),
     history: o.history && !audit,
     save: o.save && !audit,
@@ -117,6 +120,10 @@ export function specification(
 }
 function candidatesFor(plan: ReturnType<typeof route>) {
   const list = plan.candidates.flatMap((r) => r.skills.slice(0, 1));
+  if (plan.engine.startsWith("babylon")) {
+    list.unshift("babylon-editor");
+
+  }
   if (plan.engine === "both" && !list.includes("blender-to-unity"))
     list.push("blender-to-unity");
   return [...new Set(list)].slice(0, 12);
@@ -173,8 +180,8 @@ export function brief(
           : "Проверь результат в редакторе по задаче. Для визуальной работы осмотри нужные ракурсы, для интерактива проверь поведение в разрешённом режиме, после переноса сверь масштаб и ссылки. Исправь подтверждённые дефекты и проверь повторно. Успешного вызова команды недостаточно.",
       ].join("\n");
   const bootstrap = en
-    ? "Use attached mcp-agent-v12.4.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
-    : "Возьми приложенный mcp-agent-v12.4.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
+    ? "Use attached mcp-agent-v12.5.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
+    : "Возьми приложенный mcp-agent-v12.5.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
   const session = en ? "Before edits run" : "До правок выполни";
   const note = history
     ? en
@@ -194,9 +201,12 @@ export function brief(
     instruction,
     approach,
     executionStart(en),
-    bootstrap,
-    DEFAULT_KIT_URL,
-    "SHA-256 " + KIT_SHA256,
+    spec.engine.startsWith("babylon") ? [
+      "Use attached mcp-agent-v12.5.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
+      "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",
+      "Read the selected cards with python mcp.py stage inspect followed by the skill IDs from TASK.hints.skills. Repeat for build, finish and verify as applicable. Use the open Editor scene, no second engine. Work through the full request in one chat.",
+      DEFAULT_KIT_URL,"SHA-256 "+KIT_SHA256
+    ].join("\n") : [bootstrap,DEFAULT_KIT_URL,"SHA-256 " + KIT_SHA256].join("\n"),
     session +
       " python mcp.py " +
       command +

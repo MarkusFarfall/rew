@@ -88,7 +88,7 @@ class Journal:
             check(op == "submit")
             tool = q.get("tool")
             args = q.get("args")
-            check(isinstance(tool, str) and re.fullmatch(r"(blender|unity)\.[\w-]{1,128}", tool))
+            check(isinstance(tool, str) and re.fullmatch(r"(blender|unity|babylon)\.[\w-]{1,128}", tool))
             check(isinstance(args, dict))
             signature = hashlib.sha256(json.dumps([tool,args],sort_keys=True).encode()).hexdigest()
             if row:

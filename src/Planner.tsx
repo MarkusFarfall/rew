@@ -41,7 +41,7 @@ export function usePlanner(
     try {
       const data: any = await vault("snapshot", {
         editors:
-          spec.engine === "unity" || spec.engine === "blender"
+          spec.engine.startsWith("babylon") ? spec.engine.split("-") : spec.engine === "unity" || spec.engine === "blender"
             ? [spec.engine]
             : ["unity", "blender"],
       });

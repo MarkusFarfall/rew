@@ -26,7 +26,7 @@ import { TaskSource } from "../../src/tasks";
 import routes from "../../src/routes.json";
 function skillInfo(name: string) {
   const match=routes.filter(r=>r.skills.includes(name));
-  const editors=["unity","blender"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
+  const editors=["unity","blender","babylon"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
   return {editors, topic:match.map(r=>r.title).join(" · ")};
 }
 const Model = lazy(() => import("./model"));
@@ -385,7 +385,7 @@ export function LibraryPage({
           · {filtered.length}
         </h2>
       </div>
-      {skills && <div className="skill-switch">{[["","Все"],["blender","Blender"],["unity","Unity"]].map(([key,title])=>
+      {skills && <div className="skill-switch">{[["","Все"],["blender","Blender"],["unity","Unity"],["babylon","Babylon.js"]].map(([key,title])=>
         <button key={key} aria-pressed={editor===key} onClick={()=>selectEditor(key)}>{title}</button>)}</div>}
       {projects&&<div className="work-filter">{[["","Все"],["active","В работе"],["prepared","Ожидают"],["done","Готовые"],["blocked","На паузе"]].map(([key,label])=><button key={key} aria-pressed={key===stateFilter} onClick={()=>setStateFilter(key)}>{label}</button>)}
       <button onClick={()=>sort(!oldest)}><ArrowDownWideNarrow/>{oldest?"Сначала старые":"Сначала новые"}</button></div>}
@@ -822,8 +822,24 @@ export function Preferences({
             checked={o.auto}
             onChange={() => change({ ...o, auto: !o.auto })}
           />
-          Запускать серверы редакторов через uvx
+          Запускать серверы Blender и Unity через uvx
         </label>
+        <section className="hub-card">
+          <h3>Babylon.js Editor</h3>
+          <label>Доступ для агента
+            <select value={o.babylon_mode || "off"} onChange={e=>change({...o,babylon_mode:e.target.value as "read"|"edit"|"off"})}>
+              <option value="off">Выключено</option><option value="read">Просмотр сцены</option>
+              <option value="edit">Редактирование и выполнение кода</option>
+            </select>
+          </label>
+          {o.babylon_mode && o.babylon_mode!=="off" && <>
+            <p>Откройте проект и AI Assistant с Claude Code. Оставьте окно видимым для быстрых снимков. Сохраните настройки и перезапустите мост.</p>
+            {o.babylon_mode==="edit" && <p className="warn">Все владельцы подключения смогут изменять проект и запускать код на ПК. Только для доверенного агента.</p>}
+            <label>Порт Assistant при нескольких окнах
+              <input type="number" placeholder="Автоматически" value={o.babylon_port||""} onChange={e=>change({...o,babylon_port:Number(e.target.value)})}/>
+            </label>
+          </>}
+        </section>
         {!s.uv && (
           <p className="warn">
             uvx не найден. Установите uv или запустите серверы вручную.

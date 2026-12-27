@@ -27,10 +27,12 @@ def compile_cards(root,files,routes,checks):
     for i,(r,check) in enumerate(zip(routes,checks,strict=True)):
         for skill in r["skills"]:
             folder="unity-mcp" if skill=="unity-mcp-orchestrator" else skill
+            if r["engine"]=="babylon":
+                files[f"skills/{skill}/SKILL.md"]=files["BABYLON.md"]+b"\nSee references/babylonjs.md for optional browser examples. Never bootstrap a second engine in Editor.\n"
             path=next(k for k in files if k.endswith("/"+folder+"/SKILL.md"))
             raw=files[path]
             tip=next(tips)
-            phase=PHASES[STAGES[i]]
+            phase=r["phase"] if r["engine"]=="babylon" else PHASES[STAGES[i]]
             if skill in ("unity-mcp-orchestrator","unity-agent-workflow","unity-scene-hierarchy","blender-boards","unity-visual-first"):phase="inspect"
             if skill in ("unity-tags-layers","blender-gaussian-splats","blender-retopology-uv"):phase="build"
             card=dict(group=i,engine=r["engine"],phase=phase,tip=tip,check=check,requires=DEPEND.get(skill,[]))
@@ -38,7 +40,7 @@ def compile_cards(root,files,routes,checks):
             files[path.replace("SKILL.md","REFERENCE.md")]=raw
             needs=", ".join(card["requires"]) or "none"
             files[path]=f"---\nname: {skill}\ndescription: {r['title']} / {phase}\n---\n{tip}\n\nCheck prerequisite state before work: {needs}.\n\nVerify: {check}\n".encode()
-    assert next(tips,None) is None and len(set(v["tip"] for v in index.values()))==120
+    assert next(tips,None) is None and len(set(v["tip"] for v in index.values()))==len(index)
     files["cards.json"]=json.dumps(index,ensure_ascii=False).encode()
     files["playbook.py"]=(root/"playbook.py").read_bytes().replace(b"\r\n",b"\n")
     (root/"SKILLS_2.md").write_text("# Skills 2.0\n\n| ID | Stage | Prerequisite | Procedure |\n|---|---|---|---|\n"+"".join(f"| {k} | {v['phase']} | {', '.join(v['requires'])} | {v['tip']} |\n" for k,v in index.items()),encoding="utf8")

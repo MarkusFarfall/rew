@@ -1,0 +1,194 @@
+"""Babylon.js Editor 5.5.3. The editor credential never leaves its bundled MCP child."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import threading
+import time
+
+import bridge_proxy as bridge
+
+def endpoint(port):
+    # Studio redirects TEMP into its private workspace. Editor uses the desktop user's TEMP.
+    roots={Path(os.environ["LOCALAPPDATA"])/"Temp",Path(os.environ["TEMP"])}
+    if os.name=="nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,"Environment") as key:
+                roots.add(Path(os.path.expandvars(winreg.QueryValueEx(key,"TEMP")[0])))
+        except OSError:pass
+    app=Path(os.environ["LOCALAPPDATA"])/"Programs"/"BabylonJS Editor"
+    exe=app/"BabylonJS Editor.exe"
+    module=app/"resources/app.asar.unpacked/build/mcp/index.mjs"
+    # Match the live assistant config and a listening editor process from the same installation.
+    ps=r'''
+    $ids=@(Get-Process -Name 'BabylonJS Editor' | Where-Object Path -eq "$env:LOCALAPPDATA\Programs\BabylonJS Editor\BabylonJS Editor.exe" | Select-Object -ExpandProperty Id)
+    Get-NetTCPConnection -LocalAddress 127.0.0.1 -State Listen | Where-Object OwningProcess -in $ids | ForEach-Object {$_.LocalPort}
+    Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object ParentProcessId -in $ids | ForEach-Object {
+        if($_.CommandLine -match '--mcp-config\s+"?[^"]*?babylonjs-editor-assistant\\([a-fA-F0-9-]+)\\mcp.json'){$Matches[1]}
+    }
+    '''
+    active=subprocess.check_output(["powershell.exe","-NoProfile","-Command",ps],
+        timeout=35,creationflags=bridge.NO_WINDOW).decode("ascii").splitlines()
+    choices={}
+    for folder in active:
+        if not re.fullmatch("[a-fA-F0-9-]{36}",folder):continue
+        paths=[root/"babylonjs-editor-assistant"/folder/"mcp.json" for root in roots if root.is_absolute()]
+        matches=[p for p in paths if p.is_file() and p.resolve()==p.absolute()]
+        if len(matches)!=1:continue
+        path=matches[0]
+        data=json.loads(path.read_text("utf8"))["mcpServers"]["babylonjs-editor"]["env"]
+        url=data["BABYLONJS_EDITOR_MCP_URL"]
+        match=re.fullmatch(r"http://127\.0\.0\.1:(\d+)",url)
+        if match and match[1] in active and (port is None or port==int(match[1])):
+            choices[url]=data["BABYLONJS_EDITOR_MCP_TOKEN"]
+    if len(choices)!=1:
+        raise SystemExit("Expected one active Babylon Assistant. Use --port if multiple: "+str(list(choices)))
+    url,token=next(iter(choices.items()))
+    if not token or not exe.is_file() or not module.is_file():raise SystemExit("Editor runtime unavailable")
+    # Never run commands supplied by the JSON file.
+    env={k:os.environ[k] for k in ("SystemRoot","TEMP","TMP","USERPROFILE","LOCALAPPDATA","APPDATA","PATH") if k in os.environ}
+    env.update(ELECTRON_RUN_AS_NODE="1",BABYLONJS_EDITOR_MCP_URL=url,BABYLONJS_EDITOR_MCP_TOKEN=token)
+    return [str(exe),str(module)],env
+
+
+
+READ=frozenset("""
+get_instructions get_scene_hierarchy list_scenes get_active_scene get_scene_settings
+get_node get_selected_nodes get_mesh_bounding_info get_camera_post_processes
+list_materials list_material_types list_assets get_asset_preview list_particle_assets
+list_sound_assets list_animation_groups list_scripts list_attached_scripts
+get_editor_api list_agent_scripts get_screenshot inspect_play_scene get_console_logs
+""".split())
+_lock=threading.Lock()
+_link=None
+_log_lock=threading.Lock()
+
+
+def diagnostic(event, **fields):
+    # Local metadata only. Never forward exception strings, user payloads or credentials.
+    try:
+        with _log_lock:
+            folder=bridge.LOGS_DIR
+            folder.mkdir(parents=True,exist_ok=True)
+            dest=folder/"babylon.jsonl"
+            if dest.is_symlink():return
+            if dest.exists() and dest.stat().st_size>=2*1024*1024:
+                dest.replace(folder/"babylon.previous.jsonl")
+            with dest.open("a",encoding="utf8") as file:
+                print(json.dumps(dict(utc=time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
+                                      event=event,pid=os.getpid(),**fields)),file=file)
+    except (OSError,ValueError,TypeError):
+        pass
+
+
+class Link:
+    def __init__(self,mode,port):
+        start=time.monotonic()
+        diagnostic("discover",mode=mode,port=port or "auto")
+        cmd,env=endpoint(port)
+        diagnostic("found",port=int(env["BABYLONJS_EDITOR_MCP_URL"].rsplit(":",1)[1]),
+                   ms=round(1000*(time.monotonic()-start)))
+        self.names=READ
+        self.mode=mode
+        self.adapter=bridge.StdioMCPServer(cmd,{},'127.0.0.1',0,'')
+        child=subprocess.Popen(cmd,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL,creationflags=bridge.NO_WINDOW)
+        self.adapter.proc=child
+        bridge.CHILDREN.append(child)
+        threading.Thread(target=self.adapter._reader,daemon=True).start()
+        try:
+            self.hello=self.request("initialize",dict(protocolVersion="2025-06-18",capabilities={},
+                                 clientInfo=dict(name="Bridge Studio",version="1")))
+            self.adapter.send(dict(jsonrpc="2.0",method="notifications/initialized"))
+            diagnostic("ready",ms=round(1000*(time.monotonic()-start)))
+        except Exception:
+            child.terminate()
+            raise
+
+    def request(self,method,params):
+        reply=self.adapter.send(dict(jsonrpc="2.0",id=1,method=method,params=params))
+        if "error" in reply: raise ValueError("Babylon request failed")
+        return reply["result"]
+
+    def handle(self,msg):
+        method=msg.get("method")
+        params=msg.get("params",{})
+        if method=="initialize":
+            return dict(self.hello,capabilities={"tools":{}})
+        if method=="notifications/initialized" or method=="ping":return {}
+        if method=="tools/list":
+            result=self.request(method,params)
+            self.names=frozenset(t["name"] for t in result["tools"])
+            if self.mode=="read":
+                result["tools"]=[t for t in result["tools"] if t["name"] in READ]
+            return result
+        if method!="tools/call": raise PermissionError()
+        name=params.get("name")
+        if self.mode!="edit" and name not in READ: raise PermissionError()
+        return self.request(method,params)
+
+
+def forward(handler,body):
+    global _link
+    mode=handler.cfg.get("babylon_mode","off")
+    if mode not in ("read","edit"):
+        return handler._json(403,{"error":"Enable Babylon in Studio and restart bridge"})
+    queued=time.monotonic()
+    if not _lock.acquire(timeout=45):
+        diagnostic("busy",ms=45000)
+        return handler._json(409,{"error":"Babylon busy"})
+    receipt=trace=None
+    observer=getattr(handler,"observer",None)
+    started=time.monotonic()
+    code,raw=503,b""
+    tool,stage,outcome="rpc","parse","failed"
+    wait_ms=round((started-queued)*1000)
+    try:
+        msg=json.loads(body)
+        stage="connect"
+        if _link is None:
+            _link=Link(mode,handler.cfg.get("babylon_port") or None)
+        if _link.mode!=mode or _link.adapter.proc.poll() is not None:
+            raise RuntimeError("Reconnect editor")
+        method=msg.get("method")
+        if method=="tools/call":
+            name=msg.get("params",{}).get("name")
+            tool=name if name in _link.names else "unknown"
+        elif method in ("initialize","notifications/initialized","tools/list","ping"):
+            tool=method
+        stage="session"
+        import sessions
+        run=handler.headers.get("X-Bridge-Run")
+        if run:receipt=sessions.record(handler.server.journal,run,"babylon",body)
+        if observer:trace=observer.begin(handler,"babylon",body)
+        try:
+            stage="editor"
+            if method=="tools/call":
+                diagnostic("start",tool=tool,receipt=receipt,mode=mode,wait_ms=wait_ms)
+            result=_link.handle(msg)
+            outcome="tool_error" if result.get("isError") else "ok"
+            response=dict(jsonrpc="2.0",id=msg.get("id"),result=result)
+            raw=json.dumps(response).encode()
+            code=200
+        except PermissionError:
+            outcome="denied"
+            code,response=403,{"error":"Babylon action not allowed in current mode"}
+        except Exception as exc:
+            outcome=type(exc).__name__
+            code,response=502,{"error":"Inspect Babylon before retrying. Restart bridge if Assistant changed."}
+    except (Exception,SystemExit) as exc:
+        outcome=type(exc).__name__
+        response={"error":"Check active Babylon Assistant and session. Restart bridge if the window changed."}
+    finally:
+        _lock.release()
+        diagnostic("finish",tool=tool,stage=stage,outcome=outcome,http=code,receipt=receipt,
+                   ms=round((time.monotonic()-started)*1000),wait_ms=wait_ms,
+                   source="agent" if receipt else "studio_or_unbound",
+                   request_bytes=len(body or b""),response_bytes=len(raw))
+        if receipt:
+            try:sessions.settle(handler.server.journal,receipt,raw,code,bool(raw),"transport" if code==502 else "")
+            except Exception:bridge.log("Babylon receipt unavailable")
+        if trace:observer.finish(trace,raw[:262145],code,time.monotonic()-started,len(raw)<=262144)
+    return handler._json(code,response)
