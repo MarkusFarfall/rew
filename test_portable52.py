@@ -15,6 +15,8 @@ class Portable(unittest.TestCase):
                 new=stage/"Bridge Studio"
                 stale=base/".studio-update-stale"
                 stale.mkdir(parents=True)
+                (stale/"Workspace").mkdir()
+                (stale/"Workspace/projects.sqlite3").write_text("previous")
                 for d in (base,new):
                     (d/"binaries").mkdir(parents=True)
                     for name in ("binaries/test","Bridge Studio.exe","README.md"):
@@ -30,7 +32,7 @@ class Portable(unittest.TestCase):
                     self.assertEqual((base/name).read_text(),"old" if failure else "new")
                 self.assertEqual(stage.exists(),failure)
                 if not failure:
-                    self.assertFalse(stale.exists())
+                    self.assertEqual((stale/"Workspace/projects.sqlite3").read_text(),"previous")
 
     def test_sound(self):
         with tempfile.TemporaryDirectory() as tmp:

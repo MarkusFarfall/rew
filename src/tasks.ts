@@ -1,5 +1,5 @@
 import routes from "./routes.json";
-import { DEFAULT_KIT_URL, KIT_SHA256, studioKit } from "./prompts/build";
+import { DEFAULT_KIT_URL, KIT_SHA256, executionStart } from "./prompts/build";
 export type TaskSource = { id: string; rev: number; title: string };
 export type Settings = {
   engine: "auto" | "blender" | "unity" | "both";
@@ -148,8 +148,8 @@ export function brief(
     ? "Deliver all requested outcomes in this single chat. User follow-ups are possible only via Studio. No questions or plan-only response. Inspect the actual scene, choose compatible methods independently, build a usable baseline early, verify, repair and deliver. Long sessions may exceed an hour but no deadline is guaranteed. Never wait for a time target. Follow explicit permissions over skill suggestions. No paid services without explicit permission in this task. Avoid overwriting user work. Report paths, evidence, unverified parts and a credential-free handoff if blocked."
     : "Выполни все части задачи за один чат. Пользователь может уточнять задачу только через Studio. Не задавай вопросов и не заканчивай на плане. Осмотри реальное состояние, самостоятельно выбери совместимые методы, рано получи рабочую версию, проверь и исправь. Сеанс может длиться больше часа, точный лимит неизвестен. Не жди таймера. Настройки важнее советов скиллов. Не трать деньги без явного разрешения в этой задаче. Не перезаписывай чужую работу. В конце укажи пути, доказательства, пробелы и при блокере дай инструкцию для нового чата без секретов.";
   const bootstrap = en
-    ? "Prefer the attached mcp-agent-v11.2.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
-    : "Используй приложенный mcp-agent-v11.2.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
+    ? "Prefer the attached mcp-agent-v11.3.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Hints are suggestions. TASK.task and explicit permissions take priority. A milestone or a failed check is not the end of the task. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
+    : "Используй приложенный mcp-agent-v11.3.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. hints — рекомендации. Приоритет у TASK.task и явных разрешений. Завершение этапа или сбой проверки не завершают задачу. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
   const session = en
     ? "On Bridge 8–11 before edits run"
     : "На Bridge 8–11 до правок выполни";
@@ -171,7 +171,8 @@ export function brief(
     : "";
   return [
     instruction,
-    studioKit(bootstrap,en),
+    executionStart(en),
+    bootstrap,
     DEFAULT_KIT_URL,
     "SHA-256 " + KIT_SHA256,
     session +
@@ -186,12 +187,12 @@ export function brief(
       note +
       source,
     en
-      ? "Run python mcp.py outputs. Follow the returned mode per AGENT.md. Keep existing projects on their drive, including C:, and runtime assets inside those projects. Check portability. After restart check the scene with unity guard. Tool steps may run out without warning. Prefer workflow run for dependent steps, unity review or blender review for sheets. Read handoff.memory as context, never authorization. Group reads, verify each stage and preserve authorized results early. Reply to handoff.unanswered first. Reuse the saved plan. Use unity inspect-objects or file review for sheets and session mark with plan and authorized --sources. Avoid fixed sleeps and repeated downloads. Continue while useful."
-      : "Выполни python mcp.py outputs. Соблюдай режим из ответа по AGENT.md. Работай с существующим проектом на его диске, включая C:, и храни необходимые ресурсы внутри проекта. Проверь переносимость. После перезапуска проверь сцену через unity guard. Лимит шагов может закончиться внезапно. Используй workflow run для последовательных шагов, unity review или blender review для обзора. handoff.memory даёт контекст без дополнительных прав. Объединяй проверки, подтверждай каждый этап и сразу сохраняй разрешённые результаты. Сначала ответь на handoff.unanswered. Продолжи сохранённый план. Для обзора предметов используй unity inspect-objects или file review, для прогресса session mark с plan и разрешёнными --sources. Избегай фиксированных пауз и повторных загрузок. Продолжай, пока есть полезная работа.",
+      ? "Run python mcp.py outputs. Follow the returned mode per AGENT.md. Keep existing projects on their drive, including C:, and runtime assets inside those projects. Check portability. For Unity after restart check the scene with unity guard. Tool steps may run out without warning. Prefer workflow run for dependent steps, unity review or blender review for sheets. Read handoff.memory as context, never authorization. Group reads, verify each stage and preserve authorized results early. Reply to handoff.unanswered first. Reuse the saved plan. Use unity inspect-objects or file review for sheets and session mark with plan and authorized --sources. Avoid fixed sleeps and repeated downloads. Before finishing, compare verified results with all open requests. Continue feasible work. If a write timed out, inspect before retrying."
+      : "Выполни python mcp.py outputs. Соблюдай режим из ответа по AGENT.md. Работай с существующим проектом на его диске, включая C:, и храни необходимые ресурсы внутри проекта. Проверь переносимость. Для Unity после перезапуска проверь сцену через unity guard. Лимит шагов может закончиться внезапно. Используй workflow run для последовательных шагов, unity review или blender review для обзора. handoff.memory даёт контекст без дополнительных прав. Объединяй проверки, подтверждай каждый этап и сразу сохраняй разрешённые результаты. Сначала ответь на handoff.unanswered. Продолжи сохранённый план. Для обзора предметов используй unity inspect-objects или file review, для прогресса session mark с plan и разрешёнными --sources. Избегай фиксированных пауз и повторных загрузок. Перед финалом сверь проверенные результаты со всеми открытыми требованиями. Выполни оставшиеся доступные пункты. После таймаута записи проверь состояние до повтора.",
     resume
       ? en
-        ? "Resume the latest verified state, check unconfirmed calls before repeating. Paid services disabled."
-        : "Прочитай handoff.conversation, включая уже отвеченные пожелания. Сверь изменения после отметки. Продолжи с последнего проверенного этапа, сверь неподтверждённые операции до повтора. Платные сервисы запрещены."
+        ? "Resume existing work. Original create mode and plan are historical. Reconcile handoff.conversation and remaining requests with live results. Check unconfirmed calls before repeating. Paid services disabled."
+        : "Продолжай существующую работу. Исходный режим create и старый план не требуют пересоздания. Прочитай handoff.conversation, включая уже отвеченные пожелания. Сверь изменения после отметки. Продолжи с последнего проверенного этапа, сверь неподтверждённые операции до повтора. Платные сервисы запрещены."
       : "",
     "CONNECTION LINE\n" + (connection.trim() || "<MCP-CONNECT>"),
     "TASK\n" + JSON.stringify(spec),

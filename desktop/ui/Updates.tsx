@@ -81,7 +81,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.3.1"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.3.2"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -147,7 +147,7 @@ export function Updates({
       {ready && confirm && !running && (
         <>
           <p>
-            Studio закроется для обновления.{" "}
+            Studio сохранит копию истории в StudioHistory рядом с Workspace и закроется для обновления.{" "}
             {info?.portable
               ? "Studio заменит файлы программы в текущей папке. Рабочие данные и ярлык останутся на месте."
               : "Откроется установщик Windows."}
@@ -220,6 +220,7 @@ export function Storage({ s }: { s: Status }) {
   return (
     <div className="disk-setup">
       <OutputSettings legacy={!!s.legacy}/>
+      <HistoryRecovery s={s}/>
       <h3>Рабочая папка Studio</h3>
       <p>{s.path}</p>
       <p>
@@ -270,4 +271,58 @@ export function Storage({ s }: { s: Status }) {
       {error && <p role="alert">{error}</p>}
     </div>
   );
+}
+
+type HistoryFolder = {path:string; count:number; modified:number; title:string; backup:boolean};
+export function HistoryRecovery({s,empty=false}:{s:Status;empty?:boolean}){
+  const [results,setResults]=useState<HistoryFolder[]>()
+  const [selected,select]=useState<HistoryFolder>()
+  const [busy,wait]=useState(false)
+  const [error,fail]=useState("")
+  async function search(manual=false){
+    wait(true)
+    fail("")
+    select(undefined)
+    try{
+      const parent=manual?await call<string|null>("pick_search"):undefined
+      if(manual && !parent)return
+      const found=await call<HistoryFolder[]>("find_history",{parent})
+      setResults(found)
+    }catch(err){fail(String(err))}
+    finally{wait(false)}
+  }
+  async function reopen(){
+    if(!selected)return
+    wait(true)
+    fail("")
+    try{await call("relocate",{reopen:selected.path})}
+    catch(err){fail(String(err));wait(false)}
+  }
+  if(s.legacy)return <p className="notice">Показана история внешнего моста. Для доступа к локальным работам закройте внешний мост и перезапустите Studio.</p>
+  return <div className="history-recovery" data-empty={empty}>
+    <div className="line">
+      <div className="history-path"><strong>{empty?"Не видите прежние работы?":"Рабочая папка"}</strong>
+      <code>{s.storageError?"Сохранённая папка недоступна":s.path}</code></div>
+      <button disabled={busy} onClick={()=>search()}>{busy?"Подождите…":"Найти прежние работы"}</button>
+    </div>
+    {results && <>
+      <div className="line">
+        <p>{results.length?"Выберите папку по пути, дате и последней задаче.":"Других журналов здесь нет. Выберите старую папку Studio, Workspace или папку с её резервной копией."}</p>
+        <button disabled={busy} onClick={()=>search(true)}>Указать папку</button>
+        <button disabled={busy} onClick={()=>{setResults(undefined);select(undefined);fail("")}}>Скрыть</button>
+      </div>
+      <div className="history-choices">
+      {results.map(item=><button key={item.path} disabled={busy} aria-pressed={selected===item} onClick={()=>select(item)}>
+        <strong>{item.backup?"Резервная копия · ":""}Работ {item.count} · {new Date(item.modified).toLocaleString("ru")}</strong>
+        <code>{item.path}</code><span>{item.title}</span>
+      </button>)}
+      </div>
+      {selected && <>
+        <p>{selected.backup?"Studio создаст отдельную копию. Резервная копия истории может содержать только записи и переписку.":"Studio откроет выбранную папку на месте. Не удаляйте её после переключения."} Текущие работы останутся в прежней папке. Открывайте только свои данные.</p>
+        {s.active?<p>Для переключения остановите мост кнопкой питания.</p>:
+          <button className="primary" disabled={busy} onClick={reopen}>Открыть и перезапустить Studio</button>}
+      </>}
+    </>}
+    {error&&<p role="alert">{error}</p>}
+  </div>
 }

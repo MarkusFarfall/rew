@@ -3,7 +3,7 @@ import json
 import re
 import secrets
 import threading
-from companion import redact, request
+from companion import redact, request, provider_error
 
 WAVES = ("sine", "triangle", "square", "saw", "bell", "noise")
 
@@ -172,6 +172,6 @@ class Designer:
                 self.register(name, prompt, pulses, duration_ms)
                 self.save()
                 self.status = dict(created=name)
-        except Exception:
+        except Exception as exc:
             with self.lock:
-                self.status = dict(error="Не удалось создать сигнал. Проверьте ключ и сеть. Списание возможно.")
+                self.status = dict(error=provider_error(exc) or "Не удалось создать сигнал. Проверьте ключ и сеть. Списание возможно.")

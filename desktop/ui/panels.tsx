@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { call, Status, folders, Notify, names, stamp, when } from "./api";
 
-import {Storage} from './Updates';
+import {Storage, HistoryRecovery} from './Updates';
 import Feed from "./feed";
 import { TaskSource } from "../../src/tasks";
 import routes from "../../src/routes.json";
@@ -270,6 +270,7 @@ export function LibraryPage({
   return (
     <section>
       {jobs && <Feed external={s.legacy} />}
+      {projects && <HistoryRecovery s={s} empty={!loading && !rows.length}/>}
       <div className="line">
         <label className="search">
           <Search />
@@ -398,7 +399,7 @@ export function LibraryPage({
             {filter || stateFilter || editor
               ? <>Совпадений нет <button onClick={()=>{search("");setStateFilter("");selectEditor("")}}>Сбросить фильтры</button></>
               : projects
-                ? "Скопируйте новую задачу с включённой историей. Здесь появятся её описание, версии и результаты."
+                ? "В этой рабочей папке пока нет задач. Если они были до обновления, нажмите «Найти прежние работы» выше."
                 : jobs
                   ? "Здесь появятся задания, отправленные через work submit."
                   : imagesOnly

@@ -5,7 +5,7 @@ import urllib.request, re, zipfile, base64, io, ctypes
 from pathlib import Path
 
 
-import studio_storage, studio_updates, agent_alerts
+import studio_storage, studio_updates, agent_alerts, history_recovery
 alerts=agent_alerts.Monitor()
 def _plain_path(p):
     return Path(re.sub(r"^\\\\\?\\", "", str(Path(p).resolve())))
@@ -73,6 +73,8 @@ updates=studio_updates.Updates(AGENT.parents[2],ROOT)
 OLD = Path(os.environ["APPDATA"]) / "mcp-bridge"
 FOLDERS = ("", *exchange.FOLDERS)
 settings = CONFIG / "studio.json"
+if not storage_error and "--host" not in sys.argv and DB.is_file():
+    history_recovery.remember(CONFIG,ROOT)
 state = {"events": [], "editors": {}, "checking": False, "address": "", "started": 0}
 child = None
 legacy = False
@@ -621,7 +623,7 @@ designer=signal_design.Designer(CONFIG/"signals.json",agent_alerts.TONES,assista
 def command(q):
     global legacy, generation
     action = q["action"]
-    if storage_error and action not in ("status","storage","relocate","updates","open","nyx_read","skills","activity","alerts"):
+    if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
     if action=="signals":return designer.handle(q)
     if action=="nyx_status":return ("session" if session_key else "saved" if assistant.key() else "empty")
@@ -671,14 +673,26 @@ def command(q):
         return updates.status()
     if action=="upgrade":
         if active() or legacy or storage_error:raise ValueError("Остановите мост и проверьте доступность папки данных")
+        if updates.status()["state"]!="ready":
+            raise ValueError("Сначала скачайте обновление")
+        try:
+            history_recovery.snapshot(ROOT)
+            history_recovery.remember(CONFIG,ROOT)
+        except Exception as exc:
+            raise ValueError("Не удалось сделать резервную копию истории. Проверьте базу и свободное место рядом с Workspace.") from exc
         target=updates.install()
         services.launch_update(target,HOME if updates.portable else None)
         return str(target)
+    if action=="find_history":
+        return history_recovery.discover(ROOT,DEFAULT,HOME,CONFIG,q.get("parent"))
     if action=="storage":
         return dict(path=str(ROOT),free=shutil.disk_usage(ROOT).free,warning=storage_error)
     if action=="storage_plan" or action=="relocate":
         if active() or legacy: raise ValueError("Сначала остановите мост")
-        if updates.status()["state"] in ("downloading","ready"): raise ValueError("Сначала завершите обновление")
+        if updates.status()["state"]=="downloading":raise ValueError("Дождитесь загрузки обновления")
+        if action=="relocate" and q.get("reopen"):
+            return history_recovery.switch(ROOT,DEFAULT,CONFIG,q["reopen"])
+        if updates.status()["state"]=="ready":raise ValueError("Сначала завершите обновление")
         if storage_error:
             if action=="relocate" and q.get("reset") is True:
                 POINTER.rename(POINTER.with_suffix(".old-"+secrets.token_hex(4)))

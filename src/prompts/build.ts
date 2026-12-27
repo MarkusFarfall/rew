@@ -4,18 +4,15 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
-declare const __STUDIO_AGENT_SHA__: string;
-export function studioKit(text:string,en:boolean) {
-  if(typeof __STUDIO_AGENT_SHA__ === "undefined") return text;
-  const intro=en
-    ? "If mcp-agent-v11.3.zip is attached, use it exclusively, checking its SHA-256 before extraction. All v11.2 archive instructions and hash below apply only as a fallback without that attachment."
-    : "Если приложен mcp-agent-v11.3.zip, используй его и до распаковки сверь его SHA-256. Инструкции, ссылка и хеш для 11.2 ниже действуют только при отсутствии вложения 11.3.";
-  return intro+"\nmcp-agent-v11.3.zip SHA-256 "+__STUDIO_AGENT_SHA__+"\n"+text;
+export function executionStart(en:boolean) {
+  return en
+    ? "First inspect the actual tools. If a shell or code runner is available, make one harmless probe (working directory and Python version). A missing python alias, curl, archive, editor or a 502 is not evidence that there is no shell. Try python3 or python, or an available equivalent. If execution is unavailable, state the specific limitation and complete independent work. Never expose credentials in a probe."
+    : "Сначала проверь доступные инструменты. Если есть оболочка или запуск кода, сделай одну безопасную пробу — рабочая папка и версия Python. Отсутствие команды python, curl, архива, редактора или ответ 502 не означают, что нет терминала. Попробуй python3, python или доступный аналог. Если выполнения кода действительно нет, назови конкретное ограничение и выполни независимую часть. Не раскрывай ключи при проверке.";
 }
 
-export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.1.0/mcp-agent-v11.2.zip";
+export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.3.1/mcp-agent-v11.3.zip";
 
-export const KIT_SHA256 = "7f64ebb6aaac883715b4d6a8045a4b26c75a6b819d630b9d186321a945483f1c";
+export const KIT_SHA256 = "ddb31a31f6c3a85c07b7958f2289dbe2c5624df53769a9e644ac8be6484d76cd";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -85,13 +82,13 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     if (index >= 0) {
       const { title, body } = list[index];
       const memory = config.save
-        ? { ru: "На мосте 7.x / 8.x / 9.x / 10.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
-            en: "On bridge 7.x / 8.x / 9.x / 10.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
-        : { ru: "На мосте 7.x / 8.x / 9.x / 10.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
-            en: "On bridge 7.x / 8.x / 9.x / 10.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
+        ? { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
+        : { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Для скачивания используй curl -fL. До распаковки скачанного mcp-agent-v11.2.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "Use curl -fL and verify SHA-256 of the downloaded mcp-agent-v11.2.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Скачай через curl -fL или Python urllib при отсутствии вложения. До распаковки любого mcp-agent-v11.3.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "If not attached use curl -fL or Python urllib. Before extraction verify SHA-256 of mcp-agent-v11.3.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");
@@ -103,6 +100,7 @@ export function buildPrompt(input: BuildInput, sections = getSections(input)): s
   const { profile, lang, task, connection } = input;
   const ru = lang === "ru";
   const parts = [`# ${ru ? "РОЛЬ" : "ROLE"}\n${profile.role[lang]}`];
+  parts.push(executionStart(!ru));
   sections.forEach((sec, i) => {
     parts.push(`# ${i + 1}. ${sec.title[lang]}\n${sec.body[lang]}`);
   });

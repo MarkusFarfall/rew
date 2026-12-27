@@ -7,10 +7,19 @@ async function check(browser) {
   const page = await browser.newPage({viewport:{width:900,height:640}});
   page.setDefaultTimeout(15000);
   const errors = [];
+  const requests = [];
   page.on("pageerror", e => errors.push(e.message));
   // Local fixtures only. No desktop commands or external API calls.
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
+    if(url.hostname==="api.nyxos.shop" && route.request().method()==="POST"){
+      const req=route.request(), payload=req.postDataJSON();
+      requests.push([url.pathname,payload.model,req.headers()["authorization"]==="Bearer mock-planner-new"]);
+      if(payload.model==="claude-haiku-5-5"){
+        return route.fulfill({status:403,json:{error:{message:"Specific routing is not available at this time. request_id: private"}}});
+      }
+      return route.fulfill({json:{choices:[{message:{content:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт"}})}}]}});
+    }
     const root = {"studio.test":"desktop/web", "web.test":"dist"}[url.hostname];
     if (!root || url.protocol !== "http:") return route.abort();
     return route.fulfill({path:path.resolve(root, url.pathname.slice(1) || "index.html")});
@@ -36,7 +45,8 @@ async function check(browser) {
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
         case "updates": return {portable:true,state:"current"};
-        case "nyx_read": return "";
+        case "nyx_read": return window.sharedKey||"mock-planner-original";
+        case "find_history": return [{path:"D:/Old/Workspace",count:2,title:"Восстановление",modified:1700000000000}];
         case "skills": return ["unity-ui","blender-camera-framing"];
         case "pick": return ["D:/first.png","D:/second.png"];
         case "import": window.added=q; return [];
@@ -59,7 +69,19 @@ async function check(browser) {
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes("Модель самолёта"));
   await click("Haiku 5.5");
+  await click("Подобрать через ИИ");
+  await page.getByText(/Nyxos не может направить запрос/).waitFor();
+  assert.equal(requests.length,1);
   await click("Продолжить без ИИ");
+  await click("GLM 5.3 Flash");
+  await page.evaluate(()=>window.sharedKey="mock-planner-new");
+  await click("Подобрать через ИИ");
+  await page.getByText("Подбор завершён",{exact:true}).waitFor();
+  assert.deepEqual(requests[1],["/v1/chat/completions","glm-5.3-flash",true]);
+  await nav("Мои работы");
+  await click("Найти прежние работы");
+  await page.locator(".history-choices button").first().click();
+  await page.getByText(/Для переключения остановите мост/).waitFor();
   await nav("Диалог");
   await page.locator(".dm-thumb").first().click();
   await page.keyboard.press("ArrowRight");

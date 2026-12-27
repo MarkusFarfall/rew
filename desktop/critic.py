@@ -14,7 +14,7 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import connection, context, redact, request
+from companion import connection, context, redact, request, provider_error
 
 MODEL = "claude-haiku-5-5"
 MODES = ("off", "manual", "auto")
@@ -350,9 +350,10 @@ def _failure(error):
     """(message for the user, whether Nyxos surely billed nothing)."""
     if isinstance(error, urllib.error.HTTPError):
         code = error.code
+        reason=provider_error(error)
+        if reason:return reason,400<=code<500
         text = {
             401: "Ключ Nyxos отклонён",
-            403: "Ключ Nyxos отклонён",
             402: "На счёте Nyxos нет средств",
             429: "Nyxos: слишком много запросов",
         }.get(code, "Nyxos отклонил запрос" if code < 500 else "Сбой на стороне Nyxos")

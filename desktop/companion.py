@@ -21,6 +21,21 @@ def redact(text):
 class Strict(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 
+def provider_error(exc):
+    code = getattr(exc,"code",None)
+    if code == 403:
+        try:
+            body=json.loads(exc.read(8192))
+            if "specific routing is not available" in str(body.get("error",body.get("message",""))).lower():
+                return "Nyxos не может направить запрос к выбранной модели (HTTP 403). Попробуйте позже."
+        except Exception:
+            pass
+        return "Nyxos запретил запрос к модели (HTTP 403). Проверьте доступ к ней."
+    if code in (502,503,504):
+        return f"Сбой шлюза Nyxos (HTTP {code})."
+    return ""
+
+
 def request(key,body):
     req=urllib.request.Request("https://api.nyxos.shop/v1/messages",json.dumps(body).encode(),
         {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"})
@@ -136,7 +151,8 @@ class Companion:
                     (name,rev,kind,redact(question),answer,cost,time.time()))
         except Exception as exc:
             with self.lock:
-                self.errors[name]=f"Нет ответа Nyxos ({getattr(exc,'code','сеть или формат')}). Резерв сохранён, автосводки отключены."
+                reason=provider_error(exc) or f"Нет ответа Nyxos ({getattr(exc,'code','сеть или формат')})."
+                self.errors[name]=reason+" Резерв сохранён, автосводки отключены."
             with connection(self.path) as db:
                 db.execute("UPDATE companion SET auto=0 WHERE task=?",(name,))
         finally:

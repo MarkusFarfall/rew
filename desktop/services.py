@@ -110,10 +110,10 @@ try {
   if(!$env:STUDIO_SWAP_TEST){Start-Process -FilePath $exe -WorkingDirectory $root}
   exit 1
 }
-Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.studio-update-*' -ErrorAction SilentlyContinue | ForEach-Object {
-  if($_.FullName.StartsWith($root + '\.studio-update-', [StringComparison]::OrdinalIgnoreCase) -and !$_.LinkType){
-    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
-  }
+# Only remove this exact staging directory. Never sweep previous installations.
+if ((Test-Path -LiteralPath $stage) -and !(Get-Item -LiteralPath $stage -Force).LinkType) {
+  $data = Get-ChildItem -LiteralPath $stage -Recurse -Force -ErrorAction Stop | Where-Object { $_.LinkType -or $_.Name -in @('Workspace','workspace.path','projects.sqlite3') } | Select-Object -First 1
+  if (!$data) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
 """
 def _plain(p):

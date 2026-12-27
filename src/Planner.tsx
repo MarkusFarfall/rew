@@ -23,6 +23,7 @@ export function usePlanner(
   const [diagnostic, details] = useState("");
   const [context, describe] = useState(""),
     [reading, read] = useState(false);
+  const manualKey = useRef(false);
   const [origin, remember] = useState("");
   const sourceKey = JSON.stringify(spec.source) || "";
   const visible = sourceKey === origin ? context : "";
@@ -79,21 +80,20 @@ export function usePlanner(
   }, [signature]);
   useEffect(() => {
     let alive = true;
-    if (vault)
-      vault("nyx_read")
-        .then((k) => {
-          if (alive && k) {
-            update((old) => old || k);
-            tell("Используется общий ключ Studio.");
-          }
-        })
-        .catch(() => {
-          if (alive) tell("Не удалось прочитать ключ Windows.");
-        });
+    function sync(){
+      if(vault && !manualKey.current) vault("nyx_read").then(k=>{
+        if(!alive || manualKey.current) return;
+        update(k||"");
+        tell(k?"Используется общий ключ Studio.":"");
+      }).catch(()=>{if(alive)tell("Не удалось прочитать ключ Studio.")});
+    }
+    sync();
+    window.addEventListener("focus",sync);
     return () => {
       alive = false;
+      window.removeEventListener("focus",sync);
     };
-  }, [vault]);
+  }, [vault,choice]);
   async function storeKey(remove: boolean) {
     try {
       if (vault)
@@ -101,6 +101,7 @@ export function usePlanner(
           remove ? "nyx_delete" : "nyx_save",
           remove ? {} : { key: key.trim() },
         );
+      manualKey.current=false;
       if (remove) update("");
       tell(
         remove
@@ -120,11 +121,22 @@ export function usePlanner(
     details("");
     fail("");
     try {
-      const data = await analyze(spec, choice, key.trim(), c.signal, visible);
+      const shared=vault?await vault("nyx_read"):undefined;
+      const useTyped=manualKey.current || !vault;
+      const activeKey=useTyped?key.trim():shared?.trim()||"";
+      if(!useTyped) update(activeKey);
+      if(!activeKey) throw Error("Общий ключ удалён. Введите ключ или выберите «Без ИИ».");
+      if(c.signal.aborted)return;
+      const data = await analyze(spec, choice, activeKey, c.signal, visible);
       if (!c.signal.aborted) {
         save({ ...data, signature });
         if(vault)try{
-          if(await vault("nyx_read")!==key.trim())await vault("nyx_session",{key:key.trim()})
+          if(await vault("nyx_read")!==shared){
+            tell("Общий ключ изменился во время подбора. Новый ключ сохранён.");
+            return;
+          }
+          if(useTyped && shared!==activeKey)await vault("nyx_session",{key:activeKey});
+          manualKey.current=false;
           tell("Используется общий ключ Studio.")
         }catch{tell("Подбор выполнен. Общий ключ не обновлён.")}
       }
@@ -200,14 +212,16 @@ export function usePlanner(
               placeholder="Личный API-ключ Nyxos"
               maxLength={512}
               value={key}
+              disabled={busy}
               onChange={(e) => {
+                manualKey.current=true;
                 update(e.target.value);
                 tell("");
                 details("");
                 fail("");
               }}
             />
-            {vault&&!!key&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
+            {vault&&!!key&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});manualKey.current=false;tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
             {vault && !!key && (
               <button
                 disabled={busy || key.trim().length < 12}
@@ -216,8 +230,14 @@ export function usePlanner(
                 Сохранить в Windows
               </button>
             )}
-            {!!key && <button disabled={busy} onClick={() => storeKey(true)}>
-              {vault?"Удалить общий ключ":"Очистить"}
+            {!!key && <button disabled={busy} onClick={() => {
+              if(vault && manualKey.current){
+                manualKey.current=false;
+                update("");tell("");fail("");
+                vault("nyx_read").then(k=>{if(!manualKey.current){update(k||"");tell(k?"Используется общий ключ Studio.":"")}}).catch(()=>tell("Не удалось прочитать ключ Studio."));
+              }else void storeKey(true)
+            }}>
+              {vault&&!manualKey.current?"Удалить общий ключ":"Очистить"}
             </button>}
           </div>
           <p role="status">{notice || (vault?"После успешного подбора ключ доступен во всей Studio до выхода.":"Ключ только в памяти окна.")}</p>
@@ -233,7 +253,7 @@ export function usePlanner(
                 ? "Подбираю…"
                 : current
                   ? "Подбор завершён"
-                  : "Подобрать через ИИ"}
+                  : error?"Повторить подбор":"Подобрать через ИИ"}
             </button>
             <small>
               {current
