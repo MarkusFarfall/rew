@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.3.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.4.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -94,7 +94,15 @@ with tempfile.TemporaryDirectory() as t:
                     assert not res.returncode,(args[0],res.stderr.replace(token,"hidden")[:180])
                     return res.stdout
                 invoke("connect","-",stdin="MCP-CONNECT "+status["address"]+"#"+token)
+                legacy=Path(t)/"legacy"
+                with zipfile.ZipFile(root.parent/"mcp-agent-v12.3.zip") as bundle:
+                    bundle.extractall(legacy)
+                previous=subprocess.run([sys.executable,"-B","mcp.py","connect","-"],cwd=legacy,
+                    input="MCP-CONNECT "+status["address"]+"#"+token,encoding="utf8",
+                    env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=30)
+                assert previous.returncode==0,"12.3 compatibility"
                 assert "doors" in invoke("session","resume","hub","--brief")
+                assert "since_checkpoint" in invoke("session","recover")
                 (sandbox/"steps.json").write_text(json.dumps(dict(id="check",steps=[["outputs"],["session","handoff","--brief"]])))
                 assert "doors" in invoke("workflow","run","steps.json")
                 assert len(json.loads(invoke("workflow","status","check"))["records"])==2

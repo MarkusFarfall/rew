@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useLayoutEffect } from "react";
-import type { Feed } from "./Alerts";
+import { activityLabels, type Feed } from "./Alerts";
 import { ProjectFiles, Recovery } from "./ProjectFiles";
 import { Attachments } from "./Attachments";
 import { useEffect, useState, useRef } from "react";
@@ -54,7 +54,10 @@ type Message = {
   delivered?: number;
   parent?: number;
 };
+type Binding = {backend:string;port:number;target:string};
 type Thread = {
+  bindings?: Binding[];
+  changes?: {calls:number; images:number; files:{path:string;bytes:number}[]; jobs:{id:string;tool:string;status:string}[]};
   continuity?: ContinuityReport;
   critic?: {open:number;disputed:number;busy:boolean;disputes?:{id:number;text:string;reason:string}[]} | null;
   coverage?:{expected:number;described:number;missing:number};
@@ -103,6 +106,30 @@ type Thread = {
   messages: Message[];
   pending: number[];
 };
+function EditorBinding({id,backend,current}:{id:string;backend:string;current?:Binding}) {
+  const [port,setPort]=useState(String(current?.port || (backend==="unity"?8080:8000)));
+  const [target,setTarget]=useState(current?.target || "");
+  const [note,say]=useState(""),[busy,wait]=useState(false);
+  async function apply(remove=false){
+    wait(true);
+    try {
+      await call("dialog",{id,binding:{backend,port:remove?0:Number(port),target:remove?"":target}});
+      say(remove?"Порт освобождён":"Привязка сохранена. Переподключите клиент агента.");
+    } catch(e) {say(String(e))} finally {wait(false)}
+  }
+  return <div className="binding-row">
+    <label>{backend==="unity"?"Unity":"Blender"} · порт MCP
+      <input type="number" min="1024" max="65535" value={port} onChange={e=>setPort(e.target.value)}/>
+    </label>
+    <label>{backend==="unity"?"Папка проекта":"Открытый .blend"} · по желанию
+      <input value={target} placeholder="Без проверки пути" onChange={e=>setTarget(e.target.value)}/>
+    </label>
+    <button disabled={busy || !Number(port)} onClick={()=>apply()}>Закрепить</button>
+    {current && <button disabled={busy} onClick={()=>apply(true)}>Освободить</button>}
+    {note && <small role="status">{note}</small>}
+  </div>
+}
+
 function Diagnostics({ task }: { task: Thread }) {
   const [only, filter] = useState(false),
     [path, set] = useState("");
@@ -114,6 +141,17 @@ function Diagnostics({ task }: { task: Thread }) {
     : 0;
   return (
     <div className="nt-plan">
+      {task.changes && <details className="hub-card">
+        <summary>После отметки · файлов {task.changes.files.length} · изображений {task.changes.images} · заданий {task.changes.jobs.length}</summary>
+        <p>Обнаружены на диске. Перед повтором проверьте результат в редакторе.</p>
+        {task.changes.jobs.map(j=><p key={j.id}>{j.tool} · {j.id} · {jobLabel[j.status] || j.status}</p>)}
+        {task.changes.files.map(f=><p style={{overflowWrap:"anywhere"}} key={f.path}>{f.path} · {Math.ceil(f.bytes/1024)} КБ</p>)}
+      </details>}
+      {task.bindings && task.data.state!=="done" && <details className="hub-card">
+        <summary>Закрепить редактор за задачей · {task.bindings.length || "общий доступ"}</summary>
+        <p>Укажите порт запущенного локального HTTP MCP. Другие задачи потеряют доступ к этому порту. Дополнительный порт должен принимать запросы без ключа моста. При проверке пути доступны вызовы кода и базовое чтение. Смена файла потребует обновить путь.</p>
+        {["blender","unity"].map(backend=><EditorBinding key={task.id+backend} id={task.id} backend={backend} current={task.bindings?.find(b=>b.backend===backend)}/>)}
+      </details>}
       {d?.since && (
         <p>
           <b>{d.since.mark ? "После отметки прогресса" : "С начала сессии"}</b>{" "}
@@ -752,7 +790,7 @@ export default function Dialog({
             <h2 title={selected?.title}>{selected?.title || id}</h2>
             <span>
               <i data-state={run?.warning ? "blocked" : selected?.state} />
-              {run?.warning
+              {t?.data.close_request ? "Ждёт вашего решения" : activityLabels[run?.activity || ""] ? activityLabels[run?.activity || ""] : run?.warning
                 ? "Долгая пауза"
                 : run?.busy
                   ? "Редактор выполняет запрос"
@@ -808,6 +846,8 @@ export default function Dialog({
           </button>
         )}
         {t && tab==="Диалог" && <div className="studio-facts">
+          {t.changes?.jobs.filter(j=>["accepted","running"].includes(j.status)).slice(0,2).map(j=>
+            <div key={j.id} className="studio-render"><b>{j.tool}</b><span>{jobLabel[j.status]} · {j.id}</span></div>)}
           {t.renders?.filter(job=>job.age<(job.state==="done"?15:job.state==="error"?120:720)).slice(0,2).map(job=>
             <div key={job.id} className="studio-render" title={job.id}>
               <b>Blender · {({queued:"Запуск",running:"Рендер",done:"Готово",error:"Ошибка",stale:"Нет новых кадров"} as Record<string,string>)[job.state]}</b>
@@ -1381,3 +1421,8 @@ export default function Dialog({
     input.current?.focus();
   }
 }
+
+
+const jobLabel: Record<string,string> = {
+  accepted:"Принято", running:"В работе", unknown:"Результат неизвестен", failed:"Ошибка", returned:"Получен ответ"
+};

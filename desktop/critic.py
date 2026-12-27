@@ -21,7 +21,7 @@ MODEL = HAIKU
 MODES = ("off", "manual", "auto")
 LEVELS = ("Мягкий", "Обычный", "Строгий")
 ROLES = ("Авто", "Арт-директор", "Реализм", "Анимация", "Техническая проверка", "Геймдизайн", "Приёмка")
-DEFAULT = dict(model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True, retry_paid=False)
+DEFAULT = dict(cadence="strict", compare=False, model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True, retry_paid=False)
 QUIET = 60
 WAIT = 15
 STALE = 600
@@ -43,7 +43,7 @@ SYSTEM = (
     "Номер кадра бери из подписи на листе, не из содержания картинки. Не оценивай R как результат.\n"
     'Ответь только JSON в этом порядке: {"views":[{"frame":1,"seen":"компактный перечень видимых признаков и отклонений"}],'
     '"old":[{"id":номер замечания,"status":"fixed|still|not_visible"}],'
-    '"new":[{"frame":номер кадра,"text":"что не так","check":"как перепроверить"}],'
+    '"new":[{"frame":номер кадра,"severity":"critical|major|minor|suggestion","text":"что не так","check":"как перепроверить"}],'
     '"verdict":"pass|fix|unknown","summary":"1–2 предложения"}\n'
     "views — для каждого номера на всех листах по порядку, без пропусков. По 5–12 слов с конкретными деталями. "
     "До вердикта проверь, что каждому нарушению из views соответствует замечание. "
@@ -52,6 +52,9 @@ SYSTEM = (
     "old — статус каждого открытого замечания; если нужное место не видно на этих кадрах, not_visible. "
     "Сопоставляй замечания по объекту, стороне и сути, даже когда изменены слова. "
     "Для повтора в new укажи duplicate_of с существующим номером. Для нового дефекта пропусти это поле. "
+    "critical — результат непригоден, major — нарушено требование, minor — локальная ошибка, suggestion — необязательная идея. "
+    "На этапе блокинга проверяй пропорции и компоновку, при настройке материалов — поверхности и свет, "
+    "в анимации — позы и контакты, на финале — все требования. Не штрафуй за будущие этапы. "
     "Аргументы агента проверяй по кадрам. Противоречия референсов вынеси в сводку. Пиши по-русски и коротко."
 )
 
@@ -209,6 +212,13 @@ def queue(db, name, rev, data, trigger, stage, scope=None):
     mode = prefs["mode"]
     if mode == "off" or (trigger == "image" and mode != "auto"):
         return None
+    if mode=="auto":
+        if trigger=="image" and prefs["cadence"]!="strict":
+            return None
+        if trigger=="mark" and (prefs["cadence"]=="economy" or prefs["cadence"]=="balanced" and not stage):
+            return dict(state="skip",answer="Saved. Review scheduled only for named stages or final according to Studio settings.") if scope else None
+        if trigger=="finish" and not scope and "review_frames" not in data and not _job(db,name,"pending","running"):
+            scope = (data.get("visual_set") or {}).get("hashes",{})
     stage = redact(str(stage or dict(image="Превью", finish="Финал", manual="По запросу").get(trigger, "Отметка")))[:90]
     broke = spent >= prefs["budget"]
     pending = _job(db, name, "pending")
@@ -336,7 +346,7 @@ def note(db, name):
         return None
     for r in journal.for_agent(db, name, only_new=True):
         lines.append(
-            f"#{r['id']} {r['frame']}: {r['text']}" + (f" Проверка: {r['check']}" if r["check"] else "")
+            f"#{r['id']} [{r['severity']}] {r['frame']}: {r['text']}" + (f" Проверка: {r['check']}" if r["check"] else "")
         )
     return dict(id=0, kind="critic", reply_required=False, text="\n".join(lines))
 
@@ -348,7 +358,7 @@ def memory(db, name):
     prefs, _ = config(db, name)
     if prefs["mode"] == "off":
         return None
-    out = {}
+    out = dict(mode=prefs["mode"],cadence=prefs["cadence"],compare=prefs["compare"])
     remarks = journal.for_agent(db, name)
     if remarks:
         out.update(open=remarks, advice=ADVICE)
@@ -414,6 +424,7 @@ def parse(text, frame_count):
                         frame=number if number and 0 < number <= frame_count else None,
                         text=_line(item.get("text"), 300),
                         check=_line(item.get("check"), 200),
+                        **({"severity":item["severity"]} if item.get("severity") in ("critical","major","minor","suggestion") else {}),
                         **({"duplicate_of":_number(item["duplicate_of"])} if "duplicate_of" in item else {}),
                     )
                 )
@@ -488,6 +499,10 @@ def _prompt(db, name, prefs, job, results, refs):
     ]
     if refs:
         parts.append("Референсы пользователя: " + ", ".join(f"R{i}: {f['name']}" for i, f in enumerate(refs, 1)))
+    for n,ref in enumerate(refs,1):
+        for i,frame in enumerate(results,1):
+            if ref.get("after")==frame["name"]:
+                parts.append(f"R{n} — предыдущий результат для кадра {i}. При совпадении ракурса укажи в summary улучшения и регрессии. Если ракурсы разные, отметь неопределённость.")
     opened = db.execute(
         "SELECT id,text,how FROM critic_remarks WHERE task=? AND state='open' ORDER BY id", (name,)
     ).fetchall()
@@ -541,6 +556,7 @@ def merge_reports(reports):
             priority = {"not_visible":0,"fixed":1,"still":2}
             if priority[item["status"]] >= priority[previous.get(item["id"],"not_visible")]:
                 previous[item["id"]] = item["status"]
+    issues.sort(key=lambda x: ("critical","major","minor","suggestion").index(x.get("severity","major")))
     return dict(views=views,new=issues[:journal.MAX_NEW],verdict=verdict,summary=" ".join(summaries)[:500],
                 old=[dict(id=k,status=v) for k,v in previous.items()])
 
@@ -671,6 +687,15 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         with connection(path) as db:
             _, data = _latest(db, name)
             refs = frames_store.references(db, exch, name, data)
+            pairs={}
+            if prefs["compare"] and kind!="manual":
+                frozen=db.execute("SELECT body FROM revisions WHERE project=? AND rev=?",(name,job["source_rev"] or job["rev"])).fetchone()
+                if frozen:
+                    saved=json.loads(frozen[0])
+                    valid_refs={r[0]:r[1] for r in db.execute("SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND checked IS NOT NULL AND excluded=0",(name,))}
+                    for k,v in (saved.get("review_pairs") or {}).items():
+                        if valid_refs.get(v["name"])==v["sha"] and frames_store.valid(exch,v["name"]):
+                            pairs[k]=v
         # Keep stable global numbering for the journal. Only the local sheet labels restart.
         batches = [results[i:i+8] for i in range(0,len(results),8)]
         traces = []
@@ -684,7 +709,8 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                         latest_set.get("rev",0)>job["rev"] and latest_set.get("hashes")!=json.loads(job["scope"] or "{}")):
                         return finish("skip","Новый этап уже начался. Дальнейшие запросы отменены.",cost=reserve)
             phase = "Подготовка кадров"
-            jpegs, part, guides, missing = frames_store.sheets(exch, group, refs)
+            before=[pairs[f["name"]] for f in group if f["name"] in pairs]
+            jpegs, part, guides, missing = frames_store.sheets(exch, group, refs+before)
             skipped.extend(missing)
             if not part:
                 continue
@@ -704,7 +730,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 with connection(path) as db:
                     db.execute("BEGIN IMMEDIATE")
                     current, spent = config(db, name)
-                    if current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
+                    if current["compare"] != prefs["compare"] or current["cadence"] != prefs["cadence"] or current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
                         raise BeforeGeneration("Настройки проверки изменились")
                     if not secret or (model!=prefs["model"] and not getattr(secret,"alternate",None)):
                         raise BeforeGeneration("Нет ключа для этой модели")
@@ -855,6 +881,8 @@ def panel(path, q):
             prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
             if (
                 prefs["model"] not in (MODEL,GLM)
+                or prefs["cadence"] not in ("economy","balanced","strict")
+                or type(prefs["compare"]) is not bool
                 or prefs["mode"] not in MODES
                 or prefs["role"] not in ROLES
                 or prefs["level"] not in LEVELS
@@ -867,6 +895,8 @@ def panel(path, q):
                 "INSERT INTO critic_settings(task,prefs) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET prefs=excluded.prefs",
                 (name, json.dumps(prefs, ensure_ascii=False)),
             )
+            if prefs["mode"]=="auto" and prefs["cadence"]!="strict":
+                db.execute("UPDATE critiques SET state='skip',note='Изменена частота проверок' WHERE task=? AND state='pending' AND (trigger_kind='image' OR (trigger_kind='mark' AND ?='economy'))",(name,prefs["cadence"]))
             if prefs["mode"] != "auto":
                 db.execute(
                     "UPDATE critiques SET state='skip',note='Автопроверка отменена' WHERE task=? AND state='pending' "

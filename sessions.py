@@ -8,7 +8,8 @@ import sqlite3
 import time
 
 import dialog
-SCHEMA = dialog.SCHEMA + """
+import coordination
+SCHEMA = coordination.SCHEMA + dialog.SCHEMA + """
 CREATE TABLE IF NOT EXISTS runs (
  id TEXT PRIMARY KEY, task TEXT NOT NULL, started INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS task_runs ON runs(task,started);
@@ -106,13 +107,17 @@ def overview(db, name, run=None):
     return result
 
 
+def checkpoint_time(db,name):
+    return db.execute("SELECT max(ts) FROM revisions WHERE project=? AND (rev=1 OR json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1))",(name,name)).fetchone()[0]
+
+
 def handoff(db,name):
-    checkpoint=db.execute("SELECT max(ts) FROM revisions WHERE project=? AND (rev=1 OR json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1))",(name,name)).fetchone()[0]
+    checkpoint=checkpoint_time(db,name) or 0
     messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
     stats=[dict(r) for r in db.execute("""SELECT tool,status,count(*) calls FROM receipts JOIN runs ON runs.id=receipts.run WHERE runs.task=? AND receipts.started>? GROUP BY tool,status LIMIT 50""",(name,checkpoint or 0))]
     pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
     # Only share task-level notes. Never export private questions or API settings.
-    memory={}
+    memory={"since_checkpoint":coordination.evidence(db,name,checkpoint)}
     observed = recovery(db, name)
     if observed:
         memory["recovery"] = observed
@@ -297,6 +302,18 @@ def dispatch(db, name, q):
             total=update.get("review_total")
             if type(total)==int and 0<total<=10000:
                 data["review_total"]=total
+        data.pop("review_pairs",None)
+        if update.get("critic_progress"):
+            critic.journal.ensure(db)
+            critic.journal.progress(db,name,update["critic_progress"])
+        if update.get("review_pairs") and isinstance(update["review_pairs"],dict):
+            critic.journal.ensure(db)
+            pairs={}
+            for after,before in list(update["review_pairs"].items())[:24]:
+                if isinstance(before,str) and after in data.get("review_frames",[]) and after!=before:
+                    ref=db.execute("SELECT sha FROM critic_frames WHERE task=? AND name=? AND role='result' AND checked IS NOT NULL AND excluded=0",(name,before)).fetchone()
+                    if ref:pairs[after]=dict(name=before,sha=ref[0],after=after)
+            if pairs:data["review_pairs"]=pairs
         if update.get("critic_disputes"):
             critic.journal.ensure(db)
             critic.journal.object_to(db,name,update["critic_disputes"])

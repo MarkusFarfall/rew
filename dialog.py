@@ -17,7 +17,7 @@ def insert(db,name,q,agent=False):
     check(kind in (("reply","progress","image") if agent else KINDS))
     body=q.get("text","").strip()
     check(0<len(body)<=2400 and not re.search(r"(?i)MCP-CONNECT|BRIDGE_TOKEN|sk-[\w-]{12,}|Bearer\s+\S+|https?://\S+#[\w-]{16,}",body))
-    if kind=="image":check(re.fullmatch(r"(?:(?:renders|exports|assets|references)/)?[\w ()-][\w .()-]*\.(png|jpe?g|webp)",body,re.I))
+    if kind=="image":check(re.fullmatch(r"(?:(?:renders|exports|assets|references)/(?:[\w-]{1,80}/)?)?[\w ()-][\w .()-]*\.(png|jpe?g|webp)",body,re.I))
     parent=q.get("parent") if kind=="reply" else None
     nonce=q["nonce"]
     check(re.fullmatch("[a-f0-9]{24,32}",nonce))
@@ -44,12 +44,19 @@ def studio(path,q):
         db.row_factory=sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
         info=sessions.overview(db,name)
+        import coordination
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='editor_bindings'").fetchone():
+            if "binding" in q:
+                coordination.bind(db,name,q["binding"])
+            info["bindings"]=[dict(r) for r in db.execute("SELECT backend,port,target FROM editor_bindings WHERE task=?",(name,))]
+        info["changes"]=coordination.evidence(db,name,sessions.checkpoint_time(db,name) or 0)
         if q.get("decision"):
             data=info["data"]
             check(info["rev"]==q.get("rev") and data.get("close_request") in ("finish","block") and data["state"]=="active")
             check(q["decision"] in ("approve","keep"))
             if q["decision"]=="approve":
                 check(not rows(db,name))
+                db.execute("DELETE FROM editor_bindings WHERE task=?",(name,))
                 data["state"]="done" if data["close_request"]=="finish" else "blocked"
                 data.pop("close_request")
                 db.execute("INSERT INTO revisions VALUES(?,?,?,?,?)",(name,info["rev"]+1,time.time_ns(),data["state"],json.dumps(data)))

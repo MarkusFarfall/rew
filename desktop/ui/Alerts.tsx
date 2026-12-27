@@ -14,7 +14,7 @@ export type Feed = {
   sound?:string;
   target?: {id:number;task:string;kind:string};
   muted: number;
-  runs: { task: string; seconds: number; busy: boolean; warning: string; warningAge?:number }[];
+  runs: { task: string; seconds: number; busy: boolean; warning: string; activity?:string; warningAge?:number }[];
   events: {
     id: number;
     kind: string;
@@ -341,13 +341,13 @@ export function AgentStatus({
           className={"agent-line " + (r.warning ? "attention" : "")}
         >
           <span>
-            {r.warning === "long"
+            {(activityLabels[r.activity || ""] || (r.warning === "long"
               ? "Долгая операция"
               : r.warning
                 ? "Агент давно не на связи"
                 : r.busy
                   ? "Редактор выполняет запрос"
-                  : "Последний запрос"}{" "}
+                  : "Последний запрос"))}{" "}
             ·{" "}
             {r.seconds < 60
               ? "меньше минуты"
@@ -381,3 +381,9 @@ export function AgentStatus({
     </>
   );
 }
+
+
+export const activityLabels: Record<string,string> = {
+  review:"Идёт проверка критика", files:"Обновлены файлы", render:"Фоновый рендер",
+  writing:"Агент пишет код", approval:"Ждёт вашего решения"
+};

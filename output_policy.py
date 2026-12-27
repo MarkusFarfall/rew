@@ -85,7 +85,12 @@ def outputs(root, task, prepare=False):
     ok = not settings.get("error")
     if ok and (dest.is_symlink() or dest.resolve() != dest.absolute() or (dest.exists() and not dest.is_dir())):
         ok = False
+    folders={f:f+"/"+task for f in ("renders","exports","assets","references")}
     if ok and prepare:
+        import exchange
+        exchange.prepare(root/"exchange")
+        for relative in folders.values():
+            exchange.ensure_directory(root/"exchange"/relative)
         try:
             dest.mkdir(exist_ok=True)
             directory(root,dest)
@@ -93,7 +98,7 @@ def outputs(root, task, prepare=False):
                 pass
         except (ValueError,OSError,RuntimeError):
             ok=False
-    return dict(mode=settings["mode"], project=str(dest) if ok else None,
+    return dict(mode=settings["mode"], task_folders=folders, project=str(dest) if ok else None,
                 exchange=str(root / "exchange"), free_bytes=settings.get("free"),
                 note="Write standalone deliverables directly to project on the editor PC. For finished exchange exports use deliver exports/file.ext. Keep runtime dependencies within the editor project."
                 if ok else "Destination unavailable. Do not silently substitute another disk. Continue independent work and report this.")
@@ -102,9 +107,11 @@ def outputs(root, task, prepare=False):
 
 def deliver(root,task,name):
     import exchange
-    if not isinstance(name,str) or not name.startswith("exports/") or not exchange.valid(name[8:]):
+    if not isinstance(name,str) or not isinstance(task,str) or not re.fullmatch(r"[\w-]{1,80}",task):
+        raise ValueError("Invalid task export")
+    if name not in ("exports/"+name.split("/")[-1],"exports/"+task+"/"+name.split("/")[-1]) or not exchange.valid(name.split("/")[-1]):
         raise ValueError("Expected exports/filename.ext")
-    src=root/"exchange"/name
+    src=exchange.exchange_path(root/"exchange",name)
     if src.suffix.lower() not in (".blend",".fbx",".glb",".gltf",".obj",".usd",".usdz",".stl",".png",".jpg",".jpeg",".webp",".exr",".mp4",".webm",".wav",".zip",".txt",".md",".pdf"):
         raise ValueError("Unsupported export format")
     if not src.is_file() or src.resolve()!=src.absolute() or src.stat().st_nlink!=1:

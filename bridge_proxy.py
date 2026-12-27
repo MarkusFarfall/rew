@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "12.3"
+BRIDGE_VERSION = "12.4"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -544,7 +544,37 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         self._forward(m.group(1), m.group(2) or "/mcp", body, self.command, headers)
 
     def _forward(self, backend: str, path: str, body: bytes | None, method: str, headers: dict) -> None:
-        sp = urlsplit(self.cfg[f"{backend}_url"])
+        import coordination
+        default = self.cfg[f"{backend}_url"]
+        run = self.headers.get("X-Bridge-Run")
+        if not hasattr(self.server, "journal"):
+            return self._relay(backend,path,body,method,headers,urlsplit(default))
+        def active():
+            return coordination.route(self.server.journal.path,run,backend,default)
+        try:
+            sp, target = active()
+            guard = coordination.lock(backend,sp.port or 80)
+            call = body and method == "POST" and json.loads(body).get("method") == "tools/call"
+            if call and not guard.acquire(timeout=90):
+                return self._json(409,{"error":"Editor busy. Inspect job status."})
+            try:
+                if active() != (sp,target):
+                    return self._json(409,{"error":"Studio binding changed. Reconnect."})
+                if sp != urlsplit(default):
+                    headers = {k:v for k,v in headers.items() if k.lower() in
+                               ("mcp-session-id","accept","content-type","mcp-protocol-version")}
+                if call:
+                    body=coordination.protect(body,backend,target)
+                return self._relay(backend,path,body,method,headers,sp)
+            finally:
+                if call:
+                    guard.release()
+        except ValueError as exc:
+            return self._json(409,{"error":str(exc)})
+        except Exception:
+            return self._json(503,{"error":"Check Studio binding and editor connection"})
+
+    def _relay(self, backend, path, body, method, headers, sp):
         started, sent = time.monotonic(), False
         import sessions
         receipt=None

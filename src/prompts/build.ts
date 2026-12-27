@@ -10,9 +10,9 @@ export function executionStart(en:boolean) {
     : "Сначала проверь доступные инструменты. Если есть оболочка или запуск кода, сделай одну безопасную пробу — рабочая папка и версия Python. Отсутствие команды python, curl, архива, редактора или ответ 502 не означают, что нет терминала. Попробуй python3, python или доступный аналог. Если выполнения кода действительно нет, назови конкретное ограничение и выполни независимую часть. Не раскрывай ключи при проверке. Сначала выполни запрошенную работу в редакторе. Сайты, галереи, дополнительные сервисы и публикации делай только по запросу или при необходимости для самой задачи. Временные проверки храни отдельно от публикуемых файлов. Перед завершением сверь требования с фактами, проверь актуальные финальные ракурсы и объясни пропущенные проверки.";
 }
 
-export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.9.0/mcp-agent-v12.3.zip";
+export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v6.0.0/mcp-agent-v12.4.zip";
 
-export const KIT_SHA256 = "08d24df5617e7ec20ec6683550d13f085b1537e53286fcac9065a47831cfb1b6";
+export const KIT_SHA256 = "7643c05fc5bea7768d44360aa02dac772a44300f8f729273b1cdc191b5332eff";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -82,13 +82,13 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
     if (index >= 0) {
       const { title, body } = list[index];
       const memory = config.save
-        ? { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
-            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
-        : { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
-            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
+        ? { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x / 12.x для многоэтапной задачи проверь python mcp.py work projects. Продолжай только соответствующий запросу проект через work load ID, сверив сцену. После проверенных этапов делай work save ID REV @progress.json по AGENT_BRIEF.md. В отчёте дай ID. Не сохраняй секреты.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x / 12.x for multi-step tasks check python mcp.py work projects. Resume only a matching project via work load ID after inspecting the scene. After verified stages use work save ID REV @progress.json per AGENT_BRIEF.md. Report the ID. Never persist secrets." }
+        : { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x / 12.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
+            en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x / 12.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Скачай через curl -fL или Python urllib при отсутствии вложения. До распаковки любого mcp-agent-v12.3.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "If not attached use curl -fL or Python urllib. Before extraction verify SHA-256 of mcp-agent-v12.3.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Скачай через curl -fL или Python urllib при отсутствии вложения. До распаковки любого mcp-agent-v12.4.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "If not attached use curl -fL or Python urllib. Before extraction verify SHA-256 of mcp-agent-v12.4.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

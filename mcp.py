@@ -4,6 +4,10 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
   blender proof LOCAL_DIR CAMERA... | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
+  project overview | project verify [--backend blender|unity]
+  session recover | session finalize @progress.json [--backend blender|unity]
+  unity diagnose | unity playtest [NAME...] | blender preview OUT_DIR CAMERA...
+  blender compare OUT.jpg BEFORE AFTER
   project inspect --full [--backend blender|unity]
   file sync LOCAL_DIR NAME... | image sheet OUT.jpg NAME... | image inspect NAME
   image crop OUT.jpg NAME X Y WIDTH HEIGHT | image diff OUT.jpg A B | image compare OUT.jpg A B
@@ -28,7 +32,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.3, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.4, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -232,7 +236,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.3"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.4"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -542,6 +546,21 @@ def run(cmd: str, args: list[str]) -> None:
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
     if scope and scope not in BACKENDS:
         raise BridgeError("Expected --backend blender or --backend unity")
+    if cmd=="project" and args==["overview"]:
+        args=["inspect","--full"]
+    if cmd=="session" and args==["recover"]:
+        args=["handoff","--brief"]
+    if cmd=="session" and args[:1]==["finalize"]:
+        if len(args)<2:raise BridgeError("session finalize @progress.json [--backend blender|unity]")
+        run("project",["verify"]+(["--backend",scope] if scope else []))
+        args=["finish",*args[1:]]
+    if cmd=="unity" and args[:1]==["playtest"]:
+        args=["tests","PlayMode",*args[1:]]
+    if cmd=="blender" and args[:1]==["preview"]:
+        args=["proof",*args[1:]]
+    if cmd=="blender" and args[:1]==["compare"]:
+        if len(args)!=4:raise BridgeError("blender compare OUT.jpg BEFORE AFTER")
+        return run("image",args)
     if cmd == "workflow":
         import pipeline
         bound=load_json(RUN_PATH,{})
@@ -719,6 +738,9 @@ def run(cmd: str, args: list[str]) -> None:
     if run_id:
         for client in ws.clients.values():client.run_id=run_id
 
+    if (cmd,args) in (("blender",["audit"]),("unity",["diagnose"]),("project",["verify"])):
+        import technical
+        return technical.verify(ws,scope if cmd=="project" else cmd,show)
     full=cmd=="project" and args==["inspect","--full"]
     if full:
         args=["inspect"]
@@ -770,7 +792,16 @@ def run(cmd: str, args: list[str]) -> None:
             files=[r for line in buf.getvalue().splitlines() for r in json.loads(line)["files"]]
             files.sort(key=lambda r:-r["modified"])
             jobs=[f for f in files if re.fullmatch(r"renders/job-[a-f0-9]{16}\.json",f["name"])]
-            print(json.dumps(dict(progress=json.loads(buf.getvalue().splitlines()[0]).get("renders",[]),jobs=jobs[:10],snapshots=[f for f in files if f["name"].endswith(".blend")][:10])))
+            progress=json.loads(buf.getvalue().splitlines()[0]).get("renders",[])
+            snapshots=[f for f in files if f["name"].endswith(".blend")]
+            if run_id:
+                task=load_json(RUN_PATH,{})["id"]
+                info=work.request(base,token,dict(op="summary",id=task),NoRedirect)
+                own=set((info.get("recovery") or {}).get("render_ids",[]))
+                jobs=[f for f in jobs if Path(f["name"]).stem in own]
+                progress=[f for f in progress if f.get("id") in own]
+                snapshots=[f for f in snapshots if Path(f["name"]).stem in own or f["name"].startswith("exports/"+task+"/")]
+            print(json.dumps(dict(progress=progress,jobs=jobs[:10],snapshots=snapshots[:10])))
             if not full:
                 if op=="recover":
                     show(ws.blender_code("import bpy;print(bpy.data.filepath,bpy.context.scene.name,len(bpy.context.scene.objects),bpy.data.is_dirty)"))

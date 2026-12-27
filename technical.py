@@ -1,0 +1,118 @@
+"""Bounded editor probes. Results are candidates for inspection, never proof of quality."""
+BLENDER = r'''
+import bpy, os, json, itertools
+from mathutils import Vector
+def audit_scene():
+    issues = {}
+    def note(kind, label):
+        row = issues.setdefault(kind,dict(count=0,examples=[]))
+        row["count"]+=1
+        if len(row["examples"])<8:row["examples"].append(label)
+    for library in bpy.data.libraries:
+        if not os.path.isfile(bpy.path.abspath(library.filepath)):
+            note("missing_library",library.name)
+    for image in bpy.data.images:
+        if image.source=="FILE" and not image.packed_file and image.filepath and not os.path.isfile(bpy.path.abspath(image.filepath,library=image.library)):
+            note("missing_image",image.name)
+    scene=bpy.context.scene
+    boxes=[]
+    seen={}
+    budget=150000
+    for obj in itertools.islice(scene.objects,2000):
+        for m in obj.modifiers:
+            if m.type in ("ARMATURE","SHRINKWRAP","DATA_TRANSFER","MESH_DEFORM","SURFACE_DEFORM","LATTICE"):
+                if not getattr(m,"object",None) and not getattr(m,"target",None):
+                    note("missing_modifier_target",obj.name)
+        if obj.type!="MESH":continue
+        mesh=obj.data
+        if not mesh.polygons:note("empty_mesh",obj.name)
+        if min(abs(v) for v in obj.scale)<1e-6:note("collapsed_scale",obj.name)
+        if obj.scale.x*obj.scale.y*obj.scale.z<0:note("negative_scale_export",obj.name)
+        if budget>=len(mesh.loops):
+            budget-=len(mesh.loops)
+            if any(p.area<1e-12 for p in mesh.polygons):note("degenerate_face",obj.name)
+            edges={}
+            for p in mesh.polygons:
+                for k in p.edge_keys:edges[k]=edges.get(k,0)+1
+            if any(v>2 for v in edges.values()):note("multi_face_edge",obj.name)
+            if any(v==1 for v in edges.values()):note("open_boundary_candidate",obj.name)
+        else:note("topology_skipped",obj.name)
+        if len(boxes)<160 and not obj.hide_render:
+            pts=[obj.matrix_world@Vector(p) for p in obj.bound_box]
+            bounds=tuple((min(p[i] for p in pts),max(p[i] for p in pts)) for i in range(3))
+            key=(bounds,len(mesh.vertices),len(mesh.polygons))
+            if key in seen:note("possible_duplicate",[obj.name,seen[key]])
+            seen[key]=obj.name
+            for other,box in boxes:
+                if all(min(a[1],b[1])-max(a[0],b[0])>1e-4 for a,b in zip(bounds,box)):
+                    note("bounds_overlap_only",[obj.name,other])
+            boxes.append((obj.name,bounds))
+    print(json.dumps(dict(scene=scene.name,file=bpy.data.filepath,dirty=bpy.data.is_dirty,
+        saved=bpy.data.is_saved,objects=len(scene.objects),camera=bool(scene.camera),
+        limits="2000 objects / 150k loops / 160 world bounds. Open edges and overlaps may be intentional.",
+        findings=issues),ensure_ascii=False))
+audit_scene()
+'''
+
+UNITY = r'''
+var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+var report = new System.Text.StringBuilder();
+report.AppendLine("scene="+scene.path+" dirty="+scene.isDirty+" compiling="+UnityEditor.EditorApplication.isCompiling+" playing="+UnityEditor.EditorApplication.isPlaying);
+int scanned=0, missing=0, broken=0, shaders=0, ui=0, skipped=0, properties=0;
+foreach(var root in scene.GetRootGameObjects()){
+    foreach(var t in root.GetComponentsInChildren<UnityEngine.Transform>(true)){
+        if(scanned>=2000) break;
+        scanned++;
+        int n=UnityEditor.GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject);
+        missing+=n;
+        if(n>0 && missing<12)report.AppendLine("missing script "+t.name);
+        var rect=t as UnityEngine.RectTransform;
+        if(rect!=null && rect.gameObject.activeInHierarchy && (rect.rect.width<=0 || rect.rect.height<=0)){
+            if(++ui<12)report.AppendLine("check UI size "+t.name);
+        }
+        var renderer=t.GetComponent<UnityEngine.Renderer>();
+        if(renderer!=null)foreach(var mat in renderer.sharedMaterials){
+            if(mat==null || mat.shader==null || !mat.shader.isSupported || mat.shader.name=="Hidden/InternalErrorShader"){
+                if(++shaders<12)report.AppendLine("check material "+t.name);
+            }
+        }
+        foreach(var component in t.GetComponents<UnityEngine.MonoBehaviour>()){
+            if(!component)continue;
+            if(properties>=30000){skipped++;continue;}
+            try{
+                using(var obj=new UnityEditor.SerializedObject(component)){
+                    var prop=obj.GetIterator();
+                    while(properties<30000 && prop.NextVisible(true)){
+                        properties++;
+                        if(prop.propertyType==UnityEditor.SerializedPropertyType.ObjectReference && prop.objectReferenceValue==null && prop.objectReferenceInstanceIDValue!=0){
+                            if(++broken<12)report.AppendLine("broken reference "+t.name+"."+prop.propertyPath);
+                        }
+                    }
+                }
+            }catch(System.Exception){skipped++;}
+        }
+    }
+    if(scanned>=2000)break;
+}
+return report.AppendLine("active scene sample="+scanned+"/2000 missing scripts="+missing+" broken refs="+broken+" properties="+properties+"/30000 skipped="+skipped+" shader candidates="+shaders+" UI candidates="+ui).ToString();
+'''
+
+
+def verify(ws, scope, show):
+    probes = {
+        "blender": [("scene",lambda: ws.blender_code("exec("+repr(BLENDER)+",{})"))],
+        "unity": [("scene",lambda: ws.call("unity.execute_code",dict(action="execute",code=UNITY))),
+                  ("console",lambda: ws.call("unity.read_console",dict(action="get",types=["error","warning"],count=20)))],
+    }
+    incomplete=[]
+    for editor in ([scope] if scope else list(ws.clients)):
+        for title, probe in probes[editor]:
+            label=editor+"."+title
+            print(label,flush=True)
+            try:
+                if not show(probe()):
+                    incomplete.append(label)
+            except Exception as exc:
+                incomplete.append(label+" "+type(exc).__name__)
+    if incomplete:
+        raise ValueError("Inspection incomplete: "+", ".join(incomplete))

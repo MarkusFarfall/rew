@@ -28,6 +28,8 @@ type Pref = {
   role: string;
   budget: number;
   auto_send: boolean;
+  cadence?: string;
+  compare?: boolean;
   retry_paid?: boolean;
 };
 type Frame = {
@@ -41,6 +43,9 @@ type Frame = {
   remarks: number[];
 };
 type Issue = {
+  severity?: string;
+  phase?: string;
+  stale?: boolean;
   id: number;
   state: string;
   text: string;
@@ -343,10 +348,11 @@ export function Critic({
           <div className="cr-meta">
             <strong>
               #{r.id} · {labels[r.state]}
+              {" · "}{({critical:"Критично",major:"Важно",minor:"Деталь",suggestion:"Идея"} as Record<string,string>)[r.severity || "major"]}
             </strong>
             {open && (
               <span>
-                {r.delivered
+                {r.phase==="verify" ? "Ждёт проверки" : r.phase==="doing" ? "В работе" : r.delivered
                   ? "Передано агенту"
                   : r.released
                     ? "При следующем вызове агента"
@@ -355,6 +361,7 @@ export function Critic({
             )}
             {r.fails > 0 && <span>Без изменений · {r.fails}</span>}
           </div>
+          {open && r.stale && <small>Исходный кадр изменился или исключён. Нужна свежая проверка.</small>}
           <p>{r.text}</p>
           {r.objection && <p className="cr-objection"><b>Возражение агента</b> · {r.objection}</p>}
           {r.check && <small>Как проверить — {r.check}</small>}
@@ -431,6 +438,14 @@ export function Critic({
             <SlidersHorizontal />
           </button>
         </div>
+        {p.mode==="auto" && <div className="cr-line">
+          <strong>Когда проверять</strong>
+          <div className="cr-switch" aria-label="Частота проверок">
+            {[["economy","Финал"],["balanced","Этапы и финал"],["strict","Все изменения"]].map(([cadence,label])=>
+              <button key={cadence} disabled={busy || status.busy} aria-pressed={(p.cadence||"strict")===cadence}
+                onClick={()=>save({cadence})}>{label}</button>)}
+          </div>
+        </div>}
         <div className="cr-routing">
             <div className="model-field">
               Модель критика
@@ -441,6 +456,11 @@ export function Critic({
         </div>
         {settings && (
           <div className="cr-config">
+            <label>
+              <input type="checkbox" checked={!!p.compare} disabled={busy || status.busy}
+                onChange={e=>save({compare:e.target.checked})}/>
+              Сравнивать до и после · агент может повторно отправить проверенные ракурсы в Nyxos. Расход может вырасти.
+            </label>
             <label>
               Что оценивать
               <select
@@ -526,7 +546,9 @@ export function Critic({
           {off
             ? "Сейчас ничего не отправляется."
             : p.mode === "auto"
-              ? "Автопроверка новых кадров на этапе или через минуту после последнего превью."
+              ? p.cadence==="economy" ? "Проверка при запросе на завершение. Превью и этапы без списаний."
+              : p.cadence==="balanced" ? "Проверка новых кадров именованных этапов и финала."
+              : "Проверка новых кадров на этапе или через минуту после последнего превью."
               : "Отправка только по кнопке проверки."}
         </small>
         {!off && (

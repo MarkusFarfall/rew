@@ -65,6 +65,9 @@ def ensure(db):
         state TEXT DEFAULT 'open', fails INTEGER DEFAULT 0, released REAL, told INTEGER DEFAULT 0,
         check_id INTEGER, created REAL)"""
     )
+    for field,default in (("severity","major"),("phase","")):
+        if field not in _columns(db,"critic_remarks"):
+            db.execute(f"ALTER TABLE critic_remarks ADD COLUMN {field} TEXT DEFAULT '{default}'")
     if "objection" not in _columns(db, "critic_remarks"):
         db.execute("ALTER TABLE critic_remarks ADD COLUMN objection TEXT DEFAULT ''")
     if "delivered" not in _columns(db, "critic_remarks"):
@@ -131,7 +134,7 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
             continue
         fails = row["fails"] + 1
         db.execute(
-            "UPDATE critic_remarks SET fails=?,state=?,told=0,delivered=NULL WHERE id=?",
+            "UPDATE critic_remarks SET fails=?,state=?,phase='',told=0,delivered=NULL WHERE id=?",
             (fails, "disputed" if fails >= FAILS_TO_DISPUTE else "open", row["id"]),
         )
     opened = db.execute(
@@ -159,7 +162,7 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
         number = item["frame"]
         frame = frames[number - 1] if number and 0 < number <= len(frames) else None
         db.execute(
-            "INSERT INTO critic_remarks(task,text,how,frame,sha,released,check_id,created) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO critic_remarks(task,text,how,frame,sha,released,check_id,created,severity) VALUES(?,?,?,?,?,?,?,?,?)",
             (
                 task,
                 item["text"],
@@ -169,8 +172,19 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
                 now if auto_send else None,
                 check_id,
                 now,
+                item.get("severity","major"),
             ),
         )
+
+
+def progress(db, task, items):
+    if not isinstance(items,list) or len(items)>MAX_OPEN:
+        raise ValueError("Expected critic_progress list")
+    for item in items:
+        if not isinstance(item,dict) or type(item.get("id"))!=int or item.get("state") not in ("doing","verify"):
+            raise ValueError("Use critic_progress [{id,state:doing|verify}]")
+        db.execute("""UPDATE critic_remarks SET phase=? WHERE task=? AND id=?
+                      AND state='open' AND delivered IS NOT NULL""",(item["state"],task,item["id"]))
 
 
 def object_to(db,task,items):
@@ -190,7 +204,7 @@ def object_to(db,task,items):
 def act(db, task, remark_id, do):
     changes = dict(
         dismiss=("state='dismissed'", ()),
-        reopen=("state='open',fails=0,told=0,delivered=NULL,objection=''", ()),
+        reopen=("state='open',phase='',fails=0,told=0,delivered=NULL,objection=''", ()),
         release=("released=coalesce(released,?),told=0", (time.time(),)),
     )
     if do not in changes:
@@ -210,9 +224,9 @@ def act(db, task, remark_id, do):
 def for_agent(db, task, only_new=False):
     """Released open remarks. Reading them counts as telling the agent."""
     where = "task=? AND state='open' AND released IS NOT NULL" + (" AND told=0" if only_new else "")
-    rows = db.execute(f"SELECT * FROM critic_remarks WHERE {where} ORDER BY id", (task,)).fetchall()
+    rows = db.execute(f"SELECT * FROM critic_remarks WHERE {where} ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 ELSE 3 END,id", (task,)).fetchall()
     db.execute(f"UPDATE critic_remarks SET told=1,delivered=coalesce(delivered,?) WHERE {where}", (time.time(),task))
-    return [dict(id=r["id"], frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
+    return [dict(id=r["id"], severity=r["severity"], phase=r["phase"] or "delivered", frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
 
 
 def untold(db, task):
@@ -235,14 +249,16 @@ def texts(db, task, *states, limit=12):
 
 def listing(db, task):
     rows = db.execute(
-        "SELECT * FROM critic_remarks WHERE task=? ORDER BY "
-        "CASE state WHEN 'disputed' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, id DESC LIMIT 100",
+        "SELECT r.*,EXISTS(SELECT 1 FROM critic_frames f WHERE f.task=r.task AND f.name=r.frame AND f.role='result' AND (f.sha!=r.sha OR f.excluded)) stale FROM critic_remarks r WHERE task=? ORDER BY "
+        "CASE state WHEN 'disputed' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 ELSE 3 END,id DESC LIMIT 100",
         (task,),
     )
     return [
         dict(
             id=r["id"],
             text=r["text"],
+            severity=r["severity"], stale=bool(r["stale"]),
+            phase=r["phase"] if r["state"]=="open" else "",
             objection=r["objection"] or "",
             check=r["how"],
             frame=r["frame"],

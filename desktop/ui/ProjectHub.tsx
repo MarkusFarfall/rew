@@ -18,7 +18,7 @@ import { ProjectFiles } from "./ProjectFiles";
 import "./hub.css";
 
 type Result = {
-  settings: { model: Model; priority: string; budget: number; spent: number; auto: number };
+  settings: { model: Model; priority: string; budget: number; spent: number; auto: number; auto_report?:number };
   busy: boolean;
   error?: string;
   rev: number;
@@ -49,6 +49,7 @@ type Data = {
 };
 const names: Record<string, string> = {
   summary: "Сводка и навыки",
+  report: "Отчёт для продолжения",
   diagnose: "Разбор ошибок",
   ask: "Ответ помощника",
   visual: "Проверка кадров",
@@ -72,6 +73,7 @@ export function ProjectHub({
     [priority, edit] = useState(""),
     [limit, budget] = useState("0.05"),
     [auto, toggle] = useState(false),
+    [autoReport, schedule] = useState(false),
     [question, type] = useState(""),
     [status, say] = useState(""),
     [pending, wait] = useState(false),
@@ -114,10 +116,12 @@ export function ProjectHub({
         if (!alive) return;
         set(v);
         if (v.error && !v.settings.auto) toggle(false);
+        if (v.error && !v.settings.auto_report) schedule(false);
         if (first) {
           edit(v.settings.priority);
           budget(String(v.settings.budget / 1e6));
           toggle(!!v.settings.auto);
+          schedule(!!v.settings.auto_report);
         }
         timer = window.setTimeout(() => poll(false), v.busy ? 1200 : 5000);
       } catch (e) {
@@ -163,7 +167,7 @@ export function ProjectHub({
     );
   const dirty =
     settings &&
-    (auto !== !!settings.auto || Number(limit) !== settings.budget / 1e6);
+    (autoReport !== !!settings.auto_report || auto !== !!settings.auto || Number(limit) !== settings.budget / 1e6);
   const hasKey=useRoute(assistantModel);
   const disabled = !hasKey || !!dirty || pending || !settings || state?.busy;
   const prefs = (
@@ -187,11 +191,15 @@ export function ProjectHub({
         />{" "}
         Автосводки
       </label>
+      <label>
+        <input type="checkbox" checked={autoReport} onChange={e=>schedule(e.target.checked)}/>
+        Отчёт Nyxos при паузе или запросе завершения · платно, один раз на версию
+      </label>
       <button
         disabled={pending || !settings || limit === ""}
         onClick={() =>
           act(
-            () => sync("save", { priority, limit: Number(limit), auto }),
+            () => sync("save", { priority, limit: Number(limit), auto, autoReport }),
             "Настройки задачи сохранены",
           )
         }
@@ -327,7 +335,7 @@ export function ProjectHub({
             </div>
             <ApiRoute model={assistantModel}/>
             <small>
-              Отвечает по истории задачи и составляет автосводки. Не изменяет проект.
+              В отчёт для нового чата войдут история задачи, ошибки, замечания и сведения об изменениях после отметки. По кнопке эти данные отправятся в Nyxos.
             </small>
             <textarea
               rows={2}
@@ -364,6 +372,9 @@ export function ProjectHub({
               </button>
               <button disabled={disabled} onClick={() => ask("summary")}>
                 Обновить сводку
+              </button>
+              <button disabled={disabled} onClick={() => ask("report")}>
+                Отчёт для продолжения
               </button>
               <button disabled={disabled} onClick={() => ask("diagnose")}>
                 Разобрать ошибки
@@ -402,6 +413,7 @@ export function ProjectHub({
               {x.question && <b>{x.question}</b>}
               <p>{x.answer}</p>
               <div className="hub-row">
+                {x.kind==="report" && d.spec && d.state!=="done" && <Resume id={id} ready={connected} report={x.answer}/>}
                 <button onClick={() => copy(x.answer)}>
                   <Copy />
                   Скопировать

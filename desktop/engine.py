@@ -66,6 +66,7 @@ b.EXCHANGE = ROOT / "exchange"
 b.LOGS_DIR = ROOT / "logs"
 b.LOGS_DIR.mkdir(exist_ok=True)
 DB = ROOT / "projects.sqlite3"
+alerts.database=DB
 exchange.prepare(b.EXCHANGE)
 if not storage_error: (ROOT/"Projects").mkdir(exist_ok=True)
 AGENT = Path(os.environ["STUDIO_AGENT"])
@@ -561,7 +562,9 @@ def delete_project(project_id):
         if "messages" in tables:
             db.execute("DELETE FROM messages WHERE task=?", (project_id,))
         db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
-        for tbl in ("file_observations", "task_renders", "companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
+        if "job_tasks" in tables and "jobs" in tables:
+            db.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM job_tasks WHERE task=?)",(project_id,))
+        for tbl in ("editor_bindings","job_tasks","file_observations", "task_renders", "companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
             if tbl in tables:
                 db.execute(f"DELETE FROM {tbl} WHERE task=?", (project_id,))
     with alerts.lock:
@@ -620,6 +623,7 @@ from companion import Companion
 from api_routes import Routes
 routes=Routes(CONFIG,nyx_key)
 assistant=Companion(DB,routes,lambda:command({"action":"skills"}))
+assistant.activity=alerts.status
 
 import signal_design
 designer=signal_design.Designer(CONFIG/"signals.json",agent_alerts.TONES,assistant.key)
@@ -727,6 +731,8 @@ def command(q):
         info=dialog.studio(DB,q)
         if q.get("decision")=="approve":
             with alerts.lock:alerts.runs.pop(q["id"],None)
+        if q.get("decision")=="keep":
+            alerts.signal("mark",q["id"])
         info["timeline"]=services.timeline(DB,q["id"])
         info["diagnostics"]=services.diagnostics(DB,q["id"])
         return info

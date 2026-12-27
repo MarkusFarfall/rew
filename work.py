@@ -22,6 +22,8 @@ def key(value):
     return value
 
 
+import coordination
+
 class Journal:
     def __init__(self, path):
         self.path = path
@@ -34,7 +36,7 @@ class Journal:
             CREATE TABLE IF NOT EXISTS jobs (
               id TEXT PRIMARY KEY, backend TEXT, tool TEXT, fingerprint TEXT,
               ts INTEGER, status TEXT, result TEXT);
-            UPDATE jobs SET status='unknown' WHERE status='running';
+            UPDATE jobs SET status='unknown' WHERE status IN ('accepted','running');
             """)
 
     def dispatch(self, q, execute=None):
@@ -45,9 +47,10 @@ class Journal:
             if op == "projects":
                 return [dict(r) for r in db.execute(
                     "SELECT project,max(rev) rev,ts,state,substr(json_extract(body,'$.task'),1,120) title FROM revisions GROUP BY project ORDER BY ts DESC LIMIT 500")]
+            task = coordination.owner(db,q.get("run")) if op in ("submit","jobs","result") else ""
             if op == "jobs":
                 return [dict(r) for r in db.execute(
-                    "SELECT id,backend,tool,ts,status FROM jobs ORDER BY ts DESC LIMIT 100")]
+                    "SELECT j.id,backend,tool,ts,status FROM jobs j LEFT JOIN job_tasks t ON t.id=j.id WHERE coalesce(t.task,'')=? ORDER BY ts DESC LIMIT 100",(task,))]
             name = key(q.get("id"))
             if op in sessions.OPS:
                 return sessions.dispatch(db,name,q)
@@ -76,6 +79,9 @@ class Journal:
                            (name, rev+1, time.time_ns(), data["state"], body))
                 return dict(rev=rev+1)
             row = db.execute("SELECT * FROM jobs WHERE id=?", (name,)).fetchone()
+            if row:
+                bound = db.execute("SELECT task FROM job_tasks WHERE id=?", (name,)).fetchone()
+                check((bound[0] if bound else "") == task, "ID belongs to another task")
             if op == "result":
                 check(row, "unknown job ID")
                 return dict(status=row["status"], tool=row["tool"], result=json.loads(row["result"]))
@@ -89,15 +95,20 @@ class Journal:
                 check(row["fingerprint"] == signature, "ID in use for another command")
                 return dict(id=name, status=row["status"])
             backend = tool.split(".")[0]
-            check(not db.execute("SELECT 1 FROM jobs WHERE backend=? AND status='running'", (backend,)).fetchone(),
-                  "editor already has a running job")
+            if task:
+                check(db.execute("SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1",(task,)).fetchone()[0]==q["run"],"Inactive session")
+            check(db.execute("SELECT count(*) FROM jobs WHERE status IN ('accepted','running')").fetchone()[0]<16,"Queue full")
+            now=time.time_ns()
+            db.execute("INSERT INTO job_tasks VALUES(?,?,?,NULL)",(name,task,now))
             db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?)",
-                       (name,backend,tool,signature,time.time_ns(),"running","null"))
+                       (name,backend,tool,signature,now,"accepted" if task else "running","null"))
         threading.Thread(target=self.worker,args=(name, execute, tool, args),daemon=True).start()
-        return dict(id=name,status="running")
+        return dict(id=name,status="accepted" if task else "running")
 
     def worker(self, name, execute, tool, args):
         try:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("UPDATE jobs SET status='running' WHERE id=?",(name,))
             result = execute(tool,args)
             payload = result.get("structuredContent")
             failed = result.get("isError") or isinstance(payload,dict) and payload.get("success") is False
@@ -109,6 +120,7 @@ class Journal:
             status = "unknown"
             body = json.dumps({"reason":type(exc).__name__, "action":"inspect editor before any retry"})
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE job_tasks SET ended=? WHERE id=?",(time.time_ns(),name))
             db.execute("UPDATE jobs SET status=?,result=? WHERE id=?", (status,body,name))
 
 
@@ -188,13 +200,14 @@ def cli(base,token,args,redirect,read,run=None):
             q = dict(op="submit",id=name,tool=tool,args=read(data),run=run)
         case _:
             raise ValueError("work projects | save ID REV @file | load ID [REV] | history ID | submit ID editor.tool @args | jobs | result ID | wait ID")
+    if q["op"] in ("result","jobs"):q["run"]=run
     deadline = time.monotonic()+210
     while True:
         result = request(base,token,q,redirect)
-        if args[0] != "wait" or result["status"] != "running" or time.monotonic() >= deadline:
+        if args[0] != "wait" or result["status"] not in ("running","accepted") or time.monotonic() >= deadline:
             break
         time.sleep(2)
     print(json.dumps(result,ensure_ascii=False,indent=2))
     if isinstance(result,dict) and (result.get("status") in ("failed","unknown") or
-                                    args[0]=="wait" and result["status"]=="running"):
+                                    args[0]=="wait" and result["status"] in ("running","accepted")):
         raise SystemExit(1)

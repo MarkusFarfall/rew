@@ -298,9 +298,16 @@ class Monitor:
                 self.add("done" if op=="request_finish" else "blocked",task,hint="Диалог открыт. Подтвердите завершение или оставьте его открытым.",now=now)
                 r.update(last=now,warning="",reported=True)
                 return
+            if op=="writing":
+                r["writing_at"]=now
+                op="progress"
+            elif op in ("mark","progress","image","start"):
+                r.pop("writing_at",None)
+                r["activity"]=""
             if op in ("mark","progress","image"):
                 r["reported"]=False
             if op=="start":
+                r["reported"]=False
                 r["busy"]+=1
             if op=="end":
                 r["busy"]=max(0,r["busy"]-1)
@@ -310,13 +317,48 @@ class Monitor:
                 self.add("back",task,now=now)
             r.update(last=now,warning="")
 
+    def activity(self):
+        from contextlib import closing
+        import sqlite3,render_jobs
+        path=getattr(self,"database",None)
+        if not path or not path.exists():
+            return {}
+        with self.lock:
+            tasks=list(self.runs)
+        if not tasks:return {}
+        result={}
+        with closing(sqlite3.connect(path,timeout=.2)) as db:
+            tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for task in tasks:
+                if "critiques" in tables and db.execute("SELECT 1 FROM critiques WHERE task=? AND state IN ('pending','running') AND created>?",(task,time.time()-600)).fetchone():
+                    result[task]="review"
+                if "file_observations" in tables and db.execute("SELECT 1 FROM file_observations WHERE task=? AND modified BETWEEN ? AND ?",(task,time.time_ns()-60_000_000_000,time.time_ns())).fetchone():
+                    result.setdefault(task,"files")
+                if "task_renders" in tables:
+                    labels=[r[0] for r in db.execute("SELECT label FROM task_renders WHERE task=? ORDER BY created DESC LIMIT 12",(task,))]
+                    if labels and any(j["state"] in ("queued","running") for j in render_jobs.recent(path.parent/"exchange",labels)):
+                        result[task]="render"
+        return result
+
     def tick(self,now):
+        try: active=self.activity()
+        except (OSError,RuntimeError): active={}
+        except Exception:
+            # A database migration must not take down the notification thread.
+            active={}
         with self.lock:
             if self.last_ping and now-self.last_ping>45:
                 for r in self.runs.values():
                     r["last"]=now
             self.last_ping=now
             for task,r in self.runs.items():
+                r["activity"]=active.get(task,"")
+                if r["activity"]:
+                    if r["activity"]=="files":r["reported"]=False
+                    r.update(last=now,warning="")
+                    continue
+                if now-r.get("writing_at",-1e9)<max(180,self.options["minutes"]*60):
+                    r["activity"]="writing"
                 minutes=max(0,int((now-r["last"])/60))
                 limit=self.options["minutes"]
                 if r.get("reported") or r["warning"] or minutes<(max(30,limit*2) if r["busy"] else limit):
@@ -337,7 +379,7 @@ class Monitor:
         with self.lock:
             now=time.monotonic()
             return dict(events=self.events,error=self.error or self.window_error,sound=self.last_sound,target=self.target,muted=max(0,int(self.muted-now)),
-                runs=[dict(task=k,seconds=int(now-r["last"]),busy=bool(r["busy"]),warning=r["warning"],warningAge=int(now-r.get("warned_at",now)))
+                runs=[dict(task=k,activity="approval" if r.get("reported") else r.get("activity",""),seconds=int(now-r["last"]),busy=bool(r["busy"]),warning=r["warning"],warningAge=int(now-r.get("warned_at",now)))
                       for k,r in self.runs.items()])
 
     def eligible(self,event,ts):
@@ -414,7 +456,10 @@ def observe_host(bridge, work):
         if op=="finish" and not result.get("data",{}).get("close_request"):op="mark"
         if op in ("finish","block"):op="request_"+op
         if op in ("begin","resume","mark","request_finish","request_block","post","inbox"):
-            send(q["kind"] if op=="post" else op,q.get("id",""),q.get("run",""))
+            event=q["kind"] if op=="post" else op
+            if event=="progress" and str(q.get("text","")).lower().startswith("[code]"):
+                event="writing"
+            send(event,q.get("id",""),q.get("run",""))
         return result
     work.Journal.dispatch=monitored
 

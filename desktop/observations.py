@@ -21,6 +21,7 @@ def inspect(root, task, base, jobs):
         if re.fullmatch("job-[a-f0-9]{16}", label):
             paths.append(root/"exchange"/"exports"/(label+".blend"))
     stack = [(base/task,0)] if base else []
+    stack.extend((root/"exchange"/group/task,0) for group in ("renders","exports"))
     remaining = 2500
     while stack and remaining > 0:
         folder, depth = stack.pop()
