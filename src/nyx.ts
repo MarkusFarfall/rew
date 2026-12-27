@@ -2,12 +2,14 @@ import routes from "./routes.json";
 import type { Spec } from "./tasks";
 
 export const models = {
-  "claude-haiku-5-5": { title: "Haiku 5.5", input: 0.1 },
-  "glm-5.3-flash": { title: "GLM 5.3 Flash", input: 0.15 },
+  "claude-haiku-5-5": { title: "Haiku 5.5", input: 0.1, output: 0.5 },
+  "glm-5.3-flash": { title: "GLM 5.3 Flash", input: 0.15, output: 0.5 },
+  "glm-5.4": { title: "GLM 5.4", input: 1.2, output: 4.2 },
+  "gpt-6-luna": { title: "GPT-6 Luna", input: 0.5, output: 2.5 },
 };
 export type Model = keyof typeof models;
 export function cost(model: Model, input: number, output: number) {
-  return (input * models[model].input + output * 0.5) / 1e6;
+  return (input * models[model].input + output * models[model].output) / 1e6;
 }
 const catalog = routes
   .map((r) => [r.engine, r.title, ...r.skills].join(" "))
@@ -219,7 +221,7 @@ export async function analyze(
     throw Error("Уберите ключи и подключение из текста задания.");
   let response: Response;
   try {
-    const chat = model === "glm-5.3-flash";
+    const chat = model !== "claude-haiku-5-5";
     const request = requestFor(s, model, context);
     const headers: Record<string, string> = chat
       ? { Authorization: "Bearer " + key }
@@ -255,6 +257,7 @@ export async function analyze(
       (
         {
           401: "Проверьте ключ Nyxos.",
+          404: "Nyxos не нашёл " + models[model].title + " для этого ключа (HTTP 404). Выберите другую модель.",
           403: "Nyxos запретил запрос к выбранной модели (HTTP 403). Проверьте доступ к ней в панели Nyxos.",
           502: "Сбой шлюза Nyxos (HTTP 502). Проверьте расход перед повтором.",
           503: "Сервис Nyxos недоступен (HTTP 503). Повторите позже.",
@@ -296,6 +299,8 @@ export async function analyze(
   if (sensitive(raw) || raw.includes(key))
     throw new PlannerError("Ответ скрыт из-за возможного секрета.");
   try {
+    if (/当前客户端不支持|本站仅限主流 Coding/.test(raw))
+      throw new PlannerError("Этот маршрут Nyxos не поддерживает Studio. Выберите другую модель. Списание возможно.");
     if (!raw) throw new PlannerError("Nyxos не вернул текстовый ответ.");
     const hints = parseHints(raw, s, notes);
     return { hints, bill, raw: raw.slice(0, 16000), notes };

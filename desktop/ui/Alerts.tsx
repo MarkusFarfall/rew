@@ -1,3 +1,5 @@
+import { ModelSwitch } from "../../src/ModelSwitch";
+import { models, type Model } from "../../src/nyx";
 import { useEffect, useState } from "react";
 import { Bell, Volume2 } from "lucide-react";
 import { call } from "./api";
@@ -32,6 +34,13 @@ export function Alerts({ model, feed, open }: Props) {
     [note, report] = useState("");
   const [keyState, shared] = useState(""),
     [key, enter] = useState("");
+  const [soundModel, selectModel] = useState<Model>(() => {
+    try {
+      const id = localStorage.getItem("studio.signal.model");
+      if (id === "claude-haiku-5-5" || id === "glm-5.3-flash" || id === "gpt-6-luna") return id;
+    } catch { /* storage may be unavailable */ }
+    return "glm-5.4";
+  });
   const words = prompt.trim().split(/\s+/).filter(Boolean).length;
   const parsedDuration = Number(duration.replace(",", "."));
   const validDuration =
@@ -152,15 +161,24 @@ export function Alerts({ model, feed, open }: Props) {
         />
       </label>
       <details className="tone-panel designer">
-        <summary>Создать сигнал с Haiku 5.5</summary>
+        <summary>Создать сигнал · {models[soundModel].title}</summary>
+        <div className="model-field">
+          Модель генератора
+          <ModelSwitch label="Модель генератора" value={soundModel} disabled={working}
+            onChange={id => {
+              selectModel(id);
+              try { localStorage.setItem("studio.signal.model", id); } catch { /* session only */ }
+            }} />
+        </div>
         <p>
           {keyState === "saved"
             ? "Общий ключ сохранён в Windows."
             : keyState === "session"
               ? "Общий ключ активен до выхода."
               : "Подключите общий ключ Nyxos."}{" "}
-          В Nyxos отправляется только описание. Каждый запрос оплачивается
-          отдельно. Studio синтезирует короткий сигнал локально.
+          В Nyxos отправляются описание и длительность сигнала. Каждый запрос оплачивается
+          отдельно. Studio синтезирует короткий сигнал локально.{" "}
+          При 300 токенах на входе и 500 на выходе ≈ {"$" + ((models[soundModel].input * 300 + models[soundModel].output * 500) / 1e6).toFixed(5)}.
         </p>
         {keyState !== "saved" && (
           <div className="line">
@@ -225,7 +243,7 @@ export function Alerts({ model, feed, open }: Props) {
             }
             onClick={() => {
               wait(true);
-              void refresh({ prompt, duration: parsedDuration });
+              void refresh({ prompt, duration: parsedDuration, model: soundModel });
             }}
           >
             {working ? "Создаю…" : "Создать"}

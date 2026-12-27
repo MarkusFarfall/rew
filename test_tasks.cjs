@@ -46,7 +46,21 @@ for (const [task, editor, expected] of tasks) {
     JSON.parse(t.split("TASK\n").at(-1)),
     JSON.parse(JSON.stringify(spec)),
   );
-  assert(t.length < 3000);
+  assert.match(t, /за один чат/);
+  assert.match(t, /После таймаута/);
+  assert.match(t, /каждый открытый пункт/);
+  assert.match(t, /проверь повторно/);
+  for (const en of [false, true]) {
+    const audit = brief(specification(task, {...initial,mode:"audit"}), "id", "", en);
+    assert.match(audit, en ? /READ-ONLY AUDIT/ : /ТОЛЬКО АУДИТ/);
+    assert.doesNotMatch(audit, /session begin|review_frames|Fix confirmed|Исправь подтверждённые|собери рабочую/);
+    const dry = brief(specification(task, {...initial,save:false}), "id", "", en);
+    assert.match(dry, /save=false/);
+    const resumed = brief({...spec,paid:true,source:{id:"old",rev:1}}, "id", "", en, true);
+    assert.match(resumed, /session resume id/);
+    assert.doesNotMatch(resumed, /work load|session begin/);
+    assert.match(resumed, en ? /No paid services/ : /Платные сервисы запрещены/);
+  }
   for (const save of [false, true])
     for (const history of [false, true]) {
       const opts = specification(task, { ...initial, save, history });

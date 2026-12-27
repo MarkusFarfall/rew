@@ -1,3 +1,5 @@
+import { ModelSwitch } from "../../src/ModelSwitch";
+import { models, type Model } from "../../src/nyx";
 import {Resume} from "./Resume"
 import { useState, useEffect } from "react";
 import {
@@ -15,7 +17,7 @@ import { ProjectFiles } from "./ProjectFiles";
 import "./hub.css";
 
 type Result = {
-  settings: { priority: string; budget: number; spent: number; auto: number };
+  settings: { model: Model; priority: string; budget: number; spent: number; auto: number };
   busy: boolean;
   error?: string;
   rev: number;
@@ -24,6 +26,7 @@ type Result = {
     id: number;
     rev: number;
     kind: string;
+    model: Model;
     question: string;
     answer: string;
     cost: number;
@@ -46,7 +49,7 @@ type Data = {
 const names: Record<string, string> = {
   summary: "Сводка и навыки",
   diagnose: "Разбор ошибок",
-  ask: "Ответ Haiku",
+  ask: "Ответ помощника",
   visual: "Проверка кадров",
 };
 const money = (n: number) => "$" + (n / 1e6).toFixed(6).replace(/0{1,4}$/, "");
@@ -79,6 +82,7 @@ export function ProjectHub({
   const [keyState,shared]=useState("")
   useEffect(()=>{call<string>("nyx_status").then(shared).catch(()=>{})},[])
   const settings = state?.settings;
+  const assistantModel = settings?.model || "claude-haiku-5-5";
   const rows = state?.tools || [];
   const total = rows.reduce((s, r) => s + r.calls, 0);
   const issues = rows
@@ -207,7 +211,7 @@ export function ProjectHub({
         </button>
         <button aria-pressed={ai} onClick={() => section(true)}>
           <Sparkles />
-          Haiku 5.5
+          Помощник
         </button>
         <small>
           {settings?.auto ? "Автосводки включены · " : ""}Версия{" "}
@@ -316,10 +320,14 @@ export function ProjectHub({
       ) : (
         <>
           <section className="hub-card">
-            <h3>Помощник Studio</h3>
+            <div className="model-field">
+              Модель помощника
+              <ModelSwitch label="Модель помощника" value={assistantModel}
+                disabled={!settings || pending || state?.busy}
+                onChange={model => act(() => sync("model", {model}))} />
+            </div>
             <small>
-              Отвечает по истории этой задачи, даже если основной чат закрыт. Не
-              изменяет проект.
+              Отвечает по истории задачи и составляет автосводки. Не изменяет проект.
             </small>
             <textarea
               rows={2}
@@ -361,7 +369,7 @@ export function ProjectHub({
                 Разобрать ошибки
               </button>
             </div>
-            {state?.busy && <p role="status">Haiku анализирует задачу…</p>}
+            {state?.busy && <p role="status">{models[assistantModel].title} анализирует задачу…</p>}
             {state?.error && <p role="alert">{state.error}</p>}
           </section>
           <section className="hub-card">
@@ -424,7 +432,7 @@ export function ProjectHub({
           {state?.history.map((x) => (
             <section className="hub-card" key={x.id}>
               <small>
-                {names[x.kind]} · версия {x.rev} ·{" "}
+                {names[x.kind]} · {models[x.model || "claude-haiku-5-5"].title} · версия {x.rev} ·{" "}
                 {new Date(x.created * 1000).toLocaleString("ru")} ·{" "}
                 {money(x.cost)}
               </small>
@@ -439,7 +447,7 @@ export function ProjectHub({
                   <button
                     onClick={() =>
                       onDraft(
-                        "Проверь предположения Haiku по проекту.\n" + x.answer,
+                        "Проверь предположения помощника Studio по проекту.\n" + x.answer,
                       )
                     }
                   >

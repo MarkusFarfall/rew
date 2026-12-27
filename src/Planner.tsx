@@ -1,10 +1,10 @@
+import { ModelSwitch } from "./ModelSwitch";
 import { useEffect, useState, useRef } from "react";
 import {
   PlannerError,
   sensitive,
   analyze,
   estimate,
-  models,
   Model,
 } from "./nyx";
 import type { Spec } from "./tasks";
@@ -153,17 +153,7 @@ export function usePlanner(
     <div className="nt-card nyx">
       <div className="nt-row">
         <b>Планировщик</b>
-        <div>
-          {(["local", ...Object.keys(models)] as Choice[]).map((id) => (
-            <button
-              key={id}
-              aria-pressed={choice === id}
-              onClick={() => choose(id)}
-            >
-              {id === "local" ? "Без ИИ" : models[id].title}
-            </button>
-          ))}
-        </div>
+        <ModelSwitch label="Модель планировщика" local value={choice} onChange={choose} disabled={busy} />
       </div>
       {choice !== "local" && (
         <>

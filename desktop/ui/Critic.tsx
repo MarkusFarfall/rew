@@ -1,3 +1,5 @@
+import { ModelSwitch } from "../../src/ModelSwitch";
+import { models, type Model } from "../../src/nyx";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
@@ -19,7 +21,7 @@ import { Resume } from "./Resume";
 import "./critic.css";
 
 type Pref = {
-  model: string;
+  model: Model;
   mode: string;
   level: string;
   role: string;
@@ -425,12 +427,11 @@ export function Critic({
         </div>
         {settings && (
           <div className="cr-config">
-            <label>Модель критика
-              <select aria-label="Модель критика" value={p.model||"claude-haiku-5-5"} disabled={busy||status.busy} onChange={e=>save({model:e.target.value})}>
-                <option value="claude-haiku-5-5">Haiku 5.5</option>
-                <option value="glm-5.3-flash">GLM 5.3 Flash</option>
-              </select>
-            </label>
+            <div className="model-field">
+              Модель критика
+              <ModelSwitch label="Модель критика" value={p.model || "claude-haiku-5-5"}
+                disabled={busy || status.busy} onChange={model => save({model})} />
+            </div>
             <label>
               Что оценивать
               <select
@@ -504,7 +505,7 @@ export function Critic({
           </div>
         )}
         <small>
-          {p.model==="glm-5.3-flash"?"GLM 5.3 Flash":"Haiku 5.5"} через Nyxos получает задачу, недавнюю переписку, кадры и
+          {models[p.model || "claude-haiku-5-5"].title} через Nyxos получает задачу, недавнюю переписку, кадры и
           референсы из вложений задачи.{" "}
           {off
             ? "Сейчас ничего не отправляется."

@@ -11,6 +11,6 @@ Invoke-BuildStep node_modules/.bin/vite.cmd @("build","--config","desktop/vite.c
 Set-Location desktop
 Invoke-BuildStep ./node_modules/.bin/tauri.cmd @("build","--bundles","nsis","--ci")
 New-Item -ItemType Directory -Force release | Out-Null
-Copy-Item "target/release/bundle/nsis/Bridge Studio_5.3.3_x64-setup.exe" release/Bridge-Studio-5.3.3-Setup.exe
+Copy-Item "target/release/bundle/nsis/Bridge Studio_5.3.4_x64-setup.exe" release/Bridge-Studio-5.3.4-Setup.exe
 Invoke-BuildStep python @("-B","package_portable.py")
 Get-FileHash release/* | Format-List

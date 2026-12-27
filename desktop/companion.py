@@ -22,7 +22,15 @@ class Strict(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 
 def provider_error(exc):
+    if isinstance(exc, UnsupportedClient):
+        return "Nyxos не поддерживает клиент Studio на этом маршруте. Выберите другую модель. Списание возможно."
     code = getattr(exc,"code",None)
+    if code == 404:
+        return "Nyxos не нашёл модель для этого ключа (HTTP 404). Выберите другую модель."
+    if code == 401:
+        return "Nyxos отклонил ключ (HTTP 401)."
+    if code == 402:
+        return "Недостаточно средств в Nyxos (HTTP 402)."
     if code == 403:
         try:
             body=json.loads(exc.read(8192))
@@ -37,20 +45,61 @@ def provider_error(exc):
 
 
 GLM = "glm-5.3-flash"
+GLM54 = "glm-5.4"
+LUNA = "gpt-6-luna"
+
+HAIKU = "claude-haiku-5-5"
+
+def checked_model(model):
+    if model not in (HAIKU,GLM,GLM54,LUNA):
+        raise ValueError("Выберите доступную модель Nyxos")
+    return model
+
+
+def usage_cost(usage, model=HAIKU):
+    """Estimate microdollars using Nyxos base tier rates, including cache writes."""
+    def tokens(key):
+        value = usage.get(key)
+        return value if type(value) is int and value > 0 else 0
+    if model==GLM54:
+        return (1200*tokens("input_tokens")+4200*tokens("output_tokens")+999)//1000
+    if model==LUNA:
+        return (500*tokens("input_tokens")+2500*tokens("output_tokens")+999)//1000
+    if model==GLM:
+        return (150*tokens("input_tokens")+500*tokens("output_tokens")+999)//1000
+    cache = usage.get("cache_creation")
+    hourly = cache.get("ephemeral_1h_input_tokens") if isinstance(cache,dict) else 0
+    written = tokens("cache_creation_input_tokens")
+    hourly = min(written,hourly) if type(hourly) is int and hourly > 0 else 0
+    units = (100*tokens("input_tokens") + 500*tokens("output_tokens")
+             + 10*tokens("cache_read_input_tokens") + 125*(written-hourly) + 200*hourly)
+    return (units+999)//1000
+
 
 def chat_payload(body):
+    content=body["messages"][0]["content"]
     parts=[]
-    for block in body["messages"][0]["content"]:
+    for block in ([dict(type="text",text=content)] if isinstance(content,str) else content):
         if block["type"]=="text":
             parts.append(block)
         else:
             url="data:image/jpeg;base64,"+block["source"]["data"]
             parts.append({"type":"image_url","image_url":{"url":url}})
-    return dict(model=GLM,max_tokens=body["max_tokens"],messages=[
+    return dict(model=body["model"],max_tokens=body["max_tokens"],
+        **({"temperature":body["temperature"]} if "temperature" in body else {}),messages=[
         dict(role="system",content=body["system"]),dict(role="user",content=parts)])
 
+class UnsupportedClient(Exception):
+    """The provider may return a routing refusal in an HTTP 200 response."""
+
+
+def check_client(text):
+    if "当前客户端不支持" in text or "本站仅限主流 Coding" in text:
+        raise UnsupportedClient()
+
+
 def request(key,body):
-    if body["model"]==GLM:
+    if checked_model(body["model"]) in (GLM,GLM54,LUNA):
         req=urllib.request.Request("https://api.nyxos.shop/v1/chat/completions",
             json.dumps(chat_payload(body)).encode(),
             {"Content-Type":"application/json","Authorization":"Bearer "+key})
@@ -60,12 +109,16 @@ def request(key,body):
         text=data["choices"][0]["message"]["content"]
         if not isinstance(text,str) or not text.strip():
             raise ValueError("Empty model response")
+        check_client(text)
         return {"content":[{"type":"text","text":text}],
                 "usage":{"input_tokens":usage.get("prompt_tokens"),"output_tokens":usage.get("completion_tokens")}}
     req=urllib.request.Request("https://api.nyxos.shop/v1/messages",json.dumps(body).encode(),
         {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"})
     with urllib.request.build_opener(Strict).open(req,timeout=45) as r:
-        return json.loads(r.read(512000))
+        data=json.loads(r.read(512000))
+        for block in data.get("content",[]):
+            check_client(block.get("text",""))
+        return data
 
 @contextmanager
 def connection(path):
@@ -112,6 +165,11 @@ class Companion:
             CREATE TABLE IF NOT EXISTS analyses(id INTEGER PRIMARY KEY, task TEXT, rev INTEGER, kind TEXT, question TEXT, answer TEXT, cost INTEGER,created REAL);
             CREATE INDEX IF NOT EXISTS by_task ON analyses(task,id);
             """)
+            # Existing summaries and opted-in schedules used Haiku before model selection.
+            db.execute("BEGIN IMMEDIATE")
+            for table in ("companion","analyses"):
+                if "model" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN model TEXT NOT NULL DEFAULT '{HAIKU}'")
         self.initialized=True
 
     def handle(self,q):
@@ -122,6 +180,9 @@ class Companion:
             with connection(self.path) as db:
                 rev,info=context(db,name)
                 db.execute("INSERT OR IGNORE INTO companion(task) VALUES(?)",(name,))
+                if mode=="model":
+                    if name in self.pending:raise ValueError("Дождитесь предыдущего ответа")
+                    db.execute("UPDATE companion SET model=? WHERE task=?",(checked_model(q.get("model")),name))
                 if mode=="save":
                     if not 0<=q["limit"]<=10 or len(q["priority"])>800:raise ValueError("Проверьте приоритет и бюджет")
                     db.execute("UPDATE companion SET priority=?,budget=?,auto=? WHERE task=?",
@@ -147,9 +208,10 @@ class Companion:
                         if not isinstance(jpeg,str) or not jpeg.startswith("/9j/") or len(jpeg)>4000000:raise ValueError("Выберите лист превью")
                         blocks.append(dict(type="image",source=dict(type="base64",media_type="image/jpeg",data=jpeg)))
                     system=SYSTEM+" "+GOALS[kind]
-                    body=dict(model="claude-haiku-5-5",max_tokens=900,system=system,messages=[dict(role="user",content=blocks)])
+                    model=checked_model(prefs["model"])
+                    body=dict(model=model,max_tokens=900,system=system,messages=[dict(role="user",content=blocks)])
                     # Conservative reservation in microdollars. No silent retries on uncertain billing.
-                    reserve=500+(len((text+system).encode())+9)//10+(500 if kind=="visual" else 0)
+                    reserve=50+usage_cost(dict(input_tokens=len((text+system).encode())+(5000 if kind=="visual" else 0),output_tokens=body["max_tokens"]),model)
                     if db.execute("""UPDATE companion SET spent=spent+?,last_rev=CASE WHEN ? THEN ? ELSE last_rev END,last_at=? WHERE task=? AND spent+?<=budget""",
                         (reserve,kind=="summary",rev,time.time(),name,reserve)).rowcount!=1:
                         raise ValueError("Бюджет задачи исчерпан или недостаточен для резерва")
@@ -169,17 +231,18 @@ class Companion:
             u=result.get("usage") or {}
             cost=reserve
             if all(type(u.get(k)) is int and u[k]>=0 for k in ("input_tokens","output_tokens")):
-                cost=(u["input_tokens"]+5*u["output_tokens"]+9)//10
+                cost=usage_cost(u,body["model"])
             with connection(self.path) as db:
                 db.execute("UPDATE companion SET spent=spent+? WHERE task=?",(cost-reserve,name))
-                db.execute("INSERT INTO analyses(task,rev,kind,question,answer,cost,created) VALUES(?,?,?,?,?,?,?)",
-                    (name,rev,kind,redact(question),answer,cost,time.time()))
+                db.execute("INSERT INTO analyses(task,rev,kind,question,answer,cost,created,model) VALUES(?,?,?,?,?,?,?,?)",
+                    (name,rev,kind,redact(question),answer,cost,time.time(),body["model"]))
         except Exception as exc:
             with self.lock:
                 reason=provider_error(exc) or f"Нет ответа Nyxos ({getattr(exc,'code','сеть или формат')})."
-                self.errors[name]=reason+" Резерв сохранён, автосводки отключены."
+                rejected=getattr(exc,"code",None) in (401,402,403,404)
+                self.errors[name]=reason+(" Резерв снят." if rejected else " Резерв сохранён.")+" Автосводки отключены."
             with connection(self.path) as db:
-                db.execute("UPDATE companion SET auto=0 WHERE task=?",(name,))
+                db.execute("UPDATE companion SET auto=0,spent=spent-? WHERE task=?",(reserve if rejected else 0,name))
         finally:
             with self.lock:self.pending.discard(name)
 

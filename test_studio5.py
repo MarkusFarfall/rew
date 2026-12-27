@@ -22,6 +22,33 @@ class Studio5(unittest.TestCase):
             if not self.ai.pending:return self.query()
             time.sleep(.02)
         self.fail("thread stalled")
+    def test_model_and_rates(self):
+        from desktop.companion import HAIKU,GLM,GLM54,LUNA,chat_payload,check_client,UnsupportedClient
+        with self.assertRaises(UnsupportedClient):check_client("当前客户端不支持")
+        self.assertEqual(self.query()["settings"]["model"],HAIKU)
+        with self.assertRaises(ValueError):self.query(mode="model",model="unknown")
+        expected=0
+        for model,cost in [(GLM,250),(GLM54,2040),(LUNA,1000),(HAIKU,200)]:
+            self.query(mode="model",model=model)
+            self.query(mode="ask",kind="ask",question="test")
+            state=self.wait()
+            expected+=cost
+            self.assertEqual(state["settings"]["spent"],expected)
+            self.assertEqual(state["history"][0]["model"],model)
+            self.assertEqual(self.send.call_args.args[1]["model"],model)
+        data=chat_payload(dict(model=GLM54,system="s",messages=[dict(content="test")],max_tokens=10))
+        self.assertEqual(data["messages"][1]["content"],[dict(type="text",text="test")])
+        self.assertEqual(data["model"],GLM54)
+
+    def test_rejected_model_no_charge(self):
+        from urllib.error import HTTPError
+        self.send.side_effect=HTTPError("",404,"",{},None)
+        self.query(mode="ask",kind="summary")
+        state=self.wait()
+        self.assertEqual(state["settings"]["spent"],0)
+        self.assertIn("404",state["error"])
+        self.send.assert_called_once()
+
     def test_isolation(self):
         self.query()
         self.ai.tick()

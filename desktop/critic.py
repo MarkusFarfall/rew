@@ -14,9 +14,9 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import GLM, connection, context, redact, request, provider_error
+from companion import GLM, GLM54, LUNA, HAIKU, usage_cost, connection, context, redact, request, provider_error
 
-MODEL = "claude-haiku-5-5"
+MODEL = HAIKU
 MODES = ("off", "manual", "auto")
 LEVELS = ("Мягкий", "Обычный", "Строгий")
 ROLES = ("Авто", "Арт-директор", "Реализм", "Анимация", "Техническая проверка", "Геймдизайн", "Приёмка")
@@ -392,22 +392,6 @@ def _prompt(db, name, prefs, job, results, refs):
     return "\n".join(parts)
 
 
-def usage_cost(usage, model=MODEL):
-    """Estimate microdollars using Nyxos Haiku 5.5 base tier rates, including cache writes."""
-    def tokens(key):
-        value = usage.get(key)
-        return value if type(value) is int and value > 0 else 0
-    if model==GLM:
-        return (150*tokens("input_tokens")+500*tokens("output_tokens")+999)//1000
-    cache = usage.get("cache_creation")
-    hourly = cache.get("ephemeral_1h_input_tokens") if isinstance(cache,dict) else 0
-    written = tokens("cache_creation_input_tokens")
-    hourly = min(written,hourly) if type(hourly) is int and hourly > 0 else 0
-    units = (100*tokens("input_tokens") + 500*tokens("output_tokens")
-             + 10*tokens("cache_read_input_tokens") + 125*(written-hourly) + 200*hourly)
-    return (units+999)//1000
-
-
 def review(path, root, key, send=request, debounce=False):
     """Run the oldest ready check. One model call at most."""
     exch = Path(root).resolve() / "exchange"
@@ -497,8 +481,8 @@ def review(path, root, key, send=request, debounce=False):
         ]
         max_tokens = 1500 + 60 * len(used)
         body = dict(model=prefs["model"], max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
-        hold = max_tokens // 2 + 80 + len((SYSTEM + text).encode()) // 8 + 500 * len(jpegs)
-        if prefs["model"]==GLM: hold=(hold*3+1)//2
+        hold = 80 + usage_cost(dict(input_tokens=len((SYSTEM + text).encode()) + 5000*len(jpegs),
+                                     output_tokens=max_tokens),prefs["model"])
         with connection(path) as db:
             db.execute("BEGIN IMMEDIATE")
             current, _ = config(db, name)
@@ -588,7 +572,7 @@ def panel(path, q):
             raw = q["prefs"]
             prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
             if (
-                prefs["model"] not in (MODEL,GLM)
+                prefs["model"] not in (MODEL,GLM,GLM54,LUNA)
                 or prefs["mode"] not in MODES
                 or prefs["role"] not in ROLES
                 or prefs["level"] not in LEVELS

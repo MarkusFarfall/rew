@@ -40,7 +40,10 @@ class Portable(unittest.TestCase):
             send=Mock(return_value={"content":[{"text":'{"pulses":[[0,500],[120,300]]}'}]})
             d=signal_design.Designer(file,{},lambda:"test",send)
             with self.assertRaises(ValueError):d.handle(dict(prompt="один два три четыре пять шесть семь"))
+            with self.assertRaises(ValueError):d.handle(dict(prompt="тук",model="unknown"))
+            with self.assertRaises(ValueError):d.handle(dict(remove="builtin"))
             d.worker("мягкий стук","test")
+            self.assertEqual(send.call_args.args[1]["model"],"glm-5.4")
             self.assertEqual(d.items,signal_design.Designer(file,{},lambda:"").items)
             self.assertEqual(len(d.items),1)
             for pulses in ([[0,4000]],[[20,440]],[[0,400],[20,440]]):

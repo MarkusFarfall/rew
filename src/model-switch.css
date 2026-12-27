@@ -1,0 +1,63 @@
+.model-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  grid-column: 1 / -1;
+}
+div.model-switch[role=group] {
+  --tint: var(--sub, var(--accent));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--edge, var(--border));
+}
+div.model-switch[role=group] button[aria-pressed] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  border-radius: 8px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 6px 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+div.model-switch[role=group] button[aria-pressed=true] {
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 13%, transparent);
+  border-color: color-mix(in srgb, var(--tint) 32%, transparent);
+}
+div.model-switch[role=group] button:hover:not(:disabled) {
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 9%, transparent);
+}
+div.model-switch[role=group] button:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 1px;
+}
+.model-switch button[aria-pressed=false] svg { visibility: hidden; }
+.model-switch button svg { width: 14px; height: 14px; }
+.designer .model-field { margin: 12px 0; }
+
+@media (max-height: 700px) {
+  .newtask .nt-write .nt-entry textarea { min-height: 94px; height: 98px; }
+}
+@media (max-width: 1000px) {
+  div.model-switch[role=group] button[aria-pressed] {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+}
