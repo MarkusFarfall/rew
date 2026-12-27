@@ -31,7 +31,50 @@ class Alerts(unittest.TestCase):
         self.assertFalse(self.m.events)
         self.advance(180,420)
         self.assertEqual([x["kind"] for x in self.m.events],["quiet"])
-        self.assertEqual(len(set(map(sound,TONES))),6)
+        self.assertEqual(len(set(map(sound,TONES))),14)
+
+    def test_test_is_independent_from_master_and_quiet(self):
+        import sys
+        from unittest.mock import patch, MagicMock
+        self.m.started=True
+        self.m.configure(dict(enabled=False,volume=51,audio=False,popups=False,tones={"quiet":"off"}))
+        self.m.muted=999999999
+        self.m.add("test")
+        event,ts=self.m.outbox.get_nowait()
+        self.assertTrue(self.m.eligible(event,ts))
+        self.assertFalse(self.m.windows.empty())
+        with patch.dict(sys.modules,{"winsound":MagicMock()}) as modules:
+            self.m.play(event)
+            api=modules["winsound"].PlaySound
+            self.assertEqual(api.call_args.args[0],sound("orbit",51))
+            self.m.options["volume"]=0
+            self.m.play(event)
+            self.assertEqual(api.call_count,1)
+
+    def test_no_stale_pause_after_final_and_independent_channels(self):
+        self.m.started=True
+        self.m.configure(dict(enabled=True,minutes=3,popups=False,disabled=["reply"]))
+        self.m.signal("reply","test","a",now=0)
+        self.assertTrue(self.m.outbox.empty())
+        self.m.signal("request_finish","test","a",now=1)
+        self.m.signal("inbox","test","a",now=5)
+        self.advance(6,300)
+        self.assertEqual([x["kind"] for x in self.m.events],["done","reply"])
+        self.assertTrue(self.m.windows.empty())
+        self.assertEqual(self.m.outbox.qsize(),1)
+        self.m.signal("mark","test","a",now=301)
+        self.advance(303,540)
+        self.assertEqual(self.m.events[0]["kind"],"quiet")
+
+    def test_priority_and_separate_task_throttling(self):
+        self.m.options["updates"]=True
+        self.m.add("image","a",now=1)
+        self.m.add("progress","a",now=2)
+        self.m.add("progress","b",now=2)
+        self.m.add("lost",now=3)
+        self.assertEqual(self.m.windows.qsize(),3)
+        self.assertEqual(self.m.windows.get_nowait()[2]["kind"],"lost")
+        self.assertEqual(self.m.outbox.qsize(),3)
 
     def test_long_call(self):
         self.m.signal("start",run="a",now=0)

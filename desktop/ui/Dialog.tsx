@@ -301,6 +301,7 @@ const day = (s: number) =>
     year: "numeric",
   });
 export default function Dialog({
+  initialTab="Диалог",
   start,
   focus,
   onSelect,
@@ -310,6 +311,7 @@ export default function Dialog({
   connected,
   works,
 }: {
+  initialTab?: string;
   start: () => void;
   focus: string;
   onSelect: (id: string) => void;
@@ -330,7 +332,7 @@ export default function Dialog({
     [thread, load] = useState<Thread>(),
     [search, filter] = useState(""),
     [sheet, setSheet] = useState<{ id: string; jpeg: string }>(),
-    [tab, view] = useState("Диалог"),
+    [tab, view] = useState(initialTab),
     [error, fail] = useState(""),
     [menu, showMenu] = useState(false),
     [busy, wait] = useState(false),

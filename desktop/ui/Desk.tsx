@@ -22,6 +22,9 @@ export function useTasks() {
     );
   const [alarmError,fail] = useState("");
   const [options,change] = useState(()=>({
+    popups:localStorage.getItem("alarmPopups")!=="no",
+    seconds:Number(localStorage.getItem("alarmSeconds"))||7,
+    disabled:(()=>{try{const ids=JSON.parse(localStorage.getItem("alarmDisabled")||"[]");return Array.isArray(ids)?ids:[]}catch{return []}})() as string[],
     minutes:Number(localStorage.getItem("alarmMinutes"))||3,
     volume:Number(localStorage.getItem("alarmVolume")??80),
     tones: (()=>{try{return JSON.parse(localStorage.getItem("alarmTones")||"{}")||{}}catch{return {}}})() as Record<string,string>,
@@ -53,13 +56,27 @@ export function useTasks() {
     };
   }, []);
   useEffect(() => {
+    localStorage.setItem("alarmPopups",options.popups?"yes":"no");
+    localStorage.setItem("alarmSeconds",String(options.seconds));
+    localStorage.setItem("alarmDisabled",JSON.stringify(options.disabled));
     localStorage.setItem("desktopAlerts", alerts ? "yes" : "no");
     localStorage.setItem("alarmVolume",String(options.volume));
     localStorage.setItem("alarmTones",JSON.stringify(options.tones));
     localStorage.setItem("alarmMinutes", String(options.minutes));
     localStorage.setItem("alarmSound", options.audio?"yes":"no");
     localStorage.setItem("alarmUpdates", options.updates?"yes":"no");
-    call("alerts",{enabled:alerts,...options}).then(()=>fail("")).catch(e=>fail(String(e)));
+    let stopped=false, retry:number;
+    async function configure(){
+      try {
+        await call("alerts",{enabled:alerts,...options});
+        if(!stopped)fail("");
+      } catch(e){
+        if(!stopped){fail(String(e));retry=window.setTimeout(configure,4000)}
+      }
+    }
+    void configure();
+    return ()=>{stopped=true;clearTimeout(retry)};
+
   }, [alerts,options]);
   const unread = tasks.filter((t) => t.reply > (read[t.project] || 0));
   function seen(id: string, n: number) {

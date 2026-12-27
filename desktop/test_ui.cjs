@@ -32,6 +32,9 @@ async function check(browser) {
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
           monitor:{events:[],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
         };
+        case "alerts": window.alarm=q;return true;
+        case "tone_preview":window.preview=q.tone;return true;
+        case "signals":return {items:{},durations:{}};
         case "projects": case "activity": return tasks;
         case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
@@ -169,6 +172,24 @@ async function check(browser) {
   await click("Unity");
   assert.equal(await page.locator(".list button").count(),1);
   await nav("Настройки");
+  await click("Уведомления",page.locator(".pref-switch"));
+  for(const width of [900,1280,1920]){
+    await page.setViewportSize({width,height:900});
+    await page.locator(".ntf-row").first().waitFor();
+    assert.equal(await page.locator(".ntf-row").count(),12);
+    assert(await page.locator(".ntf").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if(process.env.QA_SCREEN)await page.waitForTimeout(350);
+    if(process.env.QA_SCREEN)await page.screenshot({path:process.env.QA_SCREEN+width+".png"});
+  }
+  await page.getByRole("switch",{name:"Агент молчит"}).click();
+  await page.waitForFunction(()=>window.alarm.disabled.includes("quiet"));
+  await page.getByRole("switch",{name:"Агент молчит"}).click();
+  await page.locator(".ntf-tabs button").nth(1).click();
+  assert.equal(await page.locator(".ntf-pack button").count(),8);
+  await page.locator(".ntf-pack button").first().click();
+  await page.waitForFunction(()=>window.preview==="relay");
+  await page.locator(".ntf-tabs button").nth(2).click();
+  await page.locator(".ntf-log").waitFor();
   await click("Хранение и вид",page.locator(".pref-switch"));
   await click("Светлое");
   await page.locator('html[data-theme="light"]').waitFor();

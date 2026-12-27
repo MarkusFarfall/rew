@@ -2,13 +2,17 @@ import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
 import { useEffect, useState } from "react";
-import { Bell, Volume2 } from "lucide-react";
+import "./notifications.css";
+import waves from "./sound-waves.json";
+import { Bell, BellOff, Moon, PanelsTopLeft, Timer, Volume2, Play, AudioLines, Radio, ScanEye, MessagesSquare, Image as ImageIcon } from "lucide-react";
 import { call } from "./api";
 import type { useTasks } from "./Desk";
 
 export type Feed = {
   renders?: {id:string;state:string;done:number;total:number;camera:string}[];
   error: string;
+  sound?:string;
+  target?: {id:number;task:string;kind:string};
   muted: number;
   runs: { task: string; seconds: number; busy: boolean; warning: string }[];
   events: {
@@ -23,7 +27,7 @@ export type Feed = {
 type Props = {
   model: ReturnType<typeof useTasks>;
   feed?: Feed;
-  open: (task: string) => void;
+  open: (task: string, kind?:string) => void;
 };
 export function Alerts({ model, feed, open }: Props) {
   const { alerts, toggle, options, change, tasks } = model;
@@ -78,91 +82,113 @@ export function Alerts({ model, feed, open }: Props) {
   async function act(action: string) {
     try {
       await call(action, { mute: !feed?.muted });
+      window.setTimeout(()=>set(""),3600);
       set(
         action === "alarm_test"
-          ? "Проверьте всплывающее окно" + (options.audio ? " и звук." : ".")
+          ? options.volume ? "Проверяем окно и звук…" : "Для проверки звука поднимите громкость."
           : "",
       );
     } catch (e) {
       set(String(e));
     }
   }
+  const [tab, selectTab] = useState("События");
+  const [listening, listen] = useState("");
+  const [filter, setFilter] = useState("Все");
+  const muted = !!feed?.muted;
+  const flag = !alerts ? "Отключены" : muted ? "Пауза · "+Math.ceil((feed?.muted||0)/60)+" мин" :
+    !options.popups && (!options.audio || !options.volume) ? "Только журнал" : "Включены";
+  const soundWarning = !options.audio ? "Звук событий выключен" : !options.volume ? "Громкость на нуле" : "";
+  const groups = [
+    ["Связь", [["quiet","Агент молчит","orbit"],["lost","Обрыв связи","prism"],["back","Агент вернулся","mint"],["long","Долгая операция","scan"]]],
+    ["Задача", [["done","Итоговый отчёт","beam"],["blocked","Нужна помощь","prism"],["reply","Ответ в диалоге","relay"]]],
+    ["Критик", [["critic_ok","Проверка пройдена","mint"],["critic_fix","Есть замечания","scan"],["critic_error","Ошибка проверки","prism"]]],
+    ["Обновления", [["image","Новое превью","mist"],["progress","Прогресс","ember"]]]
+  ] as const;
+  const presets:Record<string,string>={relay:"Бамбук",orbit:"Сонар",beam:"Кристалл",ember:"Бас",mint:"Пузырьки",prism:"Фарфор",mist:"Роса",scan:"Сканер"};
+  const classic:Record<string,string>={echo:"Эхо",glass:"Стекло",rise:"Взлёт",drop:"Спуск",pulse:"Пульс",dew:"Капля"};
+  const names:Record<string,string>={...presets,...classic,...signals,off:"Без звука"};
+  const selected=(event:string, fallback:string)=>names[options.tones[event]]?options.tones[event]:fallback;
+  const disabled=(key:string)=>options.disabled.includes(key) || (!options.updates && ["image","progress"].includes(key));
+  function enable(key:string){
+    const off=disabled(key);
+    let ids=options.disabled.filter(k=>k!==key);
+    const update=["image","progress"].includes(key);
+    if(!off) ids.push(key);
+    if(update && off && !options.updates)ids.push(key==="progress"?"image":"progress");
+    change({...options,disabled:[...new Set(ids)],updates:options.updates||update});
+  }
+  async function preview(tone:string) {
+    if(!options.volume){set("Поднимите громкость, чтобы послушать сигнал.");return}
+    listen(tone);
+    try{await call("tone_preview",{tone});set("")} catch(e){set(String(e))}
+    setTimeout(()=>listen(old=>old===tone?"":old),durations[tone]||950);
+  }
+  function play(tone:string,title:string){
+    return <button className={"ntf-play "+(tone===listening?"playing":"")} disabled={tone==="off"} onClick={()=>preview(tone)}
+      title={"Послушать · "+title} aria-label={"Послушать · "+title}>{tone===listening?<AudioLines/>:<Play/>}</button>
+  }
+  function sw(label:string,on:boolean,click:()=>void){
+    return <button className="ntf-sw" role="switch" aria-label={label} aria-checked={on} onClick={click}><i/></button>
+  }
+  const icons=[Radio,MessagesSquare,ScanEye,ImageIcon];
+  const filtered=latest.filter(e=>filter==="Все"||groups.some(([name,items])=>name===filter&&items.some(([id])=>id===e.kind)));
   return (
-    <section className="card alert-options">
-      <div className="line">
-        <Bell />
-        <h3>Уведомления агента</h3>
-        <div className="flex" />
-        <button aria-pressed={alerts} onClick={() => toggle(!alerts)}>
-          {alerts ? "Включены" : "Выключены"}
-        </button>
+    <section className="alert-options ntf">
+      <div className="ntf-top">
+        <div className="ntf-heading">
+          <span className="ntf-bell">{alerts&&!muted?<Bell/>:<BellOff/>}</span>
+          <div><h3>Уведомления агента</h3><small>{flag} · Studio следит за задачами в трее</small></div>
+          {alerts&&<button onClick={()=>act("alarm_mute")} className="ntf-mute"><Moon/>{muted?"Возобновить":"Пауза на 30 мин"}</button>}
+          {sw("Все уведомления",alerts,()=>toggle(!alerts))}
+        </div>
+        <div className="ntf-controls">
+          <div><div className="ntf-label"><Volume2/>Звук {sw("Звук событий",options.audio,()=>change({...options,audio:!options.audio}))}</div>
+            <div className="ntf-range"><input aria-label="Громкость" type="range" min="0" max="100" value={options.volume} onChange={e=>change({...options,volume:+e.target.value})}/><b>{options.volume}%</b></div>
+          </div>
+          <div><div className="ntf-label"><PanelsTopLeft/>Окно {sw("Всплывающие окна",options.popups,()=>change({...options,popups:!options.popups}))}</div>
+            <div className="ntf-seg">{[4,7,12].map(n=><button key={n} disabled={!options.popups} aria-pressed={n===options.seconds} onClick={()=>change({...options,seconds:n})}>{n} с</button>)}</div>
+          </div>
+          <div><div className="ntf-label"><Timer/>Нет запросов</div>
+            <select aria-label="Порог паузы" value={options.minutes} onChange={e=>change({...options,minutes:+e.target.value})}>
+              {[3,5,8,15,30].map(n=><option key={n} value={n}>Через {n} мин</option>)}</select>
+          </div>
+        </div>
+        <div className="ntf-test">
+          <button onClick={()=>act("alarm_test")}><AudioLines/>Проверить сигнал</button>
+          <small>{soundWarning || "Тест включает звук и окно даже на паузе."} {feed?.sound}</small>
+          <details><summary>Нет звука?</summary><p>Поднимите громкость и нажмите «Проверить сигнал». В микшере Windows проверьте устройство вывода и громкость engine.exe. Для обычных событий включите уведомления и звук, снимите паузу и проверьте выбранный сигнал в списке ниже.</p></details>
+        </div>
+        {(feed?.error||model.alarmError||msg)&&<p role="status">{feed?.error||model.alarmError||msg}</p>}
       </div>
-      <p>
-        Studio следит за задачами с историей, даже когда окно свёрнуто в трей.
-        Сообщит об ответе, завершении, препятствии или потере связи.
-      </p>
-      <div className="line">
-        <label>
-          Предупредить после
-          <select
-            value={options.minutes}
-            onChange={(e) =>
-              change({ ...options, minutes: Number(e.target.value) })
-            }
-          >
-            {[3, 5, 8, 15, 30].map((m) => (
-              <option key={m} value={m}>
-                {m} мин
-              </option>
-            ))}
-          </select>{" "}
-          без запросов
-        </label>
-      </div>
-      <p>
-        Агент может писать код без обращений к мосту. Если редактор выполняет
-        запрос, напомним через {Math.max(30, options.minutes * 2)} мин.
-      </p>
-      <div className="line">
-        <label>
-          <input
-            type="checkbox"
-            checked={options.audio}
-            onChange={(e) => change({ ...options, audio: e.target.checked })}
-          />{" "}
-          Звук
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={options.updates}
-            onChange={(e) => change({ ...options, updates: e.target.checked })}
-          />{" "}
-          Прогресс и превью
-        </label>
-      </div>
-      <div className="line">
-        <button onClick={() => act("alarm_test")}>
-          <Volume2 />
-          Проверить сигнал
-        </button>
-        {alerts && (
-          <button onClick={() => act("alarm_mute")}>
-            {feed?.muted ? "Возобновить" : "Тишина на 30 минут"}
-          </button>
-        )}
-      </div>
-      <label className="line">
-        Громкость · {options.volume}%
-        <input
-          style={{ width: "55%", accentColor: "var(--accent)" }}
-          type="range"
-          min={0}
-          max={100}
-          value={options.volume}
-          onChange={(e) => change({ ...options, volume: +e.target.value })}
-        />
-      </label>
+      <nav className="ntf-tabs">{["События","Звуки","Журнал"].map(n=><button key={n} aria-pressed={tab===n} onClick={()=>selectTab(n)}>{n}<small>{n==="Журнал"?latest.length:n==="События"?groups.flatMap(([,items])=>[...items]).filter(([id])=>!disabled(id)).length:Object.keys(names).length-1}</small></button>)}</nav>
+      {tab==="События"&&<>
+        <div className="ntf-tip"><span>Пауза может означать, что агент пишет код. При занятом редакторе напомним через {Math.max(30,options.minutes*2)} мин.</span>
+        <button onClick={()=>change({...options,tones:{}})}>Сбросить звуки</button></div>
+        <div className="ntf-groups">
+          {groups.map(([group,items],i)=>{const Icon=icons[i];return <section key={group}>
+            <h4><Icon/>{group}</h4>
+            {items.map(([id,label,fallback])=>{
+              const tone=selected(id,fallback);
+              return <div className="ntf-row" key={id} data-off={disabled(id)}>
+                {sw(label,!disabled(id),()=>enable(id))}
+                <span>{label}</span>
+                <select value={tone} aria-label={"Звук · "+label} onChange={e=>change({...options,tones:{...options.tones,[id]:e.target.value}})}>
+                  <option value="off">Без звука</option>
+                  {[presets,classic,signals].map((items,j)=>Object.keys(items).length>0&&<optgroup key={j} label={["Sound","Классика","Мои звуки"][j]}>
+                    {Object.entries(items).map(([v,n])=><option key={v} value={v}>{n}</option>)}</optgroup>)}
+                </select>{play(tone,label)}
+              </div>
+            })}
+          </section>})}
+        </div>
+      </>}
+      {tab==="Звуки"&&<>
+        <div className="ntf-tip"><span>Sound · 8 новых сигналов. Слушайте без интернета и ключа. Назначить звук можно в «Событиях».</span></div>
+        <div className="ntf-pack">{Object.entries(presets).map(([key,name],i)=><button key={key} className={listening===key?"playing":""} onClick={()=>preview(key)}>
+          <span>{listening===key?<AudioLines/>:<Play/>}</span>
+          <div><b>{name}</b><small>{["Двойной стук","Мягкое эхо","Светлый звон","Низкий импульс","Два всплеска","Три щелчка","Капля","Короткий скан"][i]}</small></div>
+          <div aria-hidden className="ntf-wave">{(waves as Record<string, number[]>)[key].map((v,j)=><i key={j} style={{height:v+"%"}}/>)}</div></button>)}</div>
       <details className="tone-panel designer">
         <summary>Создать сигнал · {models[soundModel].title}</summary>
         <div className="model-field">
@@ -267,92 +293,21 @@ export function Alerts({ model, feed, open }: Props) {
             ))}
           </div>
         )}
-        <p>Новые сигналы доступны в списке каждого события ниже.</p>
+        <p>Созданные сигналы доступны на вкладке «События».</p>
       </details>
-      <details className="tone-panel">
-        <summary>Звуки по событиям · {6 + Object.keys(signals).length}</summary>
-        <p>
-          Кнопка с динамиком проигрывает пример даже при выключенных
-          уведомлениях.
-        </p>
-        {Object.entries({
-          quiet: ["Нет запросов · " + options.minutes + " мин", "echo"],
-          lost: ["Мост отключился", "drop"],
-          back: ["Агент вернулся", "dew"],
-          done: ["Задача завершена", "rise"],
-          blocked: ["Агенту нужна помощь", "pulse"],
-          critic_ok: ["Критик принял результат", "rise"],
-          critic_fix: ["Замечания критика", "glass"],
-          critic_error: ["Проверка не завершена", "pulse"],
-          reply: ["Ответ в диалоге", "glass"],
-          long: ["Долгая операция", "pulse"],
-          image: ["Новое превью", "dew"],
-          progress: ["Прогресс", "glass"],
-        }).map(([id, [label, fallback]]) => {
-          const tone = options.tones[id] || fallback;
-          return (
-            <div key={id} className="tone-row">
-              <span>{label}</span>
-              <select
-                aria-label={label}
-                value={tone}
-                onChange={(e) =>
-                  change({
-                    ...options,
-                    tones: { ...options.tones, [id]: e.target.value },
-                  })
-                }
-              >
-                {Object.entries({
-                  echo: "Эхо",
-                  glass: "Стекло",
-                  rise: "Взлёт",
-                  drop: "Спуск",
-                  pulse: "Пульс",
-                  dew: "Капля",
-                  ...signals,
-                  off: "Без звука",
-                }).map(([v, n]) => (
-                  <option key={v} value={v}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              <button
-                disabled={tone === "off"}
-                aria-label={"Послушать · " + label}
-                onClick={() =>
-                  call("tone_preview", { tone }).catch((e) => set(String(e)))
-                }
-              >
-                <Volume2 />
-              </button>
-            </div>
-          );
-        })}
-        <button onClick={() => change({ ...options, tones: {} })}>
-          Вернуть стандартные звуки
-        </button>
-      </details>
-      <p role="status">{feed?.error || model.alarmError || msg}</p>
-      {latest.length > 0 && (
-        <details>
-          <summary>Последние уведомления · {latest.length}</summary>
-          {latest.map((e) => (
-            <div key={e.id} className="line">
-              <time>{new Date(e.at * 1000).toLocaleTimeString("ru")}</time>
-              <span>{e.title}</span>
-              {e.task && (
-                <button onClick={() => open(e.task)}>
-                  {tasks
-                    .find((t) => t.project === e.task)
-                    ?.title?.slice(0, 40) || "Диалог"}
-                </button>
-              )}
-            </div>
-          ))}
-        </details>
-      )}
+      </>}
+      {tab==="Журнал"&&<>
+        <div className="ntf-tip">Последние 20 событий с запуска Studio, включая события на паузе.</div>
+        <div className="ntf-seg">{["Все",...groups.map(([name])=>name)].map(n=><button key={n} aria-pressed={filter===n} onClick={()=>setFilter(n)}>{n}</button>)}</div>
+        <div className="ntf-log">
+          {!filtered.length&&<p>Событий пока нет</p>}
+          {filtered.map(e=><article key={e.id}>
+            <time>{new Date(e.at*1000).toLocaleTimeString("ru")}</time>
+            <div><b>{e.title}</b><small>{tasks.find(t=>t.project===e.task)?.title?.slice(0,64)||e.hint}</small></div>
+            {e.task&&<button onClick={()=>open(e.task,e.kind)}>{e.kind.startsWith("critic_")?"К критике":"В диалог"} →</button>}
+          </article>)}
+        </div>
+      </>}
     </section>
   );
 }
@@ -363,13 +318,13 @@ export function AgentStatus({
   settings,
 }: {
   feed?: Feed;
-  open: (task: string) => void;
+  open: (task: string, kind?:string) => void;
   compact?: boolean;
   settings: () => void;
 }) {
   const [seen, mark] = useState(0);
   if (!feed) return null;
-  const recent = feed.events[0];
+  const recent = feed.events.find(e=>!["quiet","long","test","progress","image"].includes(e.kind));
   return (
     <>
       {feed.renders?.filter(j=>!compact || !["done","error"].includes(j.state)).map(j=>(
@@ -408,7 +363,7 @@ export function AgentStatus({
           <div className="agent-line">
             <b>{recent.title}</b>
             {recent.task && (
-              <button onClick={() => open(recent.task)}>Открыть</button>
+              <button onClick={() => open(recent.task,recent.kind)}>Открыть</button>
             )}
             <button onClick={() => mark(recent.id)}>Скрыть</button>
           </div>

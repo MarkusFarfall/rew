@@ -179,6 +179,13 @@ function Editor({ name, s }: { name: string; s: Status }) {
 function App() {
   const desk = useTasks();
   const [focus, focusTask] = useState("");
+  const [jump, setJump] = useState({revision:0, tab:"Диалог"});
+  const opened=useRef(0);
+  function openAlert(id:string,kind=""){
+    if(!id){ if(kind==="lost")go(0); else settings("alerts"); return }
+    setJump(j=>({revision:j.revision+1,tab:kind.startsWith("critic_")?"Критик":kind==="image"?"Превью":"Диалог"}));
+    focusTask(id);go(7);
+  }
   const [manual, setManual] = useState(false);
   const [source, link] = useState<TaskSource>();
   const [s, set] = useState<Status>(),
@@ -197,7 +204,14 @@ function App() {
   }
   async function update() {
     try {
-      set(await call<Status>("status"));
+      const info=await call<Status>("status");
+      set(info);
+      const target=info.monitor?.target;
+      if(target && target.id!==opened.current){
+        opened.current=target.id;
+        openAlert(target.task,target.kind);
+        void call("alarm_ack",{id:target.id}).catch(()=>{});
+      }
       fail("");
     } catch (e) {
       fail(String(e));
@@ -212,8 +226,10 @@ function App() {
         if (++n % 20 === 0) call("refresh").catch(() => {});
       }
     }, 2500);
-    return () => clearInterval(t);
+    window.addEventListener("focus",update);
+    return () => {clearInterval(t);window.removeEventListener("focus",update)};
   }, []);
+  useEffect(() => {if(page!==7 && jump.tab!=="Диалог")setJump(j=>({...j,tab:"Диалог"}))},[page]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("theme", theme);
@@ -305,10 +321,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 5.6.0 · MCP "+(external ? s.version : "12.1")}>
+        <div className="version" title={"Bridge Studio 5.7.0 · MCP "+(external ? s.version : "12.1")}>
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "12.1"}
-          <span>v5.6.0</span>
+          <span>v5.7.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -353,8 +369,8 @@ function App() {
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
         </nav>}
         <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
-        {page===6 ? <div className="alert-view" hidden={pref!=="alerts"}><Alerts model={desk} feed={s.monitor} open={id=>{focusTask(id);go(7)}}/></div> :
-          page!==7 && <AgentStatus compact={page!==0} feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>settings("alerts")}/>}
+        {page===6 ? <div className="alert-view" hidden={pref!=="alerts"}><Alerts model={desk} feed={s.monitor} open={openAlert}/></div> :
+          page!==7 && <AgentStatus compact={page!==0} feed={s.monitor} open={openAlert} settings={()=>settings("alerts")}/>}
         {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>settings("app")}>Хранение</button></p>}
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
@@ -494,7 +510,7 @@ function App() {
             </footer>
           </section>
         ) : page === 7 ? (
-          <Dialog
+          <Dialog key={jump.revision} initialTab={jump.tab}
             unread={desk.unread.map(x=>x.project)}
             monitor={s.monitor}
             connected={ready}

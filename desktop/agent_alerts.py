@@ -18,7 +18,7 @@ TITLES = {
     "long":"Долгая операция в редакторе",
     "lost":"Мост неожиданно остановился",
     "back":"Агент снова на связи",
-    "done":"Агент отметил задачу выполненной",
+    "done":"Агент прислал итоговый отчёт",
     "blocked":"Агент сообщил о препятствии",
     "reply":"Агент ответил в диалоге",
     "image":"Агент прислал превью",
@@ -35,14 +35,24 @@ TONES={
     "pulse":[(0,430),(.11,430),(.32,430),(.43,430)],
     "dew":[(0,1030),(.09,1390)],
 }
-DEFAULTS=dict(critic_ok="rise",critic_fix="glass",critic_error="pulse",quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
+SAMPLES = ("relay","orbit","beam","ember","mint","prism","mist","scan")
+TONES.update({key:Path(__file__).with_name("sounds")/(key+".wav") for key in SAMPLES})
+DEFAULTS=dict(critic_ok="mint",critic_fix="scan",critic_error="prism",quiet="orbit",long="scan",lost="prism",back="mint",done="beam",blocked="prism",reply="relay",image="mist",progress="ember",test="orbit")
+QUIET_EVENTS={"image","progress"}
+IMPORTANT={"quiet","lost","blocked","critic_error","critic_fix","done","long"}
 
 def sound(kind, volume=100):
     tone = DEFAULTS.get(kind, kind)
     spec = TONES[tone]
     rate = 22050
     raw = bytearray()
-    if isinstance(spec, dict):
+    if isinstance(spec, Path):
+        import array
+        with wave.open(str(spec), "rb") as src:
+            rate=src.getframerate()
+            values=array.array("h",src.readframes(src.getnframes()))
+        raw=values.tobytes() if volume==100 else array.array("h",(int(v*volume/100) for v in values)).tobytes()
+    elif isinstance(spec, dict):
         duration = max(0.1, min(4.2, float(spec.get("duration", 0.93))))
         pulses = spec.get("pulses", [])
         for i in range(int(rate * duration)):
@@ -101,50 +111,94 @@ def sound(kind, volume=100):
     return buf.getvalue()
 
 
-# A non-activating popup works without a registered Windows toast identity in Portable.
+# Work in both Portable and Setup, without registering a Windows toast identity.
 POPUP = r"""
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework
-$box=New-Object Windows.Window
-$box.WindowStyle='None'
-$box.ResizeMode='NoResize'
-$box.Width=380
-$box.Height=118
-$box.ShowInTaskbar=$false
-$box.ShowActivated=$false
-$box.Topmost=$true
-$box.Background='#112029'
+$layout=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+ ResizeMode="NoResize" Topmost="True" ShowActivated="False" ShowInTaskbar="False"
+ Width="382" SizeToContent="Height" FontFamily="Segoe UI" UseLayoutRounding="True">
+ <Border Background="#171E27" CornerRadius="17" BorderThickness="1" BorderBrush="#394350" Padding="16,13,16,0">
+  <StackPanel>
+   <Grid>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Ellipse Name="Dot" Width="8" Height="8" Margin="0,0,8,0"/>
+     <TextBlock Foreground="#DCE6F3" FontWeight="SemiBold" Text="Bridge Studio"/>
+     <TextBlock Name="Group" Margin="12,0,0,0" FontWeight="SemiBold"/>
+    </StackPanel>
+    <Border Name="Dismiss" Background="#26313E" CornerRadius="8" Width="25" Height="25" HorizontalAlignment="Right" Cursor="Hand">
+     <TextBlock Text="×" FontSize="17" Foreground="#DCE6F3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+   </Grid>
+   <StackPanel Name="Action" Background="Transparent" Cursor="Hand">
+    <TextBlock Name="Headline" FontSize="17" FontWeight="SemiBold" Foreground="#FBFDFF" Margin="0,9,0,5" TextWrapping="Wrap"/>
+    <TextBlock Name="Hint" FontSize="13" LineHeight="19" Foreground="#BBC9D9" TextWrapping="Wrap"/>
+    <TextBlock Name="Link" Margin="0,12,0,14" FontSize="13" FontWeight="SemiBold"/>
+   </StackPanel>
+   <Border Name="Line" Height="3" CornerRadius="2" HorizontalAlignment="Left"/>
+  </StackPanel>
+ </Border>
+</Window>
+'@
+$box=[Windows.Markup.XamlReader]::Parse($layout)
+$color=[Windows.Media.BrushConverter]::new().ConvertFromString($env:STUDIO_COLOR)
+$box.FindName("Dot").Fill=$color
+$box.FindName("Group").Text=$env:STUDIO_GROUP
+$box.FindName("Group").Foreground=$color
+$box.FindName("Headline").Text=$env:STUDIO_ALERT
+$box.FindName("Hint").Text=$env:STUDIO_HINT
+$box.FindName("Link").Text=$env:STUDIO_ACTION+'   →'
+$box.FindName("Link").Foreground=$color
+$line=$box.FindName("Line")
+$line.Background=$color
 $area=[Windows.SystemParameters]::WorkArea
-$box.Left=$area.Right-396
-$box.Top=$area.Bottom-134
-$p=New-Object Windows.Controls.StackPanel
-$p.Margin='18,12,16,10'
-foreach ($line in @('BRIDGE STUDIO                           ×  Закрыть',$env:STUDIO_ALERT,$env:STUDIO_HINT)){
-    $t=New-Object Windows.Controls.TextBlock
-    $t.Text=$line
-    $t.Foreground='#99E8D8'
-    $t.FontSize=12
-    $t.TextWrapping='Wrap'
-    $t.Margin='0,0,0,5'
-    if ($line -eq $env:STUDIO_ALERT){$t.Foreground='White';$t.FontSize=16;$t.FontWeight='SemiBold'}
-    [void]$p.Children.Add($t)
-}
-$box.Content=$p
-$box.Add_MouseLeftButtonUp({$box.Close()})
-$timer=New-Object Windows.Threading.DispatcherTimer
-$timer.Interval=[TimeSpan]::FromSeconds(7)
-$timer.Add_Tick({$timer.Stop();$box.Close()})
-$timer.Start()
+$box.Left=$area.Right-$box.Width-16
+$box.Add_SourceInitialized({$box.Top=$area.Bottom-230})
+$box.Add_SizeChanged({$box.Top=$area.Bottom-$box.ActualHeight-16})
+$box.FindName("Dismiss").Add_MouseLeftButtonUp({$box.Close()})
+$box.FindName("Action").Add_MouseLeftButtonUp({[Console]::WriteLine('open');$box.Close()})
+$timer=[Windows.Threading.DispatcherTimer]::new()
+$timer.Interval=[TimeSpan]::FromMilliseconds(60)
+$script:left=[int]$env:STUDIO_SECONDS * 1000
+$duration=$script:left
+$timer.Add_Tick({
+ if (!$box.IsMouseOver){$script:left-=60}
+ $line.Width=[Math]::Max(0,348*$script:left/$duration)
+ if ($script:left -le 0) {$box.Close()}
+})
+$box.Add_Closed({$timer.Stop();[Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown()})
 $box.Show()
+$timer.Start()
 [Windows.Threading.Dispatcher]::Run()
-""".replace("$box.Show()", "$box.Add_Closed({[Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown()});$box.Show()")
+"""
 
 
-def popup(title,hint):
+def popup(event,seconds):
+    kind=event["kind"]
+    critic=kind.startswith("critic_")
+    color=("#FF938D" if kind in ("lost","critic_error","blocked") else
+           "#FFC377" if kind in ("quiet","long","critic_fix") else
+           "#95BBFF" if kind in ("reply","image","progress") else "#71E3C2")
+    group="Критик" if critic else "Диалог" if kind in ("reply","progress","image") else "Подключение" if kind in ("lost","back","quiet","long") else "Уведомления" if kind=="test" else "Задача"
+    action="Открыть критика" if critic else "Перейти к задаче" if event["task"] else "Открыть Studio"
     exe=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-    subprocess.run([str(exe),"-NoProfile","-NonInteractive","-STA","-Command",POPUP],
-        creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,STUDIO_ALERT=title,STUDIO_HINT=hint),
-        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=22,check=True)
+    p=subprocess.run([str(exe),"-NoProfile","-NonInteractive","-STA","-Command",POPUP],
+        creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,STUDIO_ALERT=event["title"],STUDIO_HINT=event["hint"],
+        STUDIO_COLOR=color,STUDIO_GROUP=group,STUDIO_ACTION=action,STUDIO_SECONDS=str(seconds)),
+        stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=120,check=True)
+    return p.stdout.strip()==b"open"
+
+
+def reveal():
+    import ctypes
+    hwnd=ctypes.c_void_p(int(os.environ["STUDIO_WINDOW"]))
+    api=ctypes.windll.user32
+    if not api.IsWindow(hwnd):
+        raise RuntimeError("Studio closed")
+    api.ShowWindowAsync(hwnd,9 if api.IsIconic(hwnd) else 5)
+    api.SetForegroundWindow(hwnd)
 
 
 class Monitor:
@@ -155,15 +209,19 @@ class Monitor:
         self.number=0
         self.error=""
         self.outbox=queue.Queue(maxsize=12)
+        self.windows=queue.PriorityQueue(maxsize=12)
+        self.last_sound=""
+        self.window_error=""
+        self.target=None
+        self.muted=0
         self.started=False
         self.reset()
 
     def reset(self):
         with self.lock:
             self.runs={}
-            self.muted=0
             self.last_ping=0
-            self.last_chat=0
+            self.last_chat={}
 
     def configure(self,q):
         with self.lock:
@@ -171,17 +229,20 @@ class Monitor:
             self.options=dict(enabled=q.get("enabled") is True,minutes=minutes if minutes in (3,5,8,15,30) else 8,
                               audio=q.get("audio",True) is True,updates=q.get("updates") is True)
             self.options["volume"]=min(100,max(0,int(q.get("volume",80))))
+            self.options.update(popups=q.get("popups",True) is True,
+                                seconds=q.get("seconds") if q.get("seconds") in (4,7,12) else 7,
+                                disabled=[k for k in q.get("disabled",[]) if k in DEFAULTS and k!="test"])
             selected=q.get("tones",{})
             self.options["tones"]={k:v for k,v in selected.items() if k in DEFAULTS and (v in (*TONES,"off") or (isinstance(v,str) and v.startswith("ai_")))}
             if not self.started:
-                for fn in (self.watch,self.deliver):
+                for fn in (self.watch,self.deliver,self.show_windows):
                     threading.Thread(target=fn,daemon=True).start()
                 self.started=True
 
     def add(self,kind,task="",hint="",now=None):
         with self.lock:
             now=time.monotonic() if now is None else now
-            if kind in ("progress","image") and not self.options["updates"]:
+            if kind not in TITLES or (kind in QUIET_EVENTS and not self.options["updates"]):
                 return
             self.number+=1
             event=dict(id=self.number,kind=kind,title=TITLES[kind],task=task,
@@ -189,12 +250,18 @@ class Monitor:
             self.events=[event]+self.events[:19]
             if kind=="test":
                 self.error=""
-            elif not self.options["enabled"] or now<self.muted:
+                self.window_error=""
+            elif not self.options["enabled"] or now<self.muted or kind in self.options.get("disabled",()):
                 return
             if kind in ("progress","image"):
-                if self.last_chat and now-self.last_chat<12:
+                if now-self.last_chat.get(task,-100)<12:
                     return
-                self.last_chat=now
+                self.last_chat[task]=now
+            try:
+                if self.options.get("popups",True) or kind=="test":
+                    self.windows.put_nowait((0 if kind in IMPORTANT or kind=="test" else 1,self.number,event,now))
+            except queue.Full:
+                self.window_error="Очередь окон заполнена. Откройте журнал уведомлений."
             try:
                 self.outbox.put_nowait((event,now))
             except queue.Full:
@@ -229,6 +296,10 @@ class Monitor:
                 return
             if op in ("request_finish","request_block"):
                 self.add("done" if op=="request_finish" else "blocked",task,hint="Диалог открыт. Подтвердите завершение или оставьте его открытым.",now=now)
+                r.update(last=now,warning="",reported=True)
+                return
+            if op in ("mark","progress","image"):
+                r["reported"]=False
             if op=="start":
                 r["busy"]+=1
             if op=="end":
@@ -248,7 +319,7 @@ class Monitor:
             for task,r in self.runs.items():
                 minutes=max(0,int((now-r["last"])/60))
                 limit=self.options["minutes"]
-                if r["warning"] or minutes<(max(30,limit*2) if r["busy"] else limit):
+                if r.get("reported") or r["warning"] or minutes<(max(30,limit*2) if r["busy"] else limit):
                     continue
                 kind="long" if r["busy"] else "quiet"
                 r["warning"]=kind
@@ -264,33 +335,68 @@ class Monitor:
     def status(self):
         with self.lock:
             now=time.monotonic()
-            return dict(events=self.events,error=self.error,muted=max(0,int(self.muted-now)),
+            return dict(events=self.events,error=self.error or self.window_error,sound=self.last_sound,target=self.target,muted=max(0,int(self.muted-now)),
                 runs=[dict(task=k,seconds=int(now-r["last"]),busy=bool(r["busy"]),warning=r["warning"])
                       for k,r in self.runs.items()])
+
+    def eligible(self,event,ts):
+        kind=event["kind"]
+        if kind in ("test","preview"):
+            return True
+        now=time.monotonic()
+        with self.lock:
+            if kind in ("quiet","long") and self.runs.get(event["task"],{}).get("warning")!=kind:
+                return False
+            if kind in QUIET_EVENTS and not self.options["updates"]:
+                return False
+            return (self.options["enabled"] and now>=self.muted and now-ts<=40
+                    and kind not in self.options.get("disabled",()))
+
+    def play(self,event):
+        import winsound
+        kind=event["kind"]
+        opts=self.options
+        volume=opts.get("volume",80)
+        if not volume:
+            self.last_sound="Громкость Studio на нуле"
+            return
+        if kind=="preview":
+            tone=event["tone"]
+        elif kind=="test":
+            tone=DEFAULTS["test"]
+        else:
+            if not opts["audio"]:return
+            tone=opts.get("tones",{}).get(kind,DEFAULTS[kind])
+        if tone=="off":return
+        if tone not in TONES:tone=DEFAULTS.get(kind,"glass")
+        self.last_sound="Воспроизведение…"
+        winsound.PlaySound(sound(tone,volume),winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+        self.last_sound="Сигнал передан Windows"
+        self.error=""
 
     def deliver(self):
         while True:
             event,ts=self.outbox.get()
-            now=time.monotonic()
-            preview=event["kind"]=="preview"
-            if event["kind"] in ("quiet","long") and not any(r["task"]==event["task"] and r["warning"] for r in self.status()["runs"]):
-                continue
-            if not preview and event["kind"]!="test" and (not self.options["enabled"] or now<self.muted or now-ts>40):
-                continue
-            key="quiet" if event["kind"]=="test" else event["kind"]
-            tone=event["tone"] if preview else self.options.get("tones",{}).get(key,DEFAULTS[key])
-            if tone!="off" and tone not in TONES:tone=DEFAULTS.get(key,"glass")
-            if tone!="off" and (preview or self.options["audio"]):
+            if self.eligible(event,ts):
                 try:
-                    import winsound
-                    winsound.PlaySound(sound(tone,self.options.get("volume",80)),winsound.SND_MEMORY)
+                    self.play(event)
                 except Exception:
-                    self.error="Не удалось воспроизвести сигнал. Проверьте вывод звука Windows."
+                    self.last_sound=""
+                    self.error="Не удалось проиграть звук. Проверьте устройство вывода и громкость engine.exe в микшере Windows."
+
+    def show_windows(self):
+        while True:
+            _,_,event,ts=self.windows.get()
+            if not self.eligible(event,ts) or (event["kind"]!="test" and not self.options.get("popups",True)):
+                continue
             try:
-                if preview:continue
-                popup(event["title"],event["hint"])
+                if popup(event,self.options.get("seconds",7)):
+                    with self.lock:
+                        self.target=dict(id=event["id"],task=event["task"],kind=event["kind"])
+                    reveal()
+                self.window_error=""
             except Exception:
-                self.error="Windows не показала окно. Проверьте доступ к PowerShell. Лента событий доступна в Studio."
+                self.window_error="Не удалось показать окно. Проверьте доступ к PowerShell. События есть в журнале Studio."
 
 
 def observe_host(bridge, work):

@@ -666,8 +666,13 @@ def command(q):
         if q["tone"] not in agent_alerts.TONES:raise ValueError("Неизвестный сигнал")
         alerts.outbox.put_nowait((dict(kind="preview",tone=q["tone"]),time.monotonic()))
         return True
+    if action=="alarm_ack":
+        with alerts.lock:
+            if alerts.target and alerts.target["id"]==q.get("id"):
+                alerts.target=None
+        return True
     if action=="alarm_test":
-        alerts.add("test",hint="Сигнал долгой паузы. Нажмите на окно, чтобы закрыть.")
+        alerts.add("test",hint="Так выглядит уведомление. Наведите курсор, чтобы задержать окно.")
         return True
     if action=="alarm_mute":
         alerts.muted=time.monotonic()+(1800 if q.get("mute") else 0)
