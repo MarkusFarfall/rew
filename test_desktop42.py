@@ -83,10 +83,58 @@ class Local(unittest.TestCase):
     def test_installer(self):
         server = self.stage(False)
         path = server.install()
-        self.assertEqual(path.suffix, ".exe")
-        self.assertEqual(
-            (path.parent / "Workspace-backup/asset.png").read_bytes(), b"fixture"
-        )
+        self.assertEqual(path, self.home / "StudioCache/setup-update.exe")
+        self.assertEqual((self.root / "asset.png").read_bytes(), b"fixture")
+        self.assertFalse(list(self.base.rglob("Workspace-backup")))
+        self.assertFalse(list(self.base.rglob("Studio-*")))
+        again = updates.Updates(self.home, self.dest)
+        with patch.object(updates,"fetch") as fetch:
+            again.worker("download",server.status())
+            fetch.assert_not_called()
+        self.assertEqual(again.install(),path)
+        self.assertEqual(again.status()["workspace"],str(self.dest))
+        from desktop import services
+        with patch.object(services,"powershell") as ps:
+            services.launch_update(path,self.home,portable=False,digest=again.status()["digest"])
+            self.assertEqual(ps.call_args.kwargs["STUDIO_ROOT"],str(self.home))
+            self.assertIn("/D='+$homeDir",ps.call_args.args[0])
+            with self.assertRaises(ValueError):
+                services.launch_update(path,self.dest,portable=False,digest=again.status()["digest"])
+
+    def test_setup_nsis_destination(self):
+        import os, subprocess
+        from desktop import services
+        compiler = Path(os.environ.get("LOCALAPPDATA","")) / "tauri/NSIS-3.13/makensis.exe"
+        if os.name != "nt" or not compiler.is_file():
+            self.skipTest("Requires Windows and Tauri NSIS 3.13")
+        # Compile a probe that records the final install directory without installing anything.
+        home=self.base/"Диск [ Программы ]"/"Bridge Studio"
+        cache=home/"StudioCache"
+        cache.mkdir(parents=True)
+        target=cache/"setup-update.exe"
+        script=cache/"probe.nsi"
+        script.write_text(r'''Unicode true
+Name "Path probe"
+OutFile "setup-update.exe"
+RequestExecutionLevel user
+SilentInstall silent
+InstallDir "$TEMP\fallback"
+Section
+FileOpen $0 "$EXEDIR\destination.txt" w
+FileWriteUTF16LE $0 "$INSTDIR"
+FileClose $0
+SectionEnd
+''',encoding="utf8")
+        subprocess.run([compiler,"/V1",script],cwd=cache,check=True)
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',services.SETUP],env=dict(os.environ,STUDIO_PARENT="2147483646",STUDIO_ENGINE="2147483645",STUDIO_TARGET=str(target),STUDIO_ROOT=str(home),STUDIO_HASH=hashlib.sha256(target.read_bytes()).hexdigest()),creationflags=subprocess.CREATE_NO_WINDOW,timeout=15,check=True)
+        dest=(cache/'destination.txt').read_text("utf-16-le")
+        self.assertEqual(dest, str(home))
+
+    def test_mixed_install(self):
+        (self.home/"portable.flag").touch()
+        (self.home/"uninstall.exe").touch()
+        self.assertFalse(updates.Updates(self.home,self.root,"bridge-studio.exe").portable)
+        self.assertTrue(updates.Updates(self.home,self.root,"Bridge Studio.exe").portable)
 
     def test_portable(self):
         server = self.stage(True)

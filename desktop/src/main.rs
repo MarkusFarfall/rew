@@ -99,6 +99,7 @@ fn main() {
             };
             let mut child = Command::new(home.join("binaries/engine/engine.exe"))
                 .env("STUDIO_DATA", &data)
+                .env("STUDIO_APP_EXE", std::env::current_exe()?.file_name().unwrap_or_default())
                 .env(
                     "STUDIO_WINDOW",
                     (app.get_webview_window("main").unwrap().hwnd()?.0 as usize).to_string(),

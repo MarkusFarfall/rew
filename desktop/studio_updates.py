@@ -16,7 +16,7 @@ import ssl
 import errno
 import http.client
 
-CURRENT = "5.7.0"
+CURRENT = "5.7.1"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2
@@ -133,17 +133,18 @@ def download(info, folder, progress):
     return target
 
 
-def prepare(pkg, info, home, root):
+def prepare(pkg, info, home, root, *, portable=None):
     check_package(pkg, info)
-    portable = (home / "portable.flag").is_file()
+    if portable is None:
+        portable = (home / "portable.flag").is_file()
     target = pkg
     out = pkg.parent
-    needed = 0 if portable else sum(p.stat().st_size for p in root.rglob("*") if not p.is_symlink() and p.is_file())
+    needed = 0 if portable else info["size"] * 5
     if portable:
         with zipfile.ZipFile(pkg) as archive:
             needed += sum(x.file_size for x in archive.infolist())
     if shutil.disk_usage(out).free < needed + 16 * 1024**2:
-        raise ValueError(f"Недостаточно места для копии Workspace и установки. Нужно около {needed//1048576+17} МиБ в {out}")
+        raise ValueError(f"Недостаточно места для установки. Нужно около {needed//1048576+17} МиБ в {out}")
     if portable:
         with zipfile.ZipFile(pkg) as z:
             if sum(f.file_size for f in z.infolist()) > 1024**3 or any(
@@ -162,23 +163,23 @@ def prepare(pkg, info, home, root):
         # The updater swaps application files only. Workspace and workspace.path stay in place.
         if len(str(home / "binaries/engine/_internal/python313.dll"))>=245:
             raise ValueError("Перенесите Portable в папку с коротким путём")
-    else:
-        shutil.copytree(root, out / "Workspace-backup", symlinks=True)
+    # Both modes use the engine’s SQLite snapshot. Never clone user projects into the installer cache.
     return target
 
 
 class Updates:
-    def __init__(self, home, root):
+    def __init__(self, home, root, executable=""):
         self.home = home
         self.root = root
-        self.portable = (home / "portable.flag").exists()
+        self.portable = (home / "portable.flag").is_file() and not (
+            executable.lower()=="bridge-studio.exe" and (home/"uninstall.exe").is_file())
         self.state = {"state": "idle"}
         self.package = None
         self.lock = threading.Lock()
 
     def status(self):
         with self.lock:
-            return dict(self.state, portable=self.portable, current=CURRENT)
+            return dict(self.state, portable=self.portable, current=CURRENT, home=str(self.home), workspace=str(self.root))
 
     def set(self, **kwargs):
         with self.lock:
@@ -203,25 +204,23 @@ class Updates:
             if action == "check":
                 self.set(**latest(self.portable), checked=int(time.time()))
                 return
-            parent = self.home if self.portable else self.root.parent
-            if self.portable:
-                cache = self.home / "StudioCache" / "portable-update.zip"
-                if cache.resolve() != cache.absolute() or cache.is_symlink():
-                    raise ValueError("Папка обновлений содержит ссылку")
-                cache.parent.mkdir(exist_ok=True)
-                parent = cache.parent
-                if cache.is_file():
-                    try:
-                        check_package(cache, old)
-                    except ValueError:
-                        pass  # Replace a stale download only after verifying the new one.
-                    else:
-                        self.package = cache
-                        self.set(**dict(old, state="ready"))
-                        return
+            parent = self.home / "StudioCache"
+            cache = parent / ("portable-update.zip" if self.portable else "setup-update.exe")
+            if cache.resolve() != cache.absolute() or cache.is_symlink() or parent.is_symlink():
+                raise ValueError("Папка обновлений содержит ссылку")
+            parent.mkdir(exist_ok=True)
+            if cache.is_file():
+                try:
+                    check_package(cache, old)
+                except ValueError:
+                    pass
+                else:
+                    self.package = cache
+                    self.set(**dict(old, state="ready"))
+                    return
             if shutil.disk_usage(parent).free < old["size"] * 2:
                 raise ValueError("Недостаточно места для обновления")
-            folder = Path(tempfile.mkdtemp(prefix=".studio-update-" if self.portable else "Studio-"+old["version"]+"-",dir=parent))
+            folder = Path(tempfile.mkdtemp(prefix=".studio-update-",dir=parent))
             for attempt in range(1,4):
                 try:
                     self.set(**dict(old,state="downloading",received=0,attempt=attempt))
@@ -232,10 +231,9 @@ class Updates:
                         raise
                     (folder/old["name"]).unlink(missing_ok=True)
                     time.sleep(attempt)
-            if self.portable:
-                self.package.replace(cache)
-                self.package = cache
-                folder.rmdir()
+            self.package.replace(cache)
+            self.package = cache
+            folder.rmdir()
             self.set(**dict(old, state="ready"))
             return
         except Exception as exc:
@@ -257,7 +255,7 @@ class Updates:
             raise ValueError("Сначала скачайте обновление")
         try:
             if not self.portable:
-                return prepare(self.package, info, self.home, self.root)
+                return prepare(self.package, info, self.home, self.root, portable=False)
             if not (self.home / "portable.flag").is_file():
                 raise ValueError("Не найден маркер Portable. Перезапустите Studio.")
             # Only stage executable files when installation is actually requested.

@@ -123,14 +123,46 @@ exit $exitCode
 """
 def _plain(p):
     return re.sub(r"^\\\\\?\\", "", str(p))
-def launch_update(target,home=None):
+SETUP = r"""$ErrorActionPreference='Stop'
+$homeDir=$env:STUDIO_ROOT
+$target=$env:STUDIO_TARGET
+foreach($pidToWait in @($env:STUDIO_PARENT,$env:STUDIO_ENGINE)){
+  $proc=Get-Process -Id ([int]$pidToWait) -ErrorAction SilentlyContinue
+  if($proc -and !$proc.WaitForExit(30000)){exit 3}
+}
+try {
+  $stream=[IO.File]::OpenRead($target)
+  $sha=[Security.Cryptography.SHA256]::Create()
+  try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+  finally { $stream.Dispose(); $sha.Dispose() }
+  if($hash -ne $env:STUDIO_HASH){throw 'Installer checksum changed'}
+  # NSIS requires /D= as the last argument, without quotes even with spaces.
+  $si=New-Object System.Diagnostics.ProcessStartInfo
+  $si.UseShellExecute=$false
+  $si.FileName=$target
+  $si.WorkingDirectory=$homeDir
+  $si.Arguments='/P /UPDATE /R /D='+$homeDir
+  $installer=[System.Diagnostics.Process]::Start($si)
+  $installer.WaitForExit()
+  if($installer.ExitCode -ne 0){throw "Setup exit code $($installer.ExitCode)"}
+} catch {
+  $_.Exception.Message | Set-Content -LiteralPath (Join-Path $homeDir 'update-error.txt')
+  exit 1
+}
+"""
+
+def launch_update(target,home,*,portable=True,digest=""):
     target = Path(_plain(target))
-    if home:
-        home = Path(_plain(home))
+    home = Path(_plain(home))
+    if portable:
         if target.parent.parent.parent!=home or not target.parent.parent.name.startswith(".studio-update-"):
             raise ValueError("Обновление должно находиться в папке Studio")
         return powershell(SWAP,STUDIO_TARGET=str(target),STUDIO_ROOT=str(home),STUDIO_PARENT=str(os.getppid()),STUDIO_ENGINE=str(os.getpid()),STUDIO_SWAP_TEST="")
-    powershell("Wait-Process -Id ([int]$env:STUDIO_PARENT) -ErrorAction SilentlyContinue; Start-Process -FilePath $env:STUDIO_TARGET -WorkingDirectory (Split-Path -LiteralPath $env:STUDIO_TARGET)",STUDIO_PARENT=str(os.getppid()),STUDIO_TARGET=str(target))
+    if (target != home/"StudioCache"/"setup-update.exe" or not home.is_absolute()
+            or target.resolve()!=target or not re.fullmatch("sha256:[0-9a-f]{64}",digest)):
+        raise ValueError("Проверьте расположение установщика")
+    return powershell(SETUP,STUDIO_TARGET=str(target),STUDIO_ROOT=str(home),STUDIO_PARENT=str(os.getppid()),
+                      STUDIO_ENGINE=str(os.getpid()),STUDIO_HASH=digest[7:])
 
 def diagnostics(path,name,limit=80):
     with closing(sqlite3.connect(path)) as db:

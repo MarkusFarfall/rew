@@ -321,10 +321,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 5.7.0 · MCP "+(external ? s.version : "12.1")}>
+        <div className="version" title={"Bridge Studio 5.7.1 · MCP "+(external ? s.version : "12.1")}>
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "12.1"}
-          <span>v5.7.0</span>
+          <span>v5.7.1</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>

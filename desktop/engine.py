@@ -69,7 +69,7 @@ DB = ROOT / "projects.sqlite3"
 exchange.prepare(b.EXCHANGE)
 if not storage_error: (ROOT/"Projects").mkdir(exist_ok=True)
 AGENT = Path(os.environ["STUDIO_AGENT"])
-updates=studio_updates.Updates(AGENT.parents[2],ROOT)
+updates=studio_updates.Updates(HOME,ROOT,os.environ.get("STUDIO_APP_EXE",""))
 OLD = Path(os.environ["APPDATA"]) / "mcp-bridge"
 FOLDERS = ("", *exchange.FOLDERS)
 settings = CONFIG / "studio.json"
@@ -693,7 +693,7 @@ def command(q):
         except Exception as exc:
             raise ValueError("Не удалось сделать резервную копию истории. Проверьте базу и свободное место рядом с Workspace.") from exc
         target=updates.install()
-        services.launch_update(target,HOME if updates.portable else None)
+        services.launch_update(target,HOME,portable=updates.portable,digest=updates.status()["digest"])
         return str(target)
     if action=="find_history":
         return history_recovery.discover(ROOT,DEFAULT,HOME,CONFIG,q.get("parent"))

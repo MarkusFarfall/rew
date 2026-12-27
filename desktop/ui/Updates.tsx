@@ -6,6 +6,8 @@ import { call, Status } from "./api";
 type Release = {
   state: string;
   current: string;
+  home?:string;
+  workspace?:string;
   portable: boolean;
   version?: string;
   size?: number;
@@ -81,7 +83,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.7.0"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.7.1"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -124,6 +126,10 @@ export function Updates({
           </button>
         )}
       </div>
+      {(settings || confirm) && info?.home && <div style={{overflowWrap:"anywhere",userSelect:"text"}}>
+        <p>Папка программы · <code>{info.home}</code></p>
+        <p>Рабочие данные · <code>{info.workspace}</code></p>
+      </div>}
       {status === "current" && (
         <p>
           Установлена актуальная версия. Проверено в{" "}
@@ -150,7 +156,7 @@ export function Updates({
             Studio обновит резервную копию истории в StudioHistory рядом с Workspace и перезапустится.{" "}
             {info?.portable
               ? "Studio заменит файлы программы в текущей папке. Рабочие данные и ярлык останутся на месте."
-              : "Откроется установщик Windows."}
+              : "Установщик заменит программу в указанной выше папке. Расположение рабочих данных сохранится."}
           </p>
           <div className="line">
             <button disabled={installing} onClick={() => ask(false)}>
