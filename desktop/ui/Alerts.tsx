@@ -7,6 +7,7 @@ import { call } from "./api";
 import type { useTasks } from "./Desk";
 
 export type Feed = {
+  renders?: {id:string;state:string;done:number;total:number;camera:string}[];
   error: string;
   muted: number;
   runs: { task: string; seconds: number; busy: boolean; warning: string }[];
@@ -371,6 +372,12 @@ export function AgentStatus({
   const recent = feed.events[0];
   return (
     <>
+      {feed.renders?.filter(j=>!compact || !["done","error"].includes(j.state)).map(j=>(
+        <div key={j.id} className={"agent-line "+(["error","stale"].includes(j.state)?"attention":"")}>
+          <span title={j.id}>Blender · {j.state==="done"?"Готово":j.state==="error"?"Ошибка рендера":j.state==="stale"?"Давно нет новых кадров":j.state==="queued"?"Запускается":"Рендер"} · {j.done}/{j.total} {j.camera}</span>
+          <progress aria-label={"Кадры "+j.id} max={j.total} value={j.done} style={{width:100,accentColor:"var(--accent)"}}/>
+        </div>
+      ))}
       {feed.runs.filter(r=>!compact || r.warning).map((r) => (
         <div
           key={r.task}

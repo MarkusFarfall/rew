@@ -28,9 +28,10 @@ def valid(exch: Path, raw):
     if not norm or norm.startswith("/"):
         return None
     group, _, file = norm.rpartition("/")
-    if (group and group not in exchange.FOLDERS) or not exchange.valid(file):
+    try:
+        path = exchange.exchange_path(exch,norm)
+    except (ValueError,OSError):
         return None
-    path = exch / group / file
     try:
         if (
             path.suffix.lower() not in IMAGE_EXTS

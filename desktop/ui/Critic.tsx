@@ -99,7 +99,7 @@ function Picture({ frame, large = false }: { frame: Frame; large?: boolean }) {
     const load = () => {
       const parts = frame.name.split("/");
       call("preview", {
-        group: parts.length === 2 ? parts[0] : "",
+        group: parts.slice(0,-1).join("/"),
         name: leaf(frame.name),
         card: !large,
       })

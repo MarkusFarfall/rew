@@ -39,6 +39,34 @@ def valid(name):
             and not re.fullmatch(r"(?i)con|prn|aux|nul|com\d|lpt\d", name.split(".")[0].rstrip()))
 
 
+def exchange_path(root, name):
+    if not isinstance(name, str):
+        raise ValueError("Expected an exchange-relative path")
+    parts = name.split("/")
+    if len(parts)>8 or (len(parts)>1 and parts[0] not in FOLDERS) or not valid(parts[-1]):
+        raise ValueError("Use renders/shot.jpg or renders/set/shot.jpg (also assets, references, exports)")
+    parent = root
+    for group in parts[:-1]:
+        if not valid(group+".x") or group.endswith((".", " ")):
+            raise ValueError("Invalid exchange directory")
+        parent = parent / group
+        if parent.is_symlink() or not parent.is_dir() or parent.resolve()!=parent.absolute():
+            raise ValueError("Missing or linked exchange directory")
+    return parent / parts[-1]
+
+
+def list_files(root, folder=None, depth=0, *, usage=False):
+    folder = folder or root
+    for entry in folder.iterdir():
+        if entry.is_symlink() or entry.resolve()!=entry.absolute():
+            continue
+        if entry.is_dir() and depth<7 and (depth or entry.name in FOLDERS):
+            if valid(entry.name+".x") and not entry.name.endswith((".", " ")):
+                yield from list_files(root,entry,depth+1,usage=usage)
+        elif entry.is_file() and (usage or (valid(entry.name) and entry.stat().st_nlink==1)):
+            yield entry.relative_to(root).as_posix()
+
+
 def serve(handler, root):
     try:
         h = handler.headers
@@ -50,36 +78,29 @@ def serve(handler, root):
             raise ValueError("invalid range")
         prepare(root)
         base = root
-        directories = [root] + [root / f for f in FOLDERS]
-        if action == "review":
+        if action in ("review","image"):
             import frame_review, json
             if not 0 < size <= 16384:
                 raise ValueError("Invalid image list")
             handler.connection.settimeout(30)
-            return handler._json(200,frame_review.review(base,json.loads(handler.rfile.read(size))))
+            return handler._json(200,(frame_review.review if action=="review" else frame_review.transform)(base,json.loads(handler.rfile.read(size))))
         if action == "list":
             with LOCK:
-                names = sorted(f.relative_to(root).as_posix() for directory in directories for f in directory.iterdir() if valid(f.name)
-                               and f.is_file() and not f.is_symlink() and f.stat().st_nlink == 1)
+                names = sorted(list_files(root))
                 entries = []
                 for item in names[offset:offset+250]:
                     stat = (root / item).stat()
                     entries.append(dict(name=item, bytes=stat.st_size, modified=stat.st_mtime))
-            return handler._json(200, dict(folder=str(root), files=entries, total=len(names)))
-        name = unquote(name)
-        if "/" in name:
-            folder, name = name.split("/",1)
-            if folder not in FOLDERS:
-                raise ValueError("invalid folder")
-            root = base / folder
-        if not valid(name):
-            raise ValueError("use a simple filename with extension")
+            import render_jobs
+            return handler._json(200, dict(folder=str(root), files=entries, total=len(names), renders=render_jobs.recent(root) if not offset else []))
+        requested = exchange_path(base, unquote(name))
+        root, name = requested.parent, requested.name
         handler.connection.settimeout(90)
         data = handler.rfile.read(size)
         if len(data) != size:
             raise ValueError("incomplete chunk")
         with LOCK:
-            root.mkdir(parents=True, exist_ok=True)
+            if root.resolve()!=root.absolute(): raise ValueError("Linked directory")
             path = root / name
             part = root / (name + ".partial~")
             for p in (path, part):
@@ -113,7 +134,7 @@ def serve(handler, root):
                 elif action == "begin":
                     info = dict(offset=length)
                 elif action == "put" and offset == length and length + size <= LIMIT:
-                    if sum(f.stat().st_size for directory in directories for f in directory.iterdir() if f.is_file() and not f.is_symlink()) + size > 16 * 1024**3:
+                    if sum((base/item).stat().st_size for item in list_files(base,usage=True)) + size > 16 * 1024**3:
                         raise ValueError("exchange full")
                     with part.open("ab") as stream:
                         stream.write(data)
@@ -151,9 +172,24 @@ def resilient_transfer(base, token, args, redirect):
 
 def transfer(base, token, args, redirect):
     import json
+    if args[:1] in (["sync"],["get-many"]):
+        if not 3<=len(args)<=102:
+            raise ValueError("file sync LOCAL_DIR renders/a.jpg renders/b.jpg ...")
+        dest=Path(args[1]).resolve()
+        dest.mkdir(parents=True,exist_ok=True)
+        for remote in dict.fromkeys(args[2:]):
+            if any(not valid(x+".x") or x.endswith((".", " ")) for x in remote.split("/")):
+                raise ValueError("Invalid exchange name")
+            target=dest/remote
+            if not target.resolve().is_relative_to(dest) or target.resolve()!=target.absolute():
+                raise ValueError("Invalid sync destination")
+            target.parent.mkdir(parents=True,exist_ok=True)
+            transfer(base,token,["get",remote,str(target)],redirect)
+        return
+    transform=args[:1]==["image"] and len(args)>=4
     browse = args in (["folder"], ["list"])
     review = args[:1]==["review"] and 3<=len(args)<=14
-    if not browse and not review and not (len(args) == 2 and args[0] in ("put", "get", "view", "stat")
+    if not transform and not browse and not review and not (len(args) == 2 and args[0] in ("put", "get", "view", "stat")
                            or len(args) == 3 and args[0] == "get"):
         raise ValueError("file folder | list | view NAME | put LOCAL | get NAME [LOCAL]")
     upload = args[0] == "put"
@@ -179,16 +215,16 @@ def transfer(base, token, args, redirect):
         except urllib.error.HTTPError as error:
             if error.code in (502,503,504,524):
                 raise ConnectionError() from None
-            raise ValueError(f"HTTP {error.code}, use bridge 7.0: " +
+            raise ValueError(f"HTTP {error.code}, exchange: " +
                              error.read(256).decode(errors="replace")) from None
         return raw if action == "read" else json.loads(raw)
 
-    if review:
+    if review or transform:
         import base64
         output=Path(args[1])
         if output.suffix.lower() not in (".jpg",".jpeg"):
             raise ValueError("file review OUT.jpg renders/a.png [renders/b.jpg ...]")
-        result=request("review",data=json.dumps(args[2:],ensure_ascii=False).encode())
+        result=request("image" if transform else "review",data=json.dumps(args[2:],ensure_ascii=False).encode())
         data=base64.b64decode(result["jpeg"],validate=True)
         sha=hashlib.sha256(data).hexdigest()
         if output.exists() and output.is_file() and not output.is_symlink() and digest(output)!=sha:

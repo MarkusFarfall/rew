@@ -1,8 +1,16 @@
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
+import hashlib
+
 root = Path("target/release")
-with ZipFile("release/Bridge-Studio-5.4.2-Portable.zip", "w", ZIP_DEFLATED) as out:
+agent = Path("binaries/agent/mcp-agent-v12.0.zip")
+digest = hashlib.sha256(agent.read_bytes()).hexdigest()
+ui, = Path("web/assets").glob("index-*.js")
+if ui.name.encode() not in (root/"bridge-studio.exe").read_bytes() or digest not in ui.read_text("utf8"):
+    raise RuntimeError("Rebuild Studio UI and EXE with the current agent checksum before packaging")
+
+with ZipFile("release/Bridge-Studio-5.5.0-Portable.zip", "w", ZIP_DEFLATED) as out:
     out.write(root / "bridge-studio.exe", "Bridge Studio/Bridge Studio.exe")
     out.writestr("Bridge Studio/portable.flag", "1")
     out.write("README.md", "Bridge Studio/README.md")
@@ -17,7 +25,6 @@ with ZipFile("release/Bridge-Studio-5.4.2-Portable.zip", "w", ZIP_DEFLATED) as o
             out.write(path, "Bridge Studio/" + path.as_posix())
 
 # Publish alongside both packages for clients without access to api.github.com.
-import hashlib
 import json
 from studio_updates import CURRENT
 assets = []

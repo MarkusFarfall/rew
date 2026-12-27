@@ -2,6 +2,11 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
+  blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
+  project inspect --full [--backend blender|unity]
+  file sync LOCAL_DIR NAME... | image sheet OUT.jpg NAME... | image inspect NAME
+  image crop OUT.jpg NAME X Y WIDTH HEIGHT | image diff OUT.jpg A B | image compare OUT.jpg A B
+  review submit @progress.json NAME... (explicit authorized frames, session mark)
   workflow help | run FILE.json | status ID | resume FILE.json
   unity review NEW.jpg [camera ...] | blender review NEW.jpg
   unity clean | unity restore @one.json
@@ -21,7 +26,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 11.4, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.0, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -225,7 +230,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "11.4"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.0"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -457,8 +462,8 @@ def verify_connection(base: str, token: str) -> None:
             if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
                 sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
             time.sleep(3)
-    if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10|11)(?:[.]\d+)*", str(info.get("version", ""))):
-        raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 11.x.")
+    if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10|11|12)(?:[.]\d+)*", str(info.get("version", ""))):
+        raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 12.x.")
     try:
         ping = json.loads(http_get(f"{base}/ping", token, timeout=15)[1])
     except ValueError:
@@ -593,6 +598,35 @@ def run(cmd: str, args: list[str]) -> None:
             folder=work.request(base,token,dict(op="folder"),NoRedirect)
             result=dict(mode="auto",exchange=folder,project=ntpath.join(ntpath.dirname(folder),"Projects",task),note="Older bridge, default mode")
         return print(json.dumps(result,ensure_ascii=False))
+    if cmd=="review" and args[:1]==["submit"]:
+        if not run_id or not 3<=len(args)<=26:
+            raise ValueError("review submit @progress.json FILE... (1-24 authorized exchange frames)")
+        import exchange,io,contextlib
+        progress=read_arguments(args[1])
+        if not isinstance(progress,dict):raise ValueError("Expected progress object")
+        selected=args[2:]
+        if selected[:1]==["--job"]:
+            import render_jobs
+            if len(selected)!=2 or not render_jobs.JOB.fullmatch(selected[1]):
+                raise ValueError("review submit @progress.json --job job-<16 hex digits>")
+            label=selected[1]
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                exchange.resilient_transfer(base,token,["view","renders/"+label+".json"],NoRedirect)
+            job=json.loads(json.loads(buf.getvalue())["text"])
+            total=job.get("total") if isinstance(job,dict) else None
+            if type(total)!=int or not 1<=total<=24 or job.get("state")!="done" or job.get("id")!=label:
+                raise ValueError("Expected a completed render job")
+            selected=[f"renders/{label}-{n:02d}.png" for n in range(1,total+1)]
+            if job.get("files")!=selected: raise ValueError("Job files do not match")
+        frames={}
+        for name in selected:
+            if Path(name).suffix.lower() not in (".png",".jpg",".jpeg",".webp"):
+                raise ValueError("Expected image")
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                exchange.resilient_transfer(base,token,["stat",name],NoRedirect)
+            frames.setdefault(json.loads(buf.getvalue())["sha"],name)
+        progress["review_frames"]=list(frames.values())
+        cmd,args="session",["mark",json.dumps(progress)]
     if cmd == "session":
         import sessions,work
         if args[:1] in (["mark"],["finish"],["block"]) and len(args)>=2:
@@ -639,6 +673,26 @@ def run(cmd: str, args: list[str]) -> None:
     if cmd == "work":
         import work
         return work.cli(base,token,args,NoRedirect,read_arguments,run_id)
+    if cmd=="image":
+        import exchange, tempfile
+        if args[:1]==["sheet"] and len(args)>14:
+            if len(args)>98:raise ValueError("Split into batches of up to 96 images")
+            output=Path(args[1])
+            for n,i in enumerate(range(2,len(args),12),1):
+                path=output.with_name(output.stem+"-"+str(n)+output.suffix)
+                exchange.resilient_transfer(base,token,["review",str(path),*args[i:i+12]],NoRedirect)
+            return
+        if args[:1] in (["sheet"],["compare"]) and len(args)>=3:
+            cmd,args="file",["review",*args[1:]]
+        elif args[:1] in (["diff"],["crop"]) and len(args)>=3:
+            cmd,args="file",["image",args[1],args[0],*args[2:]]
+        elif args[:1]==["inspect"] and len(args)==2:
+            import io,contextlib
+            with tempfile.TemporaryDirectory() as tmp:
+                with contextlib.redirect_stdout(io.StringIO()) as buf:
+                    exchange.resilient_transfer(base,token,["review",str(Path(tmp)/"image.jpg"),args[1]],NoRedirect)
+                return print(json.dumps(json.loads(buf.getvalue())["frames"][0],ensure_ascii=False))
+        else: raise ValueError("image inspect NAME | sheet/compare OUT.jpg FILE... | diff OUT.jpg A B | crop OUT.jpg NAME X Y W H")
     if cmd == "file":
         import exchange
         try:
@@ -648,6 +702,39 @@ def run(cmd: str, args: list[str]) -> None:
     ws = Workspace(base, token, scope)
     if run_id:
         for client in ws.clients.values():client.run_id=run_id
+
+    full=cmd=="project" and args==["inspect","--full"]
+    if full:
+        args=["inspect"]
+        if run_id:run("session",["handoff","--brief"])
+        run("outputs",[])
+    if (full and scope!="unity") or (cmd=="blender" and args and args[0] in ("render","render-batch","background","jobs","checkpoint","recover")):
+        import render_jobs, exchange, work, secrets, contextlib, io
+        if scope=="unity":raise BridgeError("Blender outside selected scope")
+        op="jobs" if full else args[0]
+        if op in ("jobs","recover"):
+            if op=="jobs" and not full and len(args)==2:
+                if not render_jobs.JOB.fullmatch(args[1]): raise ValueError("Expected job-<16 hex digits>")
+                return exchange.resilient_transfer(base,token,["view","renders/"+args[1]+".json"],NoRedirect)
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                exchange.resilient_transfer(base,token,["list"],NoRedirect)
+            files=[r for line in buf.getvalue().splitlines() for r in json.loads(line)["files"]]
+            files.sort(key=lambda r:-r["modified"])
+            jobs=[f for f in files if re.fullmatch(r"renders/job-[a-f0-9]{16}\.json",f["name"])]
+            print(json.dumps(dict(progress=json.loads(buf.getvalue().splitlines()[0]).get("renders",[]),jobs=jobs[:10],snapshots=[f for f in files if f["name"].endswith(".blend")][:10])))
+            if not full:
+                if op=="recover":
+                    show(ws.blender_code("import bpy;print(bpy.data.filepath,bpy.context.scene.name,len(bpy.context.scene.objects),bpy.data.is_dirty)"))
+                return
+        else:
+            if (op=="render" and len(args)>2) or (op=="checkpoint" and len(args)!=1) or (op=="render-batch" and len(args)<2):
+                raise BridgeError("blender render [CAMERA] | render-batch CAMERA... | checkpoint")
+            folder=work.request(base,token,dict(op="folder"),NoRedirect)
+            label="job-"+secrets.token_hex(8)
+            print("Checkpoint: exports/"+label+".blend. Verify before repeating. Job:",label,flush=True)
+            if not show(ws.blender_code(render_jobs.command(folder,label,args[1:],op!="checkpoint"))):
+                raise BridgeError("Check blender recover and blender jobs before retrying")
+            return
 
     if cmd=="blender" and args[:1]==["review"]:
         import secrets,exchange,work,inspect_blender

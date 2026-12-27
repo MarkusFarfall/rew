@@ -16,7 +16,7 @@ import ssl
 import errno
 import http.client
 
-CURRENT = "5.4.2"
+CURRENT = "5.5.0"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2

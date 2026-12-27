@@ -35,14 +35,8 @@ def review(root, names):
         for index, name in enumerate(names):
             if not isinstance(name, str):
                 raise ValueError("Invalid image name")
-            group, _, file = name.rpartition("/")
-            if (
-                (group and group not in exchange.FOLDERS)
-                or name.startswith("/")
-                or not exchange.valid(file)
-            ):
-                raise ValueError("Invalid exchange image path")
-            path = root / group / file
+            path = exchange.exchange_path(root,name)
+            file = path.name
             if (
                 path.resolve() != path.absolute()
                 or not path.is_file()
@@ -106,3 +100,40 @@ def review(root, names):
         buf = io.BytesIO()
         sheet.save(buf, "JPEG", quality=87)
         return dict(frames=results, jpeg=base64.b64encode(buf.getvalue()).decode())
+
+
+def transform(root,args):
+    import exchange
+    try:
+        from PIL import Image, ImageChops, ImageOps, ImageStat
+    except ImportError:
+        raise ValueError("Install Pillow on the bridge PC or use Studio") from None
+    if not isinstance(args,list) or not all(isinstance(x,str) for x in args) or not (
+        (args[:1]==["crop"] and len(args)==6) or (args[:1]==["diff"] and len(args)==3)):
+        raise ValueError("image crop OUT.jpg FILE X Y WIDTH HEIGHT | image diff OUT.jpg A B")
+    def load(name):
+        path=exchange.exchange_path(root,name)
+        if not path.is_file() or path.resolve()!=path.absolute() or path.stat().st_nlink!=1 or path.stat().st_size>32*1024**2:
+            raise ValueError("Expected exchange image up to 32 MiB")
+        with Image.open(path,formats=["PNG","JPEG","WEBP"]) as im:
+            if im.width*im.height>20000000:
+                raise ValueError("Image exceeds 20 MP")
+            return ImageOps.exif_transpose(im).convert("RGB")
+    with REVIEW_LOCK:
+        im=load(args[1])
+        row=dict(size=list(im.size),name=args[1])
+        if args[0]=="crop":
+            x,y,w,h=map(int,args[2:])
+            if min(x,y)<0 or min(w,h)<1 or x+w>im.width or y+h>im.height:
+                raise ValueError("Crop outside image")
+            im=im.crop((x,y,x+w,y+h))
+        else:
+            other=load(args[2])
+            if im.size!=other.size:
+                raise ValueError("Diff requires matching dimensions")
+            im=ImageChops.difference(im,other)
+            row.update(other=args[2],mean_rgb_difference=ImageStat.Stat(im).mean,changed_box=im.getbbox())
+        im.thumbnail((1600,1600))
+        out=io.BytesIO()
+        im.save(out,"JPEG",quality=88)
+        return dict(jpeg=base64.b64encode(out.getvalue()).decode(),frames=[row])

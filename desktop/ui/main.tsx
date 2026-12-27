@@ -305,10 +305,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 5.4.2 · MCP "+(external ? s.version : "11.4")}>
+        <div className="version" title={"Bridge Studio 5.5.0 · MCP "+(external ? s.version : "12.0")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "11.4"}
-          <span>v5.4.2</span>
+          MCP Bridge {external ? s.version : "12.0"}
+          <span>v5.5.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -529,7 +529,7 @@ function App() {
             source={source}
             unlink={() => link(undefined)}
             connected={ready}
-            canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10|11)\./))}
+            canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10|11|12)\./))}
             manual={() => setManual(true)}
             archive={() =>
               call("open", { group: "agent" }).catch((e) => say(String(e)))

@@ -45,7 +45,7 @@ CONFIG = Path(
 )
 os.environ.update(MCP_BRIDGE_HOME=str(CONFIG), MCP_BRIDGE_NO_CLIPBOARD="1")
 import bridge_proxy as b
-import mcp, exchange, work, trace_feed
+import mcp, exchange, work, trace_feed, render_jobs
 
 if "--host" not in sys.argv:
     os.environ["STUDIO_PROBE"] = secrets.token_hex(16)
@@ -339,7 +339,7 @@ def stop():
 
 def journal(op, name=None, rev=None):
     if legacy:
-        if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.")):
+        if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.","12.")):
             raise ValueError(
                 "Для журнала проектов нужен мост 7.0. Закройте старое окно моста и нажмите «Запустить мост»."
             )
@@ -357,7 +357,7 @@ def journal(op, name=None, rev=None):
 def shared():
     if not legacy:
         return b.EXCHANGE
-    if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.")):
+    if not str(state.get("version", "")).startswith(("7.","8.","9.","10.","11.","12.")):
         raise ValueError("Для обмена файлами запустите мост из Bridge Studio")
     path = Path(journal("folder"))
     if (
@@ -408,10 +408,9 @@ def preview(q):
     from PIL import Image, ImageOps
 
     name = q["name"]
-    if not exchange.valid(name):
-        raise ValueError("Файл недоступен")
-    f = folder(q["group"]) / name
-    if f.is_symlink() or f.stat().st_nlink != 1:
+    group=q["group"]
+    f = exchange.exchange_path(shared(), group+"/"+name if group else name)
+    if f.is_symlink() or not f.is_file() or f.resolve()!=f.absolute() or f.stat().st_nlink != 1:
         raise ValueError("Ссылка недоступна")
     if f.suffix.lower() in (".glb", ".gltf", ".mp4", ".webm"):
         if f.stat().st_size > 16 * 1024**2:
@@ -741,7 +740,7 @@ def command(q):
             state.update(editors={}, checking=False, address="")
         return dict(
             **state,
-            monitor=alerts.status(),
+            monitor=dict(alerts.status(),renders=render_jobs.recent(b.EXCHANGE)),
             active=active(),
             legacy=legacy,
             options=options(),
@@ -761,7 +760,7 @@ def command(q):
     if action == "task":
         conn=line()
         if q["spec"].get("history"):
-            if legacy and not str(state.get("version","")).startswith(("8.","9.","10.","11.")):
+            if legacy and not str(state.get("version","")).startswith(("8.","9.","10.","11.","12.")):
                 raise ValueError("Для истории запустите Bridge 8")
             work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
         return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))

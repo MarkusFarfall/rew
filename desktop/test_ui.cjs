@@ -30,7 +30,7 @@ async function check(browser) {
           active:true,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
-          monitor:{events:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
+          monitor:{events:[],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
         };
         case "projects": case "activity": return tasks;
         case "dialog": return {
@@ -96,6 +96,12 @@ async function check(browser) {
   await page.getByText("Подбор завершён",{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.plan.model),"glm-5.3-flash");
   assert.equal(requests.length,0);
+  await page.evaluate(()=>window.render=true);
+  const render=page.getByRole("progressbar",{name:"Кадры job-0123456789abcdef"});
+  await render.waitFor();
+  assert.equal(await render.getAttribute("value"),"8");
+  assert.equal(await render.getAttribute("max"),"17");
+  await page.evaluate(()=>window.render=false);
   await click("Настроить API ↗",page.locator(".nt-planner"));
   await page.locator(".api-page").waitFor();
   assert(!/GLM 5\.4|GPT-6 Luna|GLM 5\.3(?! Flash)/.test(await page.locator(".api-page").innerText()));
