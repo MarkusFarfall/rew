@@ -1,0 +1,97 @@
+"""Local metadata only. No arbitrary editor paths, no changes to checkpoint revisions."""
+from contextlib import closing
+import os
+from pathlib import Path
+import re
+import sqlite3
+import time
+
+import output_policy
+
+EXT = set(".blend .fbx .glb .gltf .obj .usd .usdz .stl .unity .prefab .cs .py .shader .mat .anim .controller .png .jpg .jpeg .webp .exr .mp4 .mov .webm .wav .ogg .zip .pdf .md".split())
+SKIP = {"library","logs","obj","temp","node_modules","__pycache__","packages","cache"}
+
+
+def inspect(root, task, base, jobs):
+    # Scan only the dedicated directory. Never walk a common project parent or all of exchange.
+    if not re.fullmatch(r"[\w-]{1,80}", task):
+        return
+    paths = []
+    for (label,) in jobs:
+        if re.fullmatch("job-[a-f0-9]{16}", label):
+            paths.append(root/"exchange"/"exports"/(label+".blend"))
+    stack = [(base/task,0)] if base else []
+    remaining = 2500
+    while stack and remaining > 0:
+        folder, depth = stack.pop()
+        try:
+            if folder.resolve()!=folder.absolute() or not folder.is_dir():
+                continue
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    remaining -= 1
+                    if remaining < 0:
+                        break
+                    if e.name.startswith((".", "~")) or e.is_symlink():
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        if depth < 5 and e.name.casefold() not in SKIP:
+                            stack.append((Path(e.path), depth+1))
+                    elif Path(e.name).suffix.lower() in EXT:
+                        paths.append(Path(e.path))
+        except (OSError, RuntimeError):
+            continue
+    for path in paths:
+        try:
+            if len(str(path))>1024 or path.resolve()!=path.absolute() or not path.is_file():
+                continue
+            stat=path.stat()
+            if stat.st_nlink==1 and stat.st_size:
+                yield str(path),stat.st_size,stat.st_mtime_ns
+        except (OSError,RuntimeError):
+            continue
+
+
+def scan(path, root, previous):
+    settings=output_policy.status(root)
+    base=None if settings.get("error") else Path(settings["base"])
+    current={}
+    with closing(sqlite3.connect(path,timeout=2)) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS file_observations (
+            task TEXT, path TEXT, bytes INTEGER, modified INTEGER, PRIMARY KEY(task,path))""")
+        tasks=db.execute("""SELECT r.task, max(r.started) FROM runs r
+            WHERE (SELECT state FROM revisions WHERE project=r.task ORDER BY rev DESC LIMIT 1)='active'
+            GROUP BY r.task ORDER BY max(r.started) DESC LIMIT 12""").fetchall()
+        for task,started in tasks:
+            jobs=db.execute("SELECT label FROM task_renders WHERE task=? ORDER BY created DESC LIMIT 12",(task,)).fetchall()
+            files=set(sorted(inspect(root,task,base,jobs),key=lambda f:-f[2])[:64])
+            current[task]=files
+            stable=files.intersection(previous.get(task,()))
+            if not stable:
+                continue
+            known=set(db.execute("SELECT path,bytes,modified FROM file_observations WHERE task=?",(task,)))
+            stable.difference_update(known)
+            if not stable:
+                continue
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM runs WHERE task=? AND started=?",(task,started)).fetchone():
+                    continue
+                db.executemany("""INSERT INTO file_observations VALUES(?,?,?,?)
+                    ON CONFLICT(task,path) DO UPDATE SET bytes=excluded.bytes,modified=excluded.modified
+                    WHERE bytes<>excluded.bytes OR modified<>excluded.modified""",
+                    [(task,*f) for f in stable])
+                db.execute("""DELETE FROM file_observations WHERE task=? AND rowid NOT IN
+                    (SELECT rowid FROM file_observations WHERE task=? ORDER BY modified DESC LIMIT 64)""",(task,task))
+    return current
+
+
+def monitor(path,root):
+    previous={}
+    while True:
+        try:
+            if path.is_file():
+                previous=scan(path,root,previous)
+        except (sqlite3.Error,OSError,RuntimeError,ValueError):
+            previous={}
+        time.sleep(12)

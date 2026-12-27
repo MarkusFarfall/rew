@@ -309,6 +309,8 @@ export function Critic({
   const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)),
     resolved = remarks.filter((r) => !pending.includes(r));
   const latest = history.find((h) => !["pending", "running"].includes(h.state));
+  const canRetry = latest?.state === "error" && latest.frames > 0 &&
+    latest.names.every(name => state.frames.some(f => f.role === "result" && f.name === name && f.selected));
   const idle = state.idle;
   const exhausted = state.spent >= p.budget;
   function issue(r: Issue) {
@@ -514,7 +516,7 @@ export function Critic({
               : "Отправка только по кнопке проверки."}
         </small>
         {!off && (
-          <div className="cr-line cr-state">
+          <div className="cr-line cr-state" data-failed={!status.busy && latest?.state === "error"}>
             {status.busy ? <LoaderCircle className="cr-spin" /> : <i />}
             <b>{status.text}</b>
             {!!pending.length&&<button onClick={()=>listRef.current?.scrollIntoView({block:"start"})}>К замечаниям · {pending.length} ↓</button>}
@@ -539,6 +541,12 @@ export function Critic({
             {error ||
               (offline ? "Связь со Studio потеряна. Повторяем…" : status.error)}
           </p>
+        )}
+        {!off && !status.busy && canRetry && latest && (
+          <button disabled={busy || !hasKey || exhausted || offline}
+            onClick={() => act({check: true, retry: latest.id})}>
+            Повторить только эту проверку · {latest.frames} · платно
+          </button>
         )}
       </section>
       <section className="cr-board">

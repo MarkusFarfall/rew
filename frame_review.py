@@ -52,8 +52,10 @@ def review(root, names):
                     io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]
                 ) as im:
                     pixels += im.width * im.height
-                    if im.width * im.height > 20000000 or pixels > 80000000:
-                        raise ValueError("Split review into smaller images or groups")
+                    if im.width * im.height > 20000000:
+                        raise ValueError(f"{file} exceeds 20 MP. Use a smaller preview or file get for the original.")
+                    if pixels > 80000000:
+                        raise ValueError(f"Sheet exceeds 80 MP. Split after image {index} and request the remaining images separately.")
                     image = ImageOps.exif_transpose(im)
             except (Image.DecompressionBombError, OSError) as exc:
                 raise ValueError("Cannot decode " + file) from exc

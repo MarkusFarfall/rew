@@ -102,6 +102,10 @@
   color: var(--accent);
   font-size: 13px;
 }
+.cr-state[data-failed="true"] {
+  color: #ffbc72;
+  background: rgba(246, 164, 66, .09);
+}
 .cr-state i {
   width: 7px;
   height: 7px;

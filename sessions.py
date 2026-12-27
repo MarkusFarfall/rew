@@ -12,6 +12,9 @@ SCHEMA = dialog.SCHEMA + """
 CREATE TABLE IF NOT EXISTS runs (
  id TEXT PRIMARY KEY, task TEXT NOT NULL, started INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS task_runs ON runs(task,started);
+CREATE TABLE IF NOT EXISTS task_renders (
+ label TEXT PRIMARY KEY, task TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS task_job ON task_renders(task,created);
 CREATE TABLE IF NOT EXISTS receipts (
  id INTEGER PRIMARY KEY, run TEXT NOT NULL, tool TEXT NOT NULL,
  started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);
@@ -32,6 +35,34 @@ def latest(db, name, rev=None):
         "SELECT rev,body FROM revisions WHERE project=? AND (? IS NULL OR rev=?) ORDER BY rev DESC LIMIT 1",
         (name, rev, rev),
     ).fetchone()
+
+
+def track_render(journal, run, label):
+    """Record intent before calling Blender. This is not a success receipt."""
+    require(isinstance(label,str) and re.fullmatch(r"job-[a-f0-9]{16}",label),"bad job ID")
+    with closing(sqlite3.connect(journal.path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT task FROM runs WHERE id=?", (run,)).fetchone()
+        require(row and db.execute("SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1",
+                                  row).fetchone()[0] == run, "Session changed. Resume before rendering.")
+        require(db.execute("SELECT state FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 1",row).fetchone()[0]=="active","session closed")
+        db.execute("INSERT OR IGNORE INTO task_renders VALUES(?,?,?)", (label,row[0],time.time_ns()))
+        require(db.execute("SELECT task FROM task_renders WHERE label=?", (label,)).fetchone()==row,"Job ID already used")
+
+
+def recovery(db, name):
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('task_renders','file_observations')")}
+    jobs = []
+    files = []
+    if "task_renders" in tables:
+        jobs = [r[0] for r in db.execute("SELECT label FROM task_renders WHERE task=? ORDER BY created DESC LIMIT 6",(name,))]
+    if "file_observations" in tables:
+        files = [dict(r) for r in db.execute(
+            "SELECT path,bytes,modified FROM file_observations WHERE task=? ORDER BY modified DESC LIMIT 24", (name,))]
+    if jobs or files:
+        return dict(files=files,render_ids=jobs,
+                    note="Observed files may be incomplete. Check paths and timestamps. Inspect blender jobs ID before retrying. IDs include attempted snapshots.")
+    return None
 
 
 def overview(db, name, run=None):
@@ -67,6 +98,9 @@ def handoff(db,name):
     pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
     # Only share task-level notes. Never export private questions or API settings.
     memory={}
+    observed = recovery(db, name)
+    if observed:
+        memory["recovery"] = observed
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='companion'").fetchone():
         note=db.execute("SELECT priority FROM companion WHERE task=?",(name,)).fetchone()
         if note and note[0]:memory["priority"]=note[0]
@@ -101,7 +135,9 @@ def dispatch(db, name, q):
         if STUDIO_APPROVAL and q.get("critic_rev"):
             import critic
             return critic.result(db,name,q["critic_rev"])
-        return overview(db, name)
+        result = overview(db, name)
+        result["recovery"] = recovery(db, name)
+        return result
     spec = q.get("spec")
     if op in ("prepare", "begin"):
         require(
@@ -224,6 +260,7 @@ def dispatch(db, name, q):
     data.pop("review_frames",None)
     if STUDIO_APPROVAL and op in ("mark","finish"):
         import critic
+        data.pop("review_frames", None)
         if isinstance(update.get("review_frames"),list):data["review_frames"]=update["review_frames"][:60]
         review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
     body = json.dumps(data)
@@ -377,25 +414,26 @@ def cli(args, path, send, read):
             elif q["op"] == "mark":
                 response["next_action"] = "Continue the user task. A checkpoint or visual verdict is not completion."
     if review:
-        if review["state"]=="pending":
+        if review["state"]=="pending" and q["op"]!="finish":
+            review = dict(state="pending", background=True, revision=response["rev"],
+                          answer="Saved. Continue independent work now. Read session inbox before reporting. Do not resubmit these frames.")
+        elif review["state"]=="pending":
             print("Studio saved checkpoint. Waiting for critic (bounded).",flush=True,file=__import__("sys").stderr)
-            final=q["op"]=="finish"
-            deadline=time.monotonic()+(165 if final else min(22,review.get("wait",15)))
+            deadline=time.monotonic()+165
             poll=1.5
             while time.monotonic()+4.5<deadline:
                 time.sleep(min(poll, max(0,deadline-time.monotonic()-1)))
-                if final: poll=min(6,poll+1)
+                poll=min(6,poll+1)
                 try: result=send(dict(op="summary",id=q["id"],critic_rev=response["rev"]))
                 except (ConnectionError,TimeoutError,OSError):
-                    if final: continue
-                    break
+                    continue
                 except Exception:break
                 if result.get("state") not in ("pending","running"):
                     review=result
                     break
             if review["state"]=="pending": review=dict(state="timeout",answer="Verdict not confirmed. Continue independent checks, check session inbox before reporting, disclose pending review. Do not submit duplicate frames.")
         response["critic"]=review
-        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new review_frames. Never wait for the critic."
+        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new review_frames. Never idle or repeatedly poll."
         if review.get("remarks") or review.get("state") == "fix":
             response["next_action"] = "Inspect evidence. Repair confirmed issues within scope and verify with fresh frames. Continue remaining user work."
     if requested:

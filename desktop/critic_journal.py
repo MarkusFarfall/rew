@@ -23,6 +23,7 @@ EXTRA = dict(
         "review_model TEXT DEFAULT ''",
         "started_at REAL",
         "elapsed_ms INTEGER",
+        "notified INTEGER DEFAULT 1",
         "summary TEXT DEFAULT ''",
         "note TEXT DEFAULT ''",
     ),

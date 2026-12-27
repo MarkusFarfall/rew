@@ -113,6 +113,10 @@ def response_timeout(body, default):
     return min(150, default + 20 * max(0, sheets - 1))
 
 
+class ModelResponseError(ValueError):
+    """A safe diagnostic without provider text, request data or credentials."""
+
+
 def request(key,body):
     if callable(key):
         return key(body)
@@ -122,10 +126,22 @@ def request(key,body):
             {"Content-Type":"application/json","Authorization":"Bearer "+key})
         with nyx_network.generation(req,response_timeout(body,60)) as r:
             data=json.loads(r.read(512000))
+        choices = data.get("choices") if isinstance(data, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ModelResponseError("Nyxos не вернул ни одного варианта ответа")
         usage=data.get("usage") or {}
-        text=data["choices"][0]["message"]["content"]
+        choice = choices[0]
+        message = choice.get("message")
+        text = message.get("content") if isinstance(message, dict) else None
+        if isinstance(text, list):
+            text = "\n".join(b["text"] for b in text if isinstance(b, dict)
+                             and b.get("type") in ("text", "output_text") and isinstance(b.get("text"), str))
         if not isinstance(text,str) or not text.strip():
-            raise ValueError("Empty model response")
+            if choice.get("finish_reason") == "length":
+                raise ModelResponseError("Лимит ответа исчерпан до выдачи результата. Выберите меньше кадров")
+            if choice.get("finish_reason") == "content_filter":
+                raise ModelResponseError("Провайдер отфильтровал ответ модели")
+            raise ModelResponseError("Nyxos вернул пустой ответ модели")
         check_client(text)
         return {"content":[{"type":"text","text":text}],
                 "usage":{"input_tokens":usage.get("prompt_tokens"),"output_tokens":usage.get("completion_tokens")}}

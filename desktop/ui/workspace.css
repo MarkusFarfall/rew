@@ -321,3 +321,10 @@ header {
 .agent-line {padding:8px 16px;border-left:3px solid var(--accent);background:var(--card);border-radius:8px;font-size:13px}
 .agent-line.attention {border-left-color:#ed9d52}
 .agent-line>:first-child {flex:1}
+
+.saved-progress { border:1px solid var(--border); padding:12px 14px; border-radius:12px; margin:12px 0; background:var(--tint); }
+.saved-progress summary { cursor:pointer; color:var(--accent); font-size:13px; font-weight:600; }
+.saved-progress .line { flex-wrap:wrap; gap:6px; }
+.saved-progress .output-paths { max-height:48vh; overflow:auto; margin-bottom:0; }
+.saved-progress .output-file small { display:block; margin-top:4px; }
+.saved-progress .line button { min-height:30px; font-size:12px; }

@@ -33,6 +33,15 @@ async function check(browser) {
           monitor:{events:[],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
         };
         case "projects": case "activity": return tasks;
+        case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
+        case "critic": {
+          if(q.check)window.retryRequest=q;
+          const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
+          return {prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true},active:true,
+            selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
+            status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
+            history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
+        }
         case "dialog": return {
           id:project, data:{state:"active",task:"Тест",spec:{history:true}},
           continuity:{total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
@@ -128,6 +137,15 @@ async function check(browser) {
   await page.getByText("Пауза · продолжение готово",{exact:true}).waitFor();
   const visible=await page.locator(".continuity-actions").evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom);
   assert(visible,"Continuation buttons clipped");
+  await click("Файлы", page.locator(".dm-tabs"));
+  await page.locator(".saved-progress summary").click();
+  await page.getByText("D:\\Work\\scene.blend",{exact:true}).waitFor();
+  await page.locator(".saved-progress").getByText("scene.blend",{exact:true}).waitFor();
+  await click("Критик",page.locator(".dm-tabs"));
+  await page.locator('.cr-state[data-failed="true"]').waitFor();
+  await click("Повторить только эту проверку · 16 · платно");
+  assert.equal(await page.evaluate(()=>window.retryRequest?.retry),123);
+  await click("Диалог",page.locator(".dm-tabs"));
   await click("Сверить пункты");
   await page.getByText("r2 · Проверить окно",{exact:true}).waitFor();
   await click("Диалог",page.locator(".dm-tabs"));

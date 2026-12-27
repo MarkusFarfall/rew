@@ -23,7 +23,7 @@ class Bridge12(unittest.TestCase):
         self.runfile = self.root/".bound"
 
     def test_final_wait_and_timeout(self):
-        for op, ready, expected in [("finish",40,"fix"),("finish",300,"timeout"),("mark",40,"timeout")]:
+        for op, ready, expected in [("finish",40,"fix"),("finish",300,"timeout"),("mark",40,"pending")]:
             self.runfile.write_text(json.dumps(dict(id="demo",run="a"*32,rev=1)))
             clock=[0]
             def send(q):
@@ -34,7 +34,7 @@ class Bridge12(unittest.TestCase):
             with patch.object(sessions.time,"monotonic",lambda:clock[0]),patch.object(sessions.time,"sleep",lambda secs:clock.__setitem__(0,clock[0]+secs)),redirect_stdout(out):
                 sessions.cli([op,"{}"], self.runfile, send, json.loads)
             self.assertEqual(json.loads(out.getvalue())["critic"]["state"],expected)
-            self.assertLessEqual(clock[0],165 if op=="finish" else 22)
+            self.assertLessEqual(clock[0],165 if op=="finish" else 0)
 
     def test_nested(self):
         from PIL import Image
@@ -82,5 +82,20 @@ class Bridge12(unittest.TestCase):
                     (self.root/"renders"/(job+".json")).write_text(json.dumps(dict(id=job,state="done",files=outputs,total=2)))
                     run("review","submit","{}","--job",job)
                     self.assertEqual(json.loads(cli.call_args.args[0][1])["review_frames"],outputs)
+                    cli.reset_mock()
+                    progress=json.dumps(dict(verified="ready",next="inspect"))
+                    args=["proof",str(dest/"qa"),"--job",job,"--wait","0","--submit",progress]
+                    report=json.loads(run("blender",*args))
+                    self.assertTrue(Path(report["sheets"][0]["path"]).is_file())
+                    self.assertEqual(json.loads(cli.call_args.args[0][1])["review_frames"],outputs)
+                    cli.reset_mock()
+                    for state in ("running","error"):
+                        (self.root/"renders"/(job+".json")).write_text(json.dumps(dict(id=job,state=state,files=outputs[:1],total=2)))
+                        self.assertEqual(json.loads(run("blender",*args))["done"],1)
+                        cli.assert_not_called()
+                    (self.root/"renders"/(job+".json")).write_text(json.dumps(dict(id=job,state="done",files=names,total=2)))
+                    with self.assertRaises(ValueError):
+                        run("blender",*args)
+                    cli.assert_not_called()
             finally:
                 srv.shutdown()

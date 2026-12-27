@@ -213,7 +213,9 @@ def transfer(base, token, args, redirect):
             with urllib.request.build_opener(redirect()).open(req, timeout=180) as response:
                 raw = response.read(CHUNK + 1)
         except urllib.error.HTTPError as error:
-            if error.code in (502,503,504,524):
+            if error.code in (502,503,504,524) or (
+                error.code == 530 and action in ("list","stat","read","preview","image","review")
+            ):
                 raise ConnectionError() from None
             raise ValueError(f"HTTP {error.code}, exchange: " +
                              error.read(256).decode(errors="replace")) from None
@@ -224,6 +226,8 @@ def transfer(base, token, args, redirect):
         output=Path(args[1])
         if output.suffix.lower() not in (".jpg",".jpeg"):
             raise ValueError("file review OUT.jpg renders/a.png [renders/b.jpg ...]")
+        if review and any("*" in n or "?" in n for n in args[2:]):
+            raise ValueError("Remote wildcards cannot be expanded by the local shell. Use file list, then image sheet OUT.jpg with exact exchange paths.")
         result=request("image" if transform else "review",data=json.dumps(args[2:],ensure_ascii=False).encode())
         data=base64.b64decode(result["jpeg"],validate=True)
         sha=hashlib.sha256(data).hexdigest()
@@ -231,8 +235,7 @@ def transfer(base, token, args, redirect):
             output=output.with_name(output.stem+"-"+sha[:12]+output.suffix)
         if output.is_symlink() or (output.exists() and (not output.is_file() or digest(output)!=sha)):
             raise ValueError("Sheet destination occupied, choose a fresh local path")
-        if not output.parent.is_dir():
-            raise ValueError("Create the local output directory before file review")
+        output.parent.mkdir(parents=True, exist_ok=True)
         if not output.exists():
             with output.open("xb") as f: f.write(data)
         return print(json.dumps(dict(sheet=str(output.resolve()),sha256=sha,frames=result["frames"]),ensure_ascii=False))

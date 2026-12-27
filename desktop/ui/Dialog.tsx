@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { useLayoutEffect } from "react";
 import type { Feed } from "./Alerts";
-import { ProjectFiles } from "./ProjectFiles";
+import { ProjectFiles, Recovery } from "./ProjectFiles";
 import { Attachments } from "./Attachments";
 import { useEffect, useState, useRef } from "react";
 import { FrameReview } from "./FrameReview";
@@ -1234,7 +1234,7 @@ export default function Dialog({
             ) : tab === "Диагностика" ? (
               <Diagnostics task={t} />
             ) : tab === "Файлы" ? (
-              <ProjectFiles task={id} value={t.data.files || []} />
+              <><Recovery key={id} task={id} live /><ProjectFiles task={id} value={t.data.files || []} /></>
             ) : tab === "Превью" ? (
               <>
                 <FrameReview

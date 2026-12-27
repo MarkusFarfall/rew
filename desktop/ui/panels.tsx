@@ -1,5 +1,5 @@
 import {Resume} from "./Resume"
-import { ProjectFiles } from "./ProjectFiles";
+import { ProjectFiles, Recovery } from "./ProjectFiles";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   MessageCircle, Layers3, ArrowDownWideNarrow,
@@ -576,6 +576,7 @@ export function LibraryPage({
                     Продолжение берёт последнюю версию. Новая задача использует
                     выбранную версию отдельно.
                   </p>
+                  {detail.rev === detail.history?.[0]?.rev && <Recovery key={detail.project} task={detail.project} />}
                   {!!detail.recent?.length && (
                     <details>
                       <summary>

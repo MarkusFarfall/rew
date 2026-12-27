@@ -269,11 +269,11 @@ export default function App() {
       <header className="topbar" data-profiles={!simple}>
         <div className="brand">
           <span className="brand-icon">{icons.logo}</span>
-          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 12.0</span></div>
+          <div><div className="brand-title">Мастерская промтов</div><span className="brand-sub">MCP Bridge Kit 12.1</span></div>
         </div>
         <div className="topbar-actions">
-          <button className="kit-link" title="Скачать Studio или ZIP" aria-label="Скачать MCP 12.0" onClick={()=>openGuide(true)}>
-            {icons.download}<span>Скачать MCP 12.0</span>
+          <button className="kit-link" title="Скачать Studio или ZIP" aria-label="Скачать MCP 12.1" onClick={()=>openGuide(true)}>
+            {icons.download}<span>Скачать MCP 12.1</span>
           </button>
           {!simple&&<button className="kit-link task-return" title="Вернуться к описанию задачи" onClick={()=>setSimple(true)}>← К задаче</button>}
           {!simple&&<><Button className="tool-btn" onClick={saveSettings} title="Сохранить настройки в браузере" aria-label="Сохранить настройки">{icons.disk}<span>Сохранить</span></Button>
@@ -288,7 +288,7 @@ export default function App() {
       </header>
       <div className="nt-scroll" hidden={!simple}>
         <NewTask en={lang==="en"} connected={!!connection.trim()} canRemember={!!connection.trim()} connection={connection} setConnection={changeConnection}
-          manual={()=>{setSimple(false);setTab("home");setExpanded(false)}} archive={()=>{const a=document.createElement("a");a.href=agentData;a.download="mcp-agent-v12.0.zip";a.click()}}
+          manual={()=>{setSimple(false);setTab("home");setExpanded(false)}} archive={()=>{const a=document.createElement("a");a.href=agentData;a.download="mcp-agent-v12.1.zip";a.click()}}
           submit={async text=>{if(!await copyText(text))throw Error("Буфер обмена недоступен. Разрешите копирование в браузере.")}}/>
       </div>
       {!simple&&<><main className="workspace" data-mobile-tab={tab}>
@@ -454,7 +454,7 @@ export default function App() {
                       <summary>Архив для агента</summary>
                       <input className="field" aria-label="Ссылка на архив" value={options.kitUrl} onChange={e => set("kitUrl", e.target.value)} />
                       <p className="mcp-sub">Ссылка Filebin действует до 01.01.2027, 11:00 UTC. Если агент не может скачать ZIP, приложи его к чату.</p>
-                      <a className="kit-link" href={agentData} download="mcp-agent-v12.0.zip">{icons.download} ZIP для агента 12.0</a>
+                      <a className="kit-link" href={agentData} download="mcp-agent-v12.1.zip">{icons.download} ZIP для агента 12.1</a>
                     </details>
                   </div>
                 </div>
@@ -537,10 +537,10 @@ export default function App() {
         {downloads?<div className="kit-options">
           <a className="kit-link" href="https://github.com/MarkusFarfall/rew/releases/latest" target="_blank" rel="noopener noreferrer">{icons.download} Bridge Studio · Windows x64</a>
           <p className="mcp-sub">Приложение с генератором промтов, проектами и обменом файлами. Выбери Setup или распакуй Portable и открой Bridge Studio.exe. Для скачивания нужен доступ к репозиторию на GitHub. Комплект со START.bat ниже работает отдельно.</p>
-          <a className="kit-link" href={agentData} download="mcp-agent-v12.0.zip">{icons.download} Для агента · 12.0</a>
+          <a className="kit-link" href={agentData} download="mcp-agent-v12.1.zip">{icons.download} Для агента · 12.1</a>
           <p className="mcp-sub">Клиент Python и 120 скиллов. Приложи к чату, если агент не может скачать архив по ссылке из промта.</p>
-          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v12.0.zip">{icons.download} Для ПК · Windows</a>
-          <p className="mcp-sub">Полный комплект со START.bat. Для сохранения прогресса между чатами распакуй 12.0 в новую папку, останови старый мост и запусти новый START.bat. Рядом со START.bat появятся папка exchange и журнал projects.sqlite3. Они доступны агентам с токеном. Для продолжения в новом чате укажи ID проекта и актуальное подключение.</p>
+          <a className="kit-link" href={kitData} download="mcp-bridge-kit-v12.1.zip">{icons.download} Для ПК · Windows</a>
+          <p className="mcp-sub">Полный комплект со START.bat. Для сохранения прогресса между чатами распакуй 12.1 в новую папку, останови старый мост и запусти новый START.bat. Рядом со START.bat появятся папка exchange и журнал projects.sqlite3. Они доступны агентам с токеном. Для продолжения в новом чате укажи ID проекта и актуальное подключение.</p>
         </div>:<Guide />}
       </dialog>
       <div role="status" className={toast ? "toast show" : "toast"}>{toast && <span className="toast-dot" />}{toast}</div>

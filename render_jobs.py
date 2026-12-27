@@ -116,3 +116,50 @@ def recent(root):
             except (OSError,ValueError):continue
     except OSError:pass
     return jobs
+
+
+def collect(label, dest, transfer, wait=45, originals=False):
+    """Poll only the manifest. Never invoke Blender on resume or guess what finished."""
+    import contextlib, io
+    if not JOB.fullmatch(label) or not 0 <= wait <= 120:
+        raise ValueError("Expected job-<16 hex digits> and --wait 0..120")
+
+    def read(cmd):
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            transfer(cmd)
+        return json.loads(buf.getvalue())
+
+    deadline = time.monotonic() + wait
+    delay = 2
+    while True:
+        view = read(["view", "renders/"+label+".json"])
+        if view.get("truncated"):
+            raise ValueError("Job manifest too large")
+        job = json.loads(view["text"])
+        if not isinstance(job,dict) or job.get("id") != label:
+            raise ValueError("Job ID mismatch")
+        state, total, files = job.get("state"), job.get("total"), job.get("files")
+        if (state not in ("done","error","running","queued") or type(total)!=int or not 1<=total<=24
+                or not isinstance(files,list) or len(files)>total
+                or files != [f"renders/{label}-{n:02d}.png" for n in range(1,len(files)+1)]
+                or (state=="done" and len(files)!=total)):
+            raise ValueError("Invalid render manifest. Inspect blender jobs ID.")
+        remaining = deadline - time.monotonic()
+        if state in ("done","error") or remaining <= 0:
+            break
+        time.sleep(min(delay,remaining))
+        delay=min(8,delay+2)
+    result=dict(job=label,state=state,done=len(files),total=total,files=files,sheets=[])
+    if state != "done":
+        result["action"]="Inspect blender jobs ID and the job log. Resume with --job ID. Do not relaunch or submit a partial set."
+    if originals and files:
+        transfer(["sync",str(dest),*files])
+    for start in range(0,len(files),4):
+        group=files[start:start+4]
+        path=dest / f"{label}-{start+1:02d}-{start+len(group):02d}.jpg"
+        sheet=read(["review",str(path),*group])
+        rows=sheet["frames"]
+        if [r.get("name") for r in rows]!=group:
+            raise ValueError("Sheet does not match requested frames")
+        result["sheets"].append(dict(path=sheet["sheet"],first=start+1,last=start+len(group)))
+    return result

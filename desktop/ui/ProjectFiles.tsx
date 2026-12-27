@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { call } from "./api";
+import { call, when } from "./api";
 
 type Result = { matches: string[][]; parent?: string; partial?: boolean; job?: string; error?: string };
 
@@ -63,4 +63,55 @@ export function ProjectFiles({ value,task }: { value: unknown;task?:string }) {
     <button onClick={()=>call("open_projects").catch(e=>notify(String(e)))}>Папка результатов</button>
     <span role="status">{note}</span>
   </div>;
+}
+
+
+type Observed = {
+  files: {path:string; bytes:number; modified:number}[];
+  render_ids: string[];
+};
+
+export function Recovery({ task, live=false }: {task:string; live?:boolean}) {
+  const [data, set] = useState<Observed>();
+  const [feedback, say] = useState("");
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    set(undefined);
+    say("");
+    async function update() {
+      try {
+        const s = await call("summary", {id:task});
+        if (active) set(s?.recovery);
+      } catch {
+        if (active) say("Журнал файлов временно недоступен");
+      } finally {
+        if (active && live) timer = setTimeout(update, 24000);
+      }
+    }
+    void update();
+    return () => {active=false; clearTimeout(timer)};
+  },[task,live]);
+  if (!data) return feedback ? <small>{feedback}</small> : null;
+  const copy = (text:string) => call("copy",{text,connect:false})
+    .then(()=>say("Скопировано")).catch(e=>say(String(e)));
+  return <details className="saved-progress">
+    <summary>Журнал восстановления · файлов {data.files.length} · заданий Blender {data.render_ids.length}</summary>
+    <p>Последние пути из папки задачи и попытки запуска Blender. Записи сохраняются независимо от отчёта агента. Проверьте файлы перед продолжением.</p>
+    {!!data.render_ids.length && <div className="line">
+      {data.render_ids.map(id=><button key={id} title="Скопировать ID задания" onClick={()=>copy(id)}>{id}</button>)}
+    </div>}
+    {feedback && <small role="status">{feedback}</small>}
+    <div className="output-paths">
+      {data.files.map(f=><div key={f.path} className="output-file">
+        <b>{f.path.split(/[\\/]/).pop()}</b>
+        <small>{when(f.modified)} · {f.bytes<1024 ? f.bytes+" Б" : f.bytes<1024**2 ? Math.ceil(f.bytes/1024)+" КБ" : (f.bytes/1024**2).toLocaleString("ru",{maximumFractionDigits:2})+" МБ"}</small>
+        <code>{f.path}</code>
+        <div className="line">
+          <button onClick={()=>call("reveal_output",{path:f.path}).catch(e=>say(String(e)))}>Показать в Проводнике</button>
+          <button onClick={()=>copy(f.path)}>Скопировать путь</button>
+        </div>
+      </div>)}
+    </div>
+  </details>
 }

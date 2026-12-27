@@ -561,7 +561,7 @@ def delete_project(project_id):
         if "messages" in tables:
             db.execute("DELETE FROM messages WHERE task=?", (project_id,))
         db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
-        for tbl in ("companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
+        for tbl in ("file_observations", "task_renders", "companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
             if tbl in tables:
                 db.execute(f"DELETE FROM {tbl} WHERE task=?", (project_id,))
     with alerts.lock:
@@ -892,6 +892,8 @@ def main():
             refresh()
     if not legacy and not storage_error:
         import critic
+        import observations
+        threading.Thread(target=observations.monitor,args=(DB, ROOT),daemon=True).start()
         threading.Thread(target=critic.monitor,args=(DB,ROOT,assistant.key,alerts.add),daemon=True).start()
         threading.Thread(target=assistant.monitor,daemon=True).start()
     try:

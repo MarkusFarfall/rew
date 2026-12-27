@@ -148,6 +148,8 @@ def serve(handler, journal):
             except (OSError,RuntimeError):
                 raise ValueError("Output folder unavailable. Do not substitute another disk.")
         else:
+            if q.get("op")=="folder" and q.get("run") and q.get("render_id"):
+                sessions.track_render(journal,q["run"],q["render_id"])
             result = str(journal.path.parent / "exchange") if q.get("op")=="folder" else journal.dispatch(q,execute)
     except (ValueError,TypeError) as exc:
         return handler._json(400,{"error":str(exc)})

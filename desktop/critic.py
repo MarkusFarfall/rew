@@ -5,6 +5,7 @@ relies on the agent remembering anything. Remarks reach it through the answer to
 session mark/finish, one note next to the inbox check, and the handoff of a new chat.
 """
 
+import http.client
 import json
 import re
 import threading
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import select_key, GLM, BeforeGeneration, HAIKU, usage_cost, connection, context, redact, request, provider_error
+from companion import ModelResponseError, UnsupportedClient, select_key, GLM, BeforeGeneration, HAIKU, usage_cost, connection, context, redact, request, provider_error
 
 MODEL = HAIKU
 MODES = ("off", "manual", "auto")
@@ -200,7 +201,19 @@ def queue(db, name, rev, data, trigger, stage):
             )
         _add_job(db, name, rev, stage, trigger)
         return _pending(stage)
+    if trigger == "finish":
+        previous = db.execute("SELECT rev,state FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+        if previous and previous["state"] in ("pass","fix","unknown","error"):
+            final = result(db, name, previous["rev"])
+            final["reviewed_rev"] = previous["rev"]
+            final["scope"] = "Previous submission only. Later changes are not covered."
+            return final
     reminder = _reminder(db, name)
+    if reminder or trigger == "finish":
+        last = db.execute("SELECT state,rev FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+        if last and last["state"] == "error":
+            return dict(state="error", failed_rev=last["rev"], remarks=journal.for_agent(db, name),
+                        answer=FAILED_REVIEW)
     if reminder:
         return reminder
     seen = db.execute(
@@ -209,6 +222,10 @@ def queue(db, name, rev, data, trigger, stage):
     if not seen and db.execute("UPDATE critic_settings SET warned=1 WHERE task=? AND warned=0", (name,)).rowcount:
         return dict(state="no_frames", answer=NO_FRAMES)
     return None
+
+
+FAILED_REVIEW = ("Последняя проверка не удалась. Замечания относятся к прошлым проверкам. "
+                 "Проверь результат самостоятельно, не отправляй те же кадры повторно и укажи сбой в отчёте.")
 
 
 def result(db, name, rev):
@@ -223,10 +240,12 @@ def result(db, name, rev):
     ).fetchone()
     if job and job["state"] in ("pending", "running"):
         return dict(state=job["state"])
+    if job:
+        db.execute("UPDATE critiques SET notified=1 WHERE id=?", (job["id"],))
     remarks = journal.for_agent(db, name)
     if not job or job["state"] in ("error", "skip"):
         out = dict(state=job["state"] if job else "skip", remarks=remarks)
-        out["answer"] = "Критик не отработал, продолжай самостоятельно."
+        out["answer"] = FAILED_REVIEW if job and job["state"] == "error" else "Критик не отработал, продолжай самостоятельно."
     elif prefs["auto_send"] and job["sent"]:
         out = dict(state=job["state"], summary=job["summary"], remarks=remarks)
     elif remarks:
@@ -240,9 +259,20 @@ def result(db, name, rev):
 
 def note(db, name):
     """One-time inbox item with remarks the agent has not been told about."""
-    if not _ready(db) or config(db, name)[0]["mode"] == "off" or not journal.untold(db, name):
+    if not _ready(db) or config(db, name)[0]["mode"] == "off":
         return None
-    lines = ["Отвечать не нужно. Замечания критика (совет, не приказ):"]
+    last = db.execute("SELECT id,state,rev,sent,summary FROM critiques WHERE task=? AND notified=0 "
+                      "ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+    lines = ["Отвечать не нужно. Критик даёт совет, проверь его самостоятельно."]
+    if last:
+        db.execute("UPDATE critiques SET notified=1 WHERE task=? AND id<=?", (name,last["id"]))
+        prefix = f"Версия {last['rev']} · "
+        if last["state"] == "error":
+            lines.append(prefix + FAILED_REVIEW)
+        elif last["sent"] and config(db, name)[0]["auto_send"]:
+            lines.append(prefix + last["state"] + " · " + (last["summary"] or "")[:500])
+    if len(lines)==1 and not journal.untold(db,name):
+        return None
     for r in journal.for_agent(db, name, only_new=True):
         lines.append(
             f"#{r['id']} {r['frame']}: {r['text']}" + (f" Проверка: {r['check']}" if r["check"] else "")
@@ -265,11 +295,13 @@ def memory(db, name):
     if dismissed:
         out["do_not_raise"] = dismissed
     last = db.execute(
-        "SELECT state,stage,summary,sent FROM critiques WHERE task=? AND state IN ('pass','fix','unknown') "
+        "SELECT state,stage,summary,sent FROM critiques WHERE task=? "
         "ORDER BY id DESC LIMIT 1",
         (name,),
     ).fetchone()
-    if last and prefs["auto_send"] and last["sent"]:
+    if last and last["state"] in ("pending", "running", "error"):
+        out["last"] = dict(verdict=last["state"])
+    elif last and prefs["auto_send"] and last["sent"]:
         out["last"] = dict(verdict=last["state"], stage=last["stage"])
         out["last"]["summary"] = last["summary"]
     return out or None
@@ -350,6 +382,14 @@ def parse(text, frame_count):
 
 def _failure(error):
     """(message for the user, whether Nyxos surely billed nothing)."""
+    if isinstance(error, ModelResponseError):
+        return str(error), False
+    if isinstance(error, UnsupportedClient):
+        return "Nyxos отклонил клиент на этом маршруте. Выберите другую модель", False
+    if isinstance(error, json.JSONDecodeError):
+        return "Nyxos вернул неполный или некорректный JSON", False
+    if isinstance(error, (ConnectionError, http.client.IncompleteRead)):
+        return "Соединение прервалось при получении ответа Nyxos", False
     if isinstance(error, BeforeGeneration):
         return str(error), True
     if isinstance(error, urllib.error.HTTPError):
@@ -437,13 +477,19 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                    (model, time.time(), job_id))
         results = frames_store.board(db, name) if kind == "manual" else frames_store.fresh(db, name)
         if kind == "manual":
-            results.reverse()
+            requested = json.loads(job["frames"] or "[]")
+            if requested:
+                by_name = {f["name"]: f for f in results}
+                results = [by_name[n] for n in requested] if all(n in by_name for n in requested) else []
+            else:
+                results.reverse()
         # Claim the frames now, so a mark arriving meanwhile does not count them as new.
         for f in results:
             db.execute(
                 "UPDATE critic_frames SET checked=? WHERE task=? AND role='result' AND name=? AND checked IS NULL",
                 (job_id, name, f["name"]),
             )
+    phase = "Подготовка кадров"
     used, skipped, reserve = [], [], 0
 
     def finish(state, note="", parsed=None, answer="", cost=0, refund=0):
@@ -458,7 +504,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             if skipped:
                 note = (note + " " if note else "") + "Не прочитаны: " + ", ".join(skipped)
             db.execute(
-                "UPDATE critiques SET state=?,answer=?,summary=?,note=?,cost=?,frames=?,review_model=?,elapsed_ms=? WHERE id=?",
+                "UPDATE critiques SET notified=0,state=?,answer=?,summary=?,note=?,cost=?,frames=?,review_model=?,elapsed_ms=? WHERE id=?",
                 (
                     state,
                     answer,
@@ -527,16 +573,22 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 "UPDATE critic_settings SET spent=spent+? WHERE task=? AND spent+?<=?",
                 (hold, name, hold, current["budget"]),
             ).rowcount
+            if changed:
+                db.execute("UPDATE critiques SET cost=?, frames=? WHERE id=?",
+                           (hold, json.dumps([f["name"] for f in used]), job_id))
         if not changed:
             return finish("skip", "Не хватает бюджета на проверку")
         reserve = hold
+        phase = "Запрос к Nyxos"
         out = send(secret, body)
+        phase = "Чтение ответа"
         model = out.get("studio_model") or model
         answer = redact("\n".join(b["text"] for b in out["content"] if b.get("type") == "text")).strip()[:12000]
         usage = out.get("usage") or {}
         cost = reserve
         if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
             cost = usage_cost(usage,out.get("studio_model",prefs["model"]))
+        phase = "Разбор замечаний"
         parsed = parse(answer, len(used))
         report = "" if parsed else "Ответ не по формату, агенту не передан."
         if parsed and len(used) > 1:
@@ -546,6 +598,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 if parsed["verdict"] == "pass":
                     parsed["verdict"] = "unknown"
                     parsed["summary"] = report
+        phase = "Запись проверки в Studio"
         finish(
             parsed["verdict"] if parsed else "unknown",
             report,
@@ -556,13 +609,15 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         )
     except Exception as error:
         message, unbilled = _failure(error)
+        if message == "Не удалось обработать ответ Nyxos":
+            message = f"{phase} · {type(error).__name__}"
         finish("error", message, refund=reserve if unbilled else 0, cost=0 if unbilled else reserve)
 
 
 def _status(db, name, prefs, key_error=""):
     new = len(frames_store.fresh(db, name, limit=1000))
     job = _job(db, name, "pending", "running")
-    last = db.execute("SELECT state,note FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+    last = db.execute("SELECT state,note,frames,elapsed_ms FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
     error = ""
     if last and last["note"] and not job:
         error = last["note"]
@@ -575,6 +630,16 @@ def _status(db, name, prefs, key_error=""):
         text = f"Ждёт, пока агент закончит присылать превью ({QUIET} с тишины)"
     elif job:
         text = "Проверка в очереди"
+    elif last and last["state"] == "error":
+        try:
+            count = len(json.loads(last["frames"] or "[]"))
+        except (ValueError, TypeError):
+            count = 0
+        text = "Проверка не удалась"
+        if count:
+            text += f" · кадров в запросе {count}"
+        if last["elapsed_ms"]:
+            text += f" · {last['elapsed_ms']/1000:.1f} с"
     elif new:
         text = f"Новых кадров: {new}"
     else:
@@ -641,7 +706,18 @@ def panel(path, q):
         if q.get("check"):
             if prefs["mode"] == "off":
                 raise ValueError("Сначала включите критика")
+            retry = q.get("retry")
+            if retry is not None:
+                last = db.execute("SELECT id,state,frames FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+                if not last or last["id"] != retry or last["state"] != "error":
+                    raise ValueError("Проверка уже изменилась. Обновите список.")
+                names = json.loads(last["frames"] or "[]")
+                available = {f["name"] for f in frames_store.board(db, name)}
+                if not names or not available.issuperset(names):
+                    raise ValueError("Подборка изменилась. Выберите кадры вручную.")
             queue(db, name, rev, data, "manual", None)
+            if retry is not None:
+                db.execute("UPDATE critiques SET frames=? WHERE id=?", (last["frames"], _job(db, name, "pending")["id"]))
         refs = frames_store.references(db, exch, name, data)
         selected = frames_store.board(db, name)
         selected_names = {(role, f["name"]) for role, group in (("reference", refs), ("result", selected)) for f in group}
@@ -703,6 +779,20 @@ def panel(path, q):
         )
 
 
+def recover_running(db, threshold):
+    stuck = db.execute(
+        "SELECT id,task,cost FROM critiques WHERE state='running' AND coalesce(started_at,created)<?", (threshold,)
+    ).fetchall()
+    for row in stuck:
+        note = "Проверка прервана."
+        if row["cost"]:
+            note += " Резерв сохранён. Перед повтором проверьте расход в Nyxos."
+        db.execute("UPDATE critiques SET notified=0,state='error',note=? WHERE id=?", (note,row["id"]))
+        if not row["cost"]:
+            db.execute("UPDATE critic_frames SET checked=NULL WHERE task=? AND checked=?", (row["task"], row["id"]))
+    return stuck
+
+
 def monitor(path, root, key, notify=None):
     while True:
         time.sleep(1)
@@ -715,15 +805,7 @@ def monitor(path, root, key, notify=None):
                 if not db.execute("SELECT 1 FROM critiques WHERE state IN ('pending','running')").fetchone():
                     continue
                 journal.ensure(db)
-                # A check left running by a closed Studio: release its frames.
-                stuck = db.execute(
-                    "SELECT id,task FROM critiques WHERE state='running' AND created<?", (time.time() - STALE,)
-                ).fetchall()
-                for row in stuck:
-                    db.execute("UPDATE critiques SET state='error',note='Проверка прервана' WHERE id=?", (row["id"],))
-                    db.execute(
-                        "UPDATE critic_frames SET checked=NULL WHERE task=? AND checked=?", (row["task"], row["id"])
-                    )
+                stuck = recover_running(db, time.time() - STALE)
             for row in stuck:
                 notify_review(notify, row["task"], "error", 0, "")
             review(path, root, key, debounce=True, notify=notify)

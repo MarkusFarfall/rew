@@ -411,6 +411,36 @@ class Checks(Base):
         self.assertEqual(state["spent"], 0)
         self.assertEqual(state["status"]["new"], 1)
 
+    def test_failed_round_with_old_remarks_and_manual_retry(self):
+        self.mark(self.renders(2))
+        self.check(Mock(return_value=reply(new=[remark()])))
+        current = self.renders(3, "next")
+        self.mark(current)
+        self.check(Mock(side_effect=ValueError("private provider data")))
+        panel = self.panel()
+        self.assertIn("Проверка не удалась", panel["status"]["text"])
+        self.assertNotIn("private", panel["status"]["error"])
+        self.assertEqual(self.mark()["critic"]["state"], "error")
+        retry = panel["history"][0]["id"]
+        self.panel(check=True, retry=retry)
+        with self.assertRaises(ValueError):
+            self.panel(check=True, retry=retry)
+        self.check()
+        self.assertEqual(self.panel()["history"][0]["names"], current)
+
+    def test_glm_text_blocks_and_missing_content(self):
+        import io, companion
+        from unittest.mock import patch
+        self.prefs(mode="auto", model=critic.GLM)
+        for i, (content, state) in enumerate([
+            (None, "error"), ([dict(type="text", text=reply("pass")["content"][0]["text"])], "pass")
+        ]):
+            self.mark(self.renders(1, str(i)))
+            raw = dict(choices=[dict(message=dict(content=content), finish_reason="stop")])
+            with patch.object(companion.nyx_network, "generation", return_value=io.BytesIO(json.dumps(raw).encode())):
+                self.check(send=companion.request)
+            self.assertEqual(self.panel()["history"][0]["state"], state)
+
     def test_timeout_keeps_reserve(self):
         state = self.fail(TimeoutError())
         self.assertGreater(state["spent"], 0)
@@ -617,6 +647,60 @@ class Delivery(Base):
         self.assertIn(f"#{rid}", self.sent_text(send))
         self.assertEqual(self.open_remarks(), [])
         self.assertEqual(self.summary()["remarks"], [])
+
+    def test_background_pass_after_mark_reaches_inbox_and_finish(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply("pass","Хорошо")))
+        self.assertIn("pass",self.inbox()[0]["text"])
+        self.assertEqual(self.inbox(),[])
+        final=self.mark(op="finish")
+        self.assertEqual(final["critic"]["state"],"pass")
+        self.assertNotIn("review_frames",final["data"])
+        self.assertFalse(self.panel()["status"]["busy"])
+
+    def test_crash_after_reserve_does_not_resubmit(self):
+        self.mark(self.renders(1))
+        with self.assertRaises(SystemExit):
+            self.check(Mock(side_effect=SystemExit()))
+        with connection(self.db) as db:
+            row=critic.recover_running(db,float("inf"))[0]
+            self.assertGreater(row["cost"],0)
+        self.assertIn("не удалась",self.inbox()[0]["text"])
+        self.assertEqual(self.inbox(),[])
+        self.assertEqual(self.panel()["status"]["new"],0)
+        self.assertEqual(self.mark(op="finish")["critic"]["state"],"error")
+        self.check().assert_not_called()
+
+    def test_independent_observations_and_job_intents(self):
+        import observations
+        import output_policy
+        base=self.root/"custom"
+        base.mkdir()
+        output_policy.save(self.root,"custom",str(base))
+        project=base/"room"
+        project.mkdir()
+        path=project/"сцена.blend"
+        path.write_bytes(b"blend")
+        (base/"private.blend").write_bytes(b"hidden")
+        (project/"secret.env").write_text("hidden")
+        job="job-123456789abcdef0"
+        sessions.track_render(self.journal,self.run_id,job)
+        sessions.track_render(self.journal,self.run_id,job)
+        first=observations.scan(self.db,self.root,{})
+        path.write_bytes(b"changed")
+        second=observations.scan(self.db,self.root,first)
+        def summary():
+            return self.journal.dispatch(dict(op="summary",id="room"))
+        self.assertEqual(summary()["recovery"]["files"],[])
+        observations.scan(self.db,self.root,second)
+        record=summary()["recovery"]
+        self.assertEqual([f["path"] for f in record["files"]],[str(path)])
+        self.assertEqual(record["render_ids"],[job])
+        self.assertEqual(summary()["rev"],self.rev)
+        new=self.journal.dispatch(dict(op="resume",id="room",run="b"*32))
+        self.assertEqual(new["handoff"]["memory"]["recovery"],record)
+        with self.assertRaises(ValueError):
+            sessions.track_render(self.journal,self.run_id,job)
 
     def test_old_client_cli_flow(self):
         local = self.root / "session.json"

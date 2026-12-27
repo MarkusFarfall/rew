@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.0.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.1.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -106,6 +106,21 @@ with tempfile.TemporaryDirectory() as t:
                 export.write_bytes(b"sample")
                 assert Path(json.loads(invoke("deliver","exports/model.glb"))["path"]).read_bytes()==b"sample"
                 assert (target/"hub/model.glb").read_bytes()==b"sample"
+                bound=json.loads((sandbox/".task-session.json").read_text())
+                render="job-0123456789abcdef"
+                req=urllib.request.Request(status["address"]+"/work",
+                    data=json.dumps(dict(op="folder",run=bound["run"],render_id=render)).encode(),
+                    headers={"Authorization":"Bearer "+token})
+                with urllib.request.urlopen(req) as resp:
+                    assert Path(json.load(resp))==Path(env["STUDIO_DATA"])/"exchange"
+                for _ in range(32):
+                    observed=ask("summary",id="hub").get("recovery") or {}
+                    if observed.get("files"): break
+                    time.sleep(1)
+                assert observed["render_ids"]==[render]
+                assert Path(observed["files"][0]["path"])==target/"hub/model.glb"
+                assert render in invoke("session","handoff","--brief")
+                print("Packaged recovery journal OK",flush=True)
                 prefs=ask("critic",id="hub")["prefs"]
                 prefs["mode"]="auto"
                 ask("critic",id="hub",prefs=prefs)

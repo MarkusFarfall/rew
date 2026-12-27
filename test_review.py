@@ -54,6 +54,20 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             frame_review.review(self.root, ["renders/0.png"] * 13)
 
+    def test_transient_tunnel_and_remote_glob(self):
+        import urllib.error
+        with patch("urllib.request.build_opener") as opener, patch("time.sleep"):
+            with self.assertRaisesRegex(ValueError, "wildcards"):
+                exchange.transfer("http://localhost", "test", ["review", "out.jpg", "renders/*.jpg"], mcp.NoRedirect)
+            opener.assert_not_called()
+            reply = unittest.mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = b'{"files":[],"total":0}'
+            opener.return_value.open.side_effect = [
+                urllib.error.HTTPError("http://localhost", 530, "Tunnel", {}, io.BytesIO()), reply]
+            with redirect_stdout(io.StringIO()):
+                exchange.resilient_transfer("http://localhost", "test", ["list"], mcp.NoRedirect)
+            self.assertEqual(opener.return_value.open.call_count, 2)
+
     def test_end_to_end(self):
         class Handler(proxy.BridgeHandler):
             cfg = {"token": "test-only"}
@@ -63,7 +77,7 @@ class Review(unittest.TestCase):
             proxy.BridgeServer(("127.0.0.1", 0), Handler) as server,
         ):
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            dest = self.root / "sheet.jpg"
+            dest = self.root / "local" / "review" / "sheet.jpg"
 
             def review():
                 stream = io.StringIO()

@@ -2,6 +2,7 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
+  blender proof LOCAL_DIR CAMERA... | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
   project inspect --full [--backend blender|unity]
   file sync LOCAL_DIR NAME... | image sheet OUT.jpg NAME... | image inspect NAME
@@ -26,7 +27,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.0, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.1, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -230,7 +231,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.0"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.1"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -708,6 +709,37 @@ def run(cmd: str, args: list[str]) -> None:
         args=["inspect"]
         if run_id:run("session",["handoff","--brief"])
         run("outputs",[])
+    if cmd=="blender" and args[:1]==["proof"]:
+        import render_jobs, exchange, work, secrets
+        if scope=="unity" or len(args)<2:
+            raise ValueError("blender proof LOCAL_DIR CAMERA... or --job ID")
+        dest=Path(args[1])
+        cameras=args[2:]
+        label=option(cameras,"--job")
+        wait=int(option(cameras,"--wait","45"))
+        original="--originals" in cameras
+        if original: cameras.remove("--originals")
+        submit=option(cameras,"--submit")
+        if not 0<=wait<=120 or any(c.startswith("--") for c in cameras) or (
+                not label and not 1<=len(cameras)<=24) or (label and (cameras or not render_jobs.JOB.fullmatch(label))):
+            raise ValueError("Choose cameras OR --job ID. Use --wait 0..120")
+        if submit:
+            progress=read_arguments(submit)
+            if not run_id or not isinstance(progress,dict) or any(not isinstance(progress.get(k),str) or not progress[k].strip() for k in ("verified","next")):
+                raise ValueError("Submission requires a session and progress with verified and next")
+        dest.mkdir(parents=True,exist_ok=True)
+        if not label:
+            label="job-"+secrets.token_hex(8)
+            folder=work.request(base,token,dict(op="folder",render_id=label,run=run_id),NoRedirect)
+            print("Resume without relaunch: blender proof", json.dumps(str(dest)), "--job",label,flush=True)
+            if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True))):
+                raise BridgeError("Check blender jobs "+label+" before retrying")
+        result=render_jobs.collect(label,dest,lambda a:exchange.resilient_transfer(base,token,a,NoRedirect),wait,original)
+        print(json.dumps(result,ensure_ascii=False),flush=True)
+        if submit and result["state"]=="done":
+            progress["review_frames"]=result["files"]
+            run("session",["mark",json.dumps(progress)])
+        return
     if (full and scope!="unity") or (cmd=="blender" and args and args[0] in ("render","render-batch","background","jobs","checkpoint","recover")):
         import render_jobs, exchange, work, secrets, contextlib, io
         if scope=="unity":raise BridgeError("Blender outside selected scope")
@@ -729,8 +761,8 @@ def run(cmd: str, args: list[str]) -> None:
         else:
             if (op=="render" and len(args)>2) or (op=="checkpoint" and len(args)!=1) or (op=="render-batch" and len(args)<2):
                 raise BridgeError("blender render [CAMERA] | render-batch CAMERA... | checkpoint")
-            folder=work.request(base,token,dict(op="folder"),NoRedirect)
             label="job-"+secrets.token_hex(8)
+            folder=work.request(base,token,dict(op="folder",render_id=label,run=run_id),NoRedirect)
             print("Checkpoint: exports/"+label+".blend. Verify before repeating. Job:",label,flush=True)
             if not show(ws.blender_code(render_jobs.command(folder,label,args[1:],op!="checkpoint"))):
                 raise BridgeError("Check blender recover and blender jobs before retrying")
