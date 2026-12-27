@@ -14,13 +14,13 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import connection, context, redact, request, provider_error
+from companion import GLM, connection, context, redact, request, provider_error
 
 MODEL = "claude-haiku-5-5"
 MODES = ("off", "manual", "auto")
 LEVELS = ("Мягкий", "Обычный", "Строгий")
 ROLES = ("Авто", "Арт-директор", "Реализм", "Анимация", "Техническая проверка", "Геймдизайн", "Приёмка")
-DEFAULT = dict(mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True)
+DEFAULT = dict(model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True)
 QUIET = 60
 WAIT = 15
 STALE = 600
@@ -392,11 +392,13 @@ def _prompt(db, name, prefs, job, results, refs):
     return "\n".join(parts)
 
 
-def usage_cost(usage):
+def usage_cost(usage, model=MODEL):
     """Estimate microdollars using Nyxos Haiku 5.5 base tier rates, including cache writes."""
     def tokens(key):
         value = usage.get(key)
         return value if type(value) is int and value > 0 else 0
+    if model==GLM:
+        return (150*tokens("input_tokens")+500*tokens("output_tokens")+999)//1000
     cache = usage.get("cache_creation")
     hourly = cache.get("ephemeral_1h_input_tokens") if isinstance(cache,dict) else 0
     written = tokens("cache_creation_input_tokens")
@@ -494,12 +496,13 @@ def review(path, root, key, send=request, debounce=False):
             dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=j)) for j in jpegs
         ]
         max_tokens = 1500 + 60 * len(used)
-        body = dict(model=MODEL, max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
+        body = dict(model=prefs["model"], max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
         hold = max_tokens // 2 + 80 + len((SYSTEM + text).encode()) // 8 + 500 * len(jpegs)
+        if prefs["model"]==GLM: hold=(hold*3+1)//2
         with connection(path) as db:
             db.execute("BEGIN IMMEDIATE")
             current, _ = config(db, name)
-            if current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto"):
+            if prefs["model"]!=current["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto"):
                 db.commit()
                 return finish("skip", "Режим проверки изменён")
             changed = db.execute(
@@ -514,7 +517,7 @@ def review(path, root, key, send=request, debounce=False):
         usage = out.get("usage") or {}
         cost = reserve
         if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
-            cost = usage_cost(usage)
+            cost = usage_cost(usage,prefs["model"])
         parsed = parse(answer, len(used))
         report = "" if parsed else "Ответ не по формату, агенту не передан."
         if parsed and len(used) > 1:
@@ -585,7 +588,8 @@ def panel(path, q):
             raw = q["prefs"]
             prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
             if (
-                prefs["mode"] not in MODES
+                prefs["model"] not in (MODEL,GLM)
+                or prefs["mode"] not in MODES
                 or prefs["role"] not in ROLES
                 or prefs["level"] not in LEVELS
                 or type(prefs["budget"]) is not int

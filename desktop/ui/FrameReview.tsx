@@ -146,7 +146,7 @@ export function FrameReview({
           <div className="controls">
             {analyze && (
               <button onClick={() => analyze(result.jpeg)}>
-                К проверке в Haiku →
+                К критику →
               </button>
             )}
             {chosen.length === 2 && !images.length && (

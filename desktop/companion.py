@@ -36,7 +36,32 @@ def provider_error(exc):
     return ""
 
 
+GLM = "glm-5.3-flash"
+
+def chat_payload(body):
+    parts=[]
+    for block in body["messages"][0]["content"]:
+        if block["type"]=="text":
+            parts.append(block)
+        else:
+            url="data:image/jpeg;base64,"+block["source"]["data"]
+            parts.append({"type":"image_url","image_url":{"url":url}})
+    return dict(model=GLM,max_tokens=body["max_tokens"],messages=[
+        dict(role="system",content=body["system"]),dict(role="user",content=parts)])
+
 def request(key,body):
+    if body["model"]==GLM:
+        req=urllib.request.Request("https://api.nyxos.shop/v1/chat/completions",
+            json.dumps(chat_payload(body)).encode(),
+            {"Content-Type":"application/json","Authorization":"Bearer "+key})
+        with urllib.request.build_opener(Strict).open(req,timeout=60) as r:
+            data=json.loads(r.read(512000))
+        usage=data.get("usage") or {}
+        text=data["choices"][0]["message"]["content"]
+        if not isinstance(text,str) or not text.strip():
+            raise ValueError("Empty model response")
+        return {"content":[{"type":"text","text":text}],
+                "usage":{"input_tokens":usage.get("prompt_tokens"),"output_tokens":usage.get("completion_tokens")}}
     req=urllib.request.Request("https://api.nyxos.shop/v1/messages",json.dumps(body).encode(),
         {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"})
     with urllib.request.build_opener(Strict).open(req,timeout=45) as r:

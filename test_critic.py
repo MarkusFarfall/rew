@@ -230,6 +230,24 @@ class Frames(Base):
 
 
 class Checks(Base):
+    def test_select_glm(self):
+        import companion
+        self.prefs(mode="auto", model=critic.GLM)
+        self.mark(self.renders(4))
+        send=self.check()
+        body=send.call_args.args[1]
+        self.assertEqual(body["model"],critic.GLM)
+        content=companion.chat_payload(body)["messages"][1]["content"]
+        self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        usage=dict(input_tokens=2000,output_tokens=400)
+        self.assertEqual(critic.usage_cost(usage,critic.GLM),500)
+        self.assertEqual(critic.usage_cost(usage),400)
+        spent=self.panel()["spent"]
+        self.prefs(mode="manual",model=critic.MODEL)
+        self.assertEqual(self.panel()["spent"],spent)
+        with self.assertRaises(ValueError):
+            self.prefs(mode="auto",model="unknown")
+
     def test_20_frames_one_check(self):
         names = self.renders(20)
         out = self.mark(names)

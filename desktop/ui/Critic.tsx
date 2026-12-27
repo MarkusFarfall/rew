@@ -19,6 +19,7 @@ import { Resume } from "./Resume";
 import "./critic.css";
 
 type Pref = {
+  model: string;
   mode: string;
   level: string;
   role: string;
@@ -424,6 +425,12 @@ export function Critic({
         </div>
         {settings && (
           <div className="cr-config">
+            <label>Модель критика
+              <select aria-label="Модель критика" value={p.model||"claude-haiku-5-5"} disabled={busy||status.busy} onChange={e=>save({model:e.target.value})}>
+                <option value="claude-haiku-5-5">Haiku 5.5</option>
+                <option value="glm-5.3-flash">GLM 5.3 Flash</option>
+              </select>
+            </label>
             <label>
               Что оценивать
               <select
@@ -497,7 +504,7 @@ export function Critic({
           </div>
         )}
         <small>
-          Haiku 5.5 через Nyxos получает задачу, недавнюю переписку, кадры и
+          {p.model==="glm-5.3-flash"?"GLM 5.3 Flash":"Haiku 5.5"} через Nyxos получает задачу, недавнюю переписку, кадры и
           референсы из вложений задачи.{" "}
           {off
             ? "Сейчас ничего не отправляется."
