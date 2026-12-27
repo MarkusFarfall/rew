@@ -62,6 +62,8 @@ def studio(path,q):
             insert(db,name,q)
         info["messages"]=[dict(r) for r in db.execute("SELECT * FROM messages WHERE task=? ORDER BY seq DESC LIMIT 150",(name,))][::-1]
         info["pending"]=[r["seq"] for r in rows(db,name)]
+        import task_review
+        info["continuity"]=task_review.inspect(db,name,info["data"])
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
             import critic
             info["critic"]=critic.badge(db,name)

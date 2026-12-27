@@ -74,6 +74,8 @@ def handoff(db,name):
         if hint:memory["unverified_suggestion"]=dict(revision=hint[0],text=hint[1][:1600])
     if STUDIO_APPROVAL:
         import critic
+        import task_review
+        memory["continuity"]=task_review.inspect(db,name,json.loads(latest(db,name)["body"]))
         remarks=critic.memory(db,name)
         if remarks:memory["critic"]=remarks
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
@@ -231,6 +233,11 @@ def dispatch(db, name, q):
         (name, row["rev"] + 1, time.time_ns(), data["state"], body),
     )
     result=overview(db, name, run if op in ("begin", "resume") else None)
+    if STUDIO_APPROVAL and op in ("mark","finish","block"):
+        import task_review
+        guidance=task_review.advice(task_review.inspect(db,name,data),op!="mark")
+        if guidance:
+            result["checklist_review"]=guidance
     if review:
         if op == "finish" and review["state"] == "pending":
             review["wait"] = 30
@@ -357,7 +364,10 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         data = response["data"]
+        guidance = response.get("checklist_review")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if guidance:
+            response["checklist_review"]=guidance
         if response["state"] == "active":
             remaining = [p.get("text","")[:180] for p in (data.get("plan") or [])
                          if isinstance(p,dict) and p.get("state") in ("todo","doing")]

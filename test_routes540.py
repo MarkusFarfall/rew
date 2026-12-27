@@ -1,0 +1,134 @@
+import io
+import json
+import sys
+import time
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest.mock import Mock, patch
+import work, sessions, dialog
+
+sys.path.insert(0, str(Path(__file__).parent / "desktop"))
+from api_routes import Routes, GLM, GLM54, LUNA, HAIKU
+from companion import request
+
+
+class Routing(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.slots = {}
+        self.send = Mock(return_value={"content":[]})
+        self.routes = Routes(self.path, self.vault, lambda k: {HAIKU, GLM if k.endswith("3") else GLM54}, self.send)
+
+    def vault(self,q):
+        g = q["slot"]
+        if q["action"] == "nyx_read":return self.slots.get(g,"")
+        if q["action"] == "nyx_status":return "saved" if g in self.slots else "empty"
+        if q["action"] == "nyx_delete":return self.slots.pop(g,None)
+        self.slots[g]=q["key"]
+
+    def connect(self):
+        for group in ("v2","v3"):
+            self.routes.verify(dict(slot=group,key="mock-test-key-"+group))
+
+    def test_migration(self):
+        self.slots["legacy"]="mock-test-key-v2"
+        self.routes.verify(dict(slot="legacy"))
+        self.assertEqual(list(self.slots),["v2"])
+        self.assertNotIn("mock-test",json.dumps(self.routes.status()))
+        with self.assertRaises(ValueError):
+            self.routes.verify(dict(slot="v3",key="mock-test-key-v2"))
+        with self.assertRaises(ValueError):self.routes.for_model(GLM)
+        self.assertFalse(self.send.called)
+
+    def test_isolation(self):
+        self.connect()
+        for model,group in [(GLM,"v3"),(GLM54,"v2"),(HAIKU,"v2"),(LUNA,"v2")]:
+            result=request(self.routes.for_model(model),dict(model=model))
+            self.assertEqual(result["route"],group)
+            self.assertEqual(self.send.call_args.args[0],self.slots[group])
+        self.routes.configure(dict(model=HAIKU,group="v3",backup=True))
+        again=Routes(self.path,self.vault)
+        self.assertEqual(again.status()["routes"][HAIKU],["v3","v2"])
+        self.assertNotIn("mock-test",again.path.read_text("utf8"))
+        pending=again.for_model(HAIKU)
+        again.handle(dict(op="delete",slot="v2"))
+        with self.assertRaises(ValueError):pending(dict(model=HAIKU))
+
+    def test_reserve(self):
+        self.connect()
+        for code,body,enabled,expected in [(404,b"",False,1),(404,b"",True,2),
+                (403,b"Specific routing is not available",True,2),(403,b"access denied",True,1),
+                (401,b"",True,1),(402,b"",True,1),(429,b"",True,1),(502,b"",True,1),(0,b"",True,1)]:
+            self.routes.configure(dict(backup=enabled))
+            self.send.reset_mock()
+            self.send.side_effect=[urllib.error.HTTPError("",code,"",{},io.BytesIO(body)) if code else TimeoutError(),{}]
+            send=self.routes.for_model(HAIKU)
+            if expected==2:
+                self.assertEqual(send(dict(model=HAIKU))["route"],"v3")
+            else:
+                with self.assertRaises(OSError):send(dict(model=HAIKU))
+            self.assertEqual(self.send.call_count,expected)
+
+    def test_planner(self):
+        self.connect()
+        self.send.return_value={"content":[{"type":"text","text":"ok"}],"usage":{"output_tokens":2}}
+        result=self.routes.handle(dict(op="plan",body=dict(model=GLM,max_tokens=1350)))
+        for _ in range(100):
+            reply=self.routes.handle(dict(op="poll",**result))
+            if not reply.get("busy"):break
+            time.sleep(.01)
+        self.assertEqual(reply["data"]["route"],"v3")
+        self.assertNotIn("mock-test",str(reply))
+
+
+class Continuity(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path=Path(tmp.name)/"test.sqlite"
+        self.j=work.Journal(self.path)
+        self.run="a"*32
+        p=patch.object(sessions,"STUDIO_APPROVAL",True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.rev=self.j.dispatch(dict(op="begin",id="task",run=self.run,spec=dict(task="two tasks",history=True)))["rev"]
+        self.plan=[dict(text="a",state="doing"),dict(text="b",state="todo")]
+    def mark(self,n,op="mark",verified="one"):
+        r=self.j.dispatch(dict(op=op,id="task",rev=self.rev,run=self.run,update=str(n)*32,
+              data=dict(verified=verified,next="two",plan=self.plan)))
+        self.rev=r["rev"]
+        return r
+    def test_coverage(self):
+        import task_review
+        from companion import connection
+        with connection(self.path) as db:
+            data=dict(task="1. Door\n2. Window",plan=[dict(text="door",state="doing",covers=["r1"])])
+            self.assertEqual(task_review.requests(db,"task",data),[dict(id="r2",text="Window")])
+            dialog.insert(db,"task",dict(kind="change",text="Carpet",nonce="d"*24))
+            refs=task_review.requests(db,"task",data)
+            self.assertEqual(refs[-1]["text"],"Carpet")
+            data["plan"][0]["covers"].append(refs[-1]["id"])
+            self.assertEqual(len(task_review.requests(db,"task",data)),1)
+    def test_repeat(self):
+        self.mark(1)
+        self.assertNotIn("checklist_review",self.mark(2))
+        self.assertIn("Three identical",self.mark(3)["checklist_review"]["advice"])
+        self.assertNotIn("checklist_review",self.mark(4,verified="progress"))
+        self.plan[0].update(state="done",evidence="test passed")
+        r=self.mark(5,op="finish")
+        self.assertEqual(r["data"]["state"],"active")
+        self.assertEqual(r["checklist_review"]["open"],["b"])
+        self.assertNotIn("no_evidence",r["checklist_review"])
+    def test_resume(self):
+        self.mark(1)
+        self.plan=[dict(text="b",state="done")]
+        r=self.mark(2,op="finish")
+        self.assertEqual(r["checklist_review"]["removed"],["a"])
+        self.assertEqual(r["checklist_review"]["no_evidence"],["b"])
+        resumed=self.j.dispatch(dict(op="resume",id="task",run="b"*32))
+        self.assertEqual(resumed["handoff"]["memory"]["continuity"]["done"],1)
+        self.assertEqual(dialog.studio(self.path,dict(id="task"))["continuity"]["total"],1)

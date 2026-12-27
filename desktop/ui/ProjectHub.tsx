@@ -1,3 +1,4 @@
+import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
 import {Resume} from "./Resume"
@@ -72,15 +73,12 @@ export function ProjectHub({
     [limit, budget] = useState("0.05"),
     [auto, toggle] = useState(false),
     [question, type] = useState(""),
-    [key, enter] = useState(""),
     [status, say] = useState(""),
     [pending, wait] = useState(false),
     [ai, section] = useState(!!frame),
     [include, attach] = useState(!!frame);
   const [destination,setDestination]=useState<string>()
   useEffect(()=>{call("output_task",{id}).then(v=>setDestination(v.project||"Папка недоступна")).catch(e=>say(String(e)))},[id])
-  const [keyState,shared]=useState("")
-  useEffect(()=>{call<string>("nyx_status").then(shared).catch(()=>{})},[])
   const settings = state?.settings;
   const assistantModel = settings?.model || "claude-haiku-5-5";
   const rows = state?.tools || [];
@@ -166,7 +164,8 @@ export function ProjectHub({
   const dirty =
     settings &&
     (auto !== !!settings.auto || Number(limit) !== settings.budget / 1e6);
-  const disabled = !!dirty || pending || !settings || state?.busy;
+  const hasKey=useRoute(assistantModel);
+  const disabled = !hasKey || !!dirty || pending || !settings || state?.busy;
   const prefs = (
     <div className="hub-row">
       <label>
@@ -326,6 +325,7 @@ export function ProjectHub({
                 disabled={!settings || pending || state?.busy}
                 onChange={model => act(() => sync("model", {model}))} />
             </div>
+            <ApiRoute model={assistantModel}/>
             <small>
               Отвечает по истории задачи и составляет автосводки. Не изменяет проект.
             </small>
@@ -385,46 +385,9 @@ export function ProjectHub({
             />
             <details>
               <summary>
-                <KeyRound /> {keyState==="saved"?"Общий ключ Windows подключён":keyState==="session"?"Общий ключ активен до выхода":"Ключ Nyxos"} · бюджет
+                <KeyRound /> Бюджет и автосводки
               </summary>
-              <small>
-                Всем задачам доступен один ключ Nyxos. «Запомнить» сохраняет его в Windows. Автосводка отправляет текст при новой версии, пока
-                Studio открыта, не чаще раза в 4 минуты. При неизвестной
-                стоимости резерв сохраняется. Лимит расчётный.
-              </small>
-              <div className="hub-row">
-                <input
-                  type="password"
-                  autoComplete="off"
-                  placeholder={keyState==="empty"?"Ключ Nyxos":"Заменить общий ключ"}
-                  value={key}
-                  onChange={(e) => enter(e.target.value)}
-                />
-                <button
-                  disabled={pending || (!key && keyState!=="session")}
-                  onClick={() =>
-                    act(async () => {
-                      await call("nyx_save", { key:key.trim()||await call("nyx_read") });shared("saved");
-                      enter("");
-                    }, "Ключ сохранён")
-                  }
-                >
-                  Запомнить
-                </button>
-                <button
-                  disabled={pending}
-                  onClick={() =>
-                    act(async () => {
-                      await call("nyx_delete");shared("empty");
-                      toggle(false);
-                      await sync();
-                      enter("");
-                    }, "Ключ удалён")
-                  }
-                >
-                  Удалить для всех задач
-                </button>
-              </div>
+              <small>При изменении версии автосводка отправляет контекст не чаще раза в 4 минуты. При неизвестной стоимости резерв сохраняется.</small>
               {prefs}
               {dirty && <small>Сохраните изменения перед запросом.</small>}
             </details>

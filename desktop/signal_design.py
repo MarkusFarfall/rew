@@ -3,7 +3,7 @@ import json
 import re
 import secrets
 import threading
-from companion import GLM54, checked_model, redact, request, provider_error
+from companion import select_key, GLM54, checked_model, redact, request, provider_error
 
 WAVES = ("sine", "triangle", "square", "saw", "bell", "noise")
 
@@ -137,7 +137,7 @@ class Designer:
                 if len(self.items) >= 24:
                     raise ValueError("Удалите один из 24 сигналов")
                 model = checked_model(q.get("model", GLM54))
-                key = self.key()
+                key = select_key(self.key, model)
                 if not key:
                     raise ValueError("Введите общий ключ Nyxos")
                 self.status = dict(busy=True)

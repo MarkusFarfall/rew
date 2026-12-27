@@ -1,3 +1,4 @@
+import { Continuity, type ContinuityReport } from "./Continuity";
 import {
   Compass,
   Activity,
@@ -54,6 +55,7 @@ type Message = {
   parent?: number;
 };
 type Thread = {
+  continuity?: ContinuityReport;
   critic?: {open:number;disputed:number;busy:boolean} | null;
   rev: number;
   id: string;
@@ -64,7 +66,7 @@ type Thread = {
     next: string;
     files?: string[];
     requirements?: string[];
-    plan?: { text: string; state: "done" | "doing" | "blocked" | "todo" }[];
+    plan?: { text: string; evidence?:string; state: "done" | "doing" | "blocked" | "todo" }[];
   };
   diagnostics?: {
     since?: { mark: boolean; calls: number; failed: number; unknown: number };
@@ -793,6 +795,11 @@ export default function Dialog({
             <Bot/>Критик {t.critic.busy && "· идёт проверка"} {t.critic.open>0 && "· открыто "+t.critic.open} {t.critic.disputed>0 && "· спорно "+t.critic.disputed} <ArrowRight/>
           </button>
         )}
+        {t?.continuity && tab==="Диалог" && (
+          <Continuity key={id} report={t.continuity} pendingReport={!!t.data.close_request}
+            idle={run?.warning==="quiet" && !run.busy && t.data.state==="active"}
+            id={id} ready={connected} inspect={()=>view("Этапы")} />
+        )}
         {t?.data.close_request && (
           <div
             className="line"
@@ -1192,7 +1199,6 @@ export default function Dialog({
               <Critic
                 id={id}
                 connected={connected}
-                project={()=>view("Проект")}
                 draft={(value) => {
                   if (!editable || draft.text.length + value.length > 2399) {
                     fail("Диалог закрыт или текст слишком длинный");
@@ -1257,6 +1263,8 @@ export default function Dialog({
               </>
             ) : (
               <>
+                {t.continuity && <Continuity report={t.continuity} detailed id={id} ready={connected}
+                  idle={run?.warning==="quiet" && !run.busy && t.data.state==="active"}/>}
                 <div className="dm-progress">
                   <h3>Проверено</h3>
                   <p>{t.data.verified || "Пока нет отметок"}</p>
@@ -1282,6 +1290,7 @@ export default function Dialog({
                             }
                           </b>{" "}
                           · {x.text}
+                          {typeof x.evidence==="string" && x.evidence.trim() && <small style={{display:"block"}}>Проверка · {x.evidence}</small>}
                         </p>
                       ))}
                     </>

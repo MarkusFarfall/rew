@@ -12,13 +12,9 @@ async function check(browser) {
   // Local fixtures only. No desktop commands or external API calls.
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
-    if(url.hostname==="api.nyxos.shop" && route.request().method()==="POST"){
-      const req=route.request(), payload=req.postDataJSON();
-      requests.push([url.pathname,payload.model,req.headers()["authorization"]==="Bearer mock-planner-new"]);
-      if(payload.model==="claude-haiku-5-5"){
-        return route.fulfill({status:403,json:{error:{message:"Specific routing is not available at this time. request_id: private"}}});
-      }
-      return route.fulfill({json:{choices:[{message:{content:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт"}})}}]}});
+    if(url.hostname==="api.nyxos.shop"){
+      requests.push(url.pathname);
+      return route.abort();
     }
     const root = {"studio.test":"desktop/web", "web.test":"dist"}[url.hostname];
     if (!root || url.protocol !== "http:") return route.abort();
@@ -34,18 +30,29 @@ async function check(browser) {
           active:true,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
-          monitor:{events:[],runs:[]}
+          monitor:{events:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
         };
         case "projects": case "activity": return tasks;
         case "dialog": return {
           id:project, data:{state:"active",task:"Тест",spec:{history:true}},
+          continuity:{total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
+              unanswered:[],uncertain:[],verified:"Модель готова",next:"Проверить открывание двери",unlinked:[{id:"r2",text:"Проверить окно"}]},
           timeline:[],pending:[],messages:[1,2].map(seq=>({
             seq,kind:"image",body:"renders/view"+seq+".png",created:Date.now()/1000
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
         case "updates": return {portable:true,state:"current"};
-        case "nyx_read": return window.sharedKey||"mock-planner-original";
+        case "nyx_api": {
+          if(q.op==="plan"){window.plan=q.body;return {ticket:"ticket"}}
+          if(q.op==="poll")return window.plan.model==="claude-haiku-5-5"
+            ? {error:"Nyxos не может направить запрос к модели (HTTP 403)."}
+            : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт"}})}]}};
+          if(q.op==="configure")window.configured=q;
+          return {slots:{v2:"saved",v3:"session",legacy:"empty"},backup:!!window.configured?.backup,events:[],
+            routes:{"claude-haiku-5-5":["v2","v3"],"glm-5.3-flash":["v3"],"glm-5.4":["v2"],"gpt-6-luna":["v2","v3"]},
+            prefer:{"claude-haiku-5-5":"v2","glm-5.3-flash":"v3","glm-5.4":"v2","gpt-6-luna":"v2"}};
+        }
         case "find_history": return [{path:"D:/Old/Workspace",count:2,title:"Восстановление",modified:1700000000000}];
         case "skills": return ["unity-ui","blender-camera-framing"];
         case "pick": return ["D:/first.png","D:/second.png"];
@@ -71,18 +78,39 @@ async function check(browser) {
   await click("Haiku 5.5");
   await click("Подобрать через ИИ");
   await page.getByText(/Nyxos не может направить запрос/).waitFor();
-  assert.equal(requests.length,1);
+  assert.equal(requests.length,0);
   await click("Продолжить без ИИ");
   await click("GLM 5.3 Flash");
-  await page.evaluate(()=>window.sharedKey="mock-planner-new");
+  assert.equal(await page.locator("input[type=password]:visible").count(),0);
   await click("Подобрать через ИИ");
   await page.getByText("Подбор завершён",{exact:true}).waitFor();
-  assert.deepEqual(requests[1],["/v1/chat/completions","glm-5.3-flash",true]);
+  assert.equal(await page.evaluate(()=>window.plan.model),"glm-5.3-flash");
+  assert.equal(requests.length,0);
+  await click("Настроить API ↗",page.locator(".nt-planner"));
+  await page.locator(".api-page").waitFor();
+  await page.getByLabel("Умный резерв").check();
+  await page.waitForFunction(()=>window.configured?.backup);
+  await click("Заменить",page.locator(".api-pair section").first());
+  await page.getByLabel("Ключ AUTO-V2",{exact:true}).fill("placeholder-test-only");
+  await click("Отмена",page.locator(".api-pair section").first());
+  for(const width of [900,1280,1920]){
+    await page.setViewportSize({width,height:720});
+    assert(await page.locator(".api-page").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  }
+  await page.setViewportSize({width:900,height:640});
   await nav("Мои работы");
   await click("Найти прежние работы");
   await page.locator(".history-choices button").first().click();
   await page.getByText(/Для переключения остановите мост/).waitFor();
+  await page.evaluate(()=>window.quiet=true);
   await nav("Диалог");
+  await page.getByText("Пауза · продолжение готово",{exact:true}).waitFor();
+  const visible=await page.locator(".continuity-actions").evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom);
+  assert(visible,"Continuation buttons clipped");
+  await click("Сверить пункты");
+  await page.getByText("r2 · Проверить окно",{exact:true}).waitFor();
+  await click("Диалог",page.locator(".dm-tabs"));
+  await page.getByLabel("Скрыть сводку").click();
   await page.locator(".dm-thumb").first().click();
   await page.keyboard.press("ArrowRight");
   await page.locator('.dm-viewer img[alt*="view2"]').waitFor();

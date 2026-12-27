@@ -23,7 +23,10 @@ export function Resume({id,ready,done=false}:{id:string,ready:boolean,done?:bool
  if((!s.active||!s.address)&&Date.now()>end)throw Error("Мост не получил адрес. Откройте «Обзор» и проверьте подключение и журнал.")
  }
  if(stamp!==generation.current)return
+ const activity=s.monitor?.runs?.find(r=>r.task===id)
+ if(activity?.busy)throw Error("Сейчас выполняется команда. Проверьте результат до продолжения.")
  const latest=await call("load",{id})
+ if(!latest.data.spec?.history)throw Error("У задачи нет сохранённых настроек сессии.")
  if(latest.data.state==="done")throw Error("Задача завершена. Создайте новую по результату.")
  const text=brief({...latest.data.spec,paid:false},id,"{{BRIDGE_CONNECT}}",false,true)
  if(stamp!==generation.current)return

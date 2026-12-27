@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.3.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v11.4.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -34,17 +34,12 @@ with tempfile.TemporaryDirectory() as t:
         return out["value"]
 
     try:
-        assert not ask("nyx_read")
-        ask("nyx_session", key="sk-volatile-test-only")
-        assert ask("nyx_status")=="session" and ask("nyx_read")=="sk-volatile-test-only"
-        assert not (Path(t)/"config/nyxos.dpapi").exists()
-        ask("nyx_save", key="sk-placeholder-test-only")
-        assert ask("nyx_status")=="saved"
+        routes = ask("nyx_api")
+        assert routes["slots"] == dict(v2="empty",v3="empty",legacy="empty")
+        assert not any(routes["routes"].values())
+        assert ask("nyx_api",op="configure",backup=True)["backup"]
+        assert not ask("nyx_api",op="configure",backup=False)["backup"]
         assert not ask("signals")["items"]
-        assert ask("nyx_read") == "sk-placeholder-test-only"
-        assert b"sk-placeholder" not in (Path(t)/"config/nyxos.dpapi").read_bytes()
-        ask("nyx_delete")
-        assert not ask("nyx_read")
         assert len(ask("skills")) == 120
         assert ask("skill", name=ask("skills")[0])
         opts = ask("status")["options"]

@@ -570,18 +570,21 @@ def delete_project(project_id):
     return True
 
 
-session_key=""
+session_keys={}
 def nyx_key(q):
-    global session_key
+    slot=q.get("slot","legacy")
+    if slot not in ("v2","v3","legacy"):raise ValueError("Неизвестная группа")
+    path = CONFIG / ("nyxos.dpapi" if slot=="legacy" else "nyxos-"+slot+".dpapi")
+    if q["action"]=="nyx_status":
+        return "session" if slot in session_keys else "saved" if path.is_file() else "empty"
     if q["action"]=="nyx_session":
         if not re.fullmatch(r"[!-~]{12,512}",q["key"]):raise ValueError("Проверьте ключ")
-        session_key=q["key"]
+        session_keys[slot]=q["key"]
         return
-    if q["action"]=="nyx_read" and session_key:return session_key
+    if q["action"]=="nyx_read" and slot in session_keys:return session_keys[slot]
     # Private Studio IPC only. Never include this in Workspace, status or exports.
-    path = CONFIG / "nyxos.dpapi"
     if q["action"] == "nyx_delete":
-        session_key=""
+        session_keys.pop(slot,None)
         path.unlink(missing_ok=True)
         return
     save = q["action"] == "nyx_save"
@@ -609,13 +612,15 @@ def nyx_key(q):
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(data)
         tmp.replace(path)
-        session_key=""
+        session_keys.pop(slot,None)
     finally:
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(dst.ptr))
 
 
 from companion import Companion
-assistant=Companion(DB,lambda:nyx_key({"action":"nyx_read"}),lambda:command({"action":"skills"}))
+from api_routes import Routes
+routes=Routes(CONFIG,nyx_key)
+assistant=Companion(DB,routes,lambda:command({"action":"skills"}))
 
 import signal_design
 designer=signal_design.Designer(CONFIG/"signals.json",agent_alerts.TONES,assistant.key)
@@ -623,22 +628,25 @@ designer=signal_design.Designer(CONFIG/"signals.json",agent_alerts.TONES,assista
 def command(q):
     global legacy, generation
     action = q["action"]
+    if action=="nyx_api":
+        result=routes.handle(q)
+        if q.get("op")!="delete" or any(result["routes"].values()) or storage_error:
+            return result
+        action="nyx_delete"
     if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
     if action=="signals":return designer.handle(q)
-    if action=="nyx_status":return ("session" if session_key else "saved" if assistant.key() else "empty")
-    if action in ("nyx_save", "nyx_read", "nyx_delete","nyx_session"):
-        if action=="nyx_delete" and not storage_error:
-            assistant.disable_auto()
-            if DB.exists():
-                import critic
-                with critic.connection(DB) as db:
-                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
-                        for row in db.execute("SELECT task,prefs FROM critic_settings").fetchall():
-                            prefs=json.loads(row["prefs"])
-                            prefs["mode"]="off"
-                            db.execute("UPDATE critic_settings SET prefs=? WHERE task=?",(json.dumps(prefs),row["task"]))
-        return nyx_key(q)
+    if action=="nyx_delete" and q.get("action")=="nyx_api":
+        assistant.disable_auto()
+        if DB.exists():
+            import critic
+            with critic.connection(DB) as db:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+                    for row in db.execute("SELECT task,prefs FROM critic_settings").fetchall():
+                        prefs=json.loads(row["prefs"])
+                        prefs["mode"]="off"
+                        db.execute("UPDATE critic_settings SET prefs=? WHERE task=?",(json.dumps(prefs),row["task"]))
+        return result
     import services
     if action=="critic":
         import critic

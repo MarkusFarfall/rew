@@ -105,7 +105,7 @@ fn main() {
                 )
                 .env(
                     "STUDIO_AGENT",
-                    home.join("binaries/agent/mcp-agent-v11.3.zip"),
+                    home.join("binaries/agent/mcp-agent-v11.4.zip"),
                 )
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())

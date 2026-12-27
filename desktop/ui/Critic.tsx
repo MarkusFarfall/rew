@@ -1,3 +1,4 @@
+import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
 import { useEffect, useRef, useState } from "react";
@@ -199,12 +200,10 @@ export function Critic({
   id,
   draft,
   connected,
-  project,
 }: {
   id: string;
   draft: (s: string) => void;
   connected: boolean;
-  project: () => void;
 }) {
   const [state, set] = useState<Data>(),
     [error, say] = useState(""),
@@ -214,8 +213,8 @@ export function Critic({
     [role, scope] = useState("result"),
     [zoom, view] = useState<Frame>(),
     [expanded, expand] = useState(false),
-    [hasKey, key] = useState(false),
     [drops, drop] = useState<string[]>([]);
+  const hasKey=useRoute(state?.prefs?.model || "claude-haiku-5-5");
   const ticket = useRef(0),
     working = useRef(false);
   useEffect(() => {
@@ -226,13 +225,9 @@ export function Critic({
       reading = true;
       const n = ticket.current;
       try {
-        const [d, k] = await Promise.all([
-          call<Data>("critic", { id }),
-          call("nyx_status"),
-        ]);
+        const d = await call<Data>("critic", { id });
         if (live && n === ticket.current) {
           set(d);
-          key(k === "saved" || k === "session");
           down(false);
         }
       } catch {
@@ -529,12 +524,7 @@ export function Critic({
             </span>
           </div>
         )}
-        {!off && !hasKey && (
-          <div className="cr-line">
-            Нужен общий ключ Nyxos
-            <button onClick={project}>Открыть «Проект»</button>
-          </div>
-        )}
+        {(settings || !off) && <ApiRoute model={p.model || "claude-haiku-5-5"}/>}
         {!off && exhausted && (
           <button onClick={() => adjust(true)}>
             Бюджет исчерпан · Настроить

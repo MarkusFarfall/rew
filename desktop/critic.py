@@ -14,7 +14,7 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import GLM, GLM54, LUNA, HAIKU, usage_cost, connection, context, redact, request, provider_error
+from companion import select_key, GLM, GLM54, LUNA, HAIKU, usage_cost, connection, context, redact, request, provider_error
 
 MODEL = HAIKU
 MODES = ("off", "manual", "auto")
@@ -465,7 +465,10 @@ def review(path, root, key, send=request, debounce=False):
             return finish("skip", "Проверка устарела")
         if not results:
             return finish("skip", "Новых кадров нет")
-        secret = key()
+        try:
+            secret = select_key(key,prefs["model"])
+        except ValueError:
+            return finish("skip", "Подключите ключ группы в настройках API")
         if not secret:
             return finish("skip", "Нет сохранённого ключа Nyxos")
         with connection(path) as db:

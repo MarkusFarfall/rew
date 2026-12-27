@@ -1,3 +1,5 @@
+import { ApiContext } from "../../src/ApiRoute";
+import { ApiSettings, useAccounts } from "./ApiSettings";
 import {Attachments} from "./Attachments"
 import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
 import { createRoot } from "react-dom/client";
@@ -219,6 +221,7 @@ function App() {
   useEffect(() => {
     document.querySelector("main")?.scrollTo(0, 0);
   }, [page, pref]);
+  const api=useAccounts(page===6 && pref==="api");
   function settings(group: string) {
     setPref(group);
     go(6);
@@ -288,7 +291,7 @@ function App() {
   };
   const copy = () => perform("copy", {}, "Подключение скопировано");
   return (
-    <>
+    <ApiContext.Provider value={{state:api.state,open:()=>settings("api")}}>
       <aside>
         <div className="brand">
           <div className="brandmark">
@@ -302,10 +305,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 5.3.4 · MCP "+(external ? s.version : "11.3")}>
+        <div className="version" title={"Bridge Studio 5.4.0 · MCP "+(external ? s.version : "11.4")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "11.3"}
-          <span>v5.3.4</span>
+          MCP Bridge {external ? s.version : "11.4"}
+          <span>v5.4.0</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -346,7 +349,7 @@ function App() {
           )}
         </header>
         {page===6 && <nav className="pref-switch" aria-label="Раздел настроек">
-          {[["connect","Подключение"],["app","Хранение и вид"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
+          {[["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
         </nav>}
         <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
@@ -505,7 +508,7 @@ function App() {
             }}
           />
         ) : page === 6 ? (
-          <Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
+          pref==="api"?<ApiSettings api={api}/>:<Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
             talk={id=>{focusTask(id);go(7)}}
@@ -582,7 +585,7 @@ function App() {
           </div>
         </div>
       )}
-    </>
+    </ApiContext.Provider>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

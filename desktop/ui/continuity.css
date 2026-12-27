@@ -1,0 +1,18 @@
+.continuity {
+  margin:8px 16px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;
+  background:color-mix(in srgb,var(--accent) 5%,var(--panel));
+  line-height:1.5;font-size:13px;overflow-wrap:anywhere;
+}
+.continuity:not(.detailed){max-height:clamp(104px,26vh,250px);overflow:auto;flex-shrink:0}
+.continuity.detailed{margin:12px 0;display:grid;gap:8px}
+.continuity-title,.continuity-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.continuity-title svg,.continuity-title small{color:var(--accent)}
+.continuity .continuity-title button{padding:3px;margin-left:auto;min-height:24px;border:0;background:none}
+.continuity p{color:var(--muted);margin:4px 0}
+.continuity ul{margin:4px 0;padding-left:20px}
+.continuity .continuity-actions button {font-size:12px;padding:6px 10px;min-height:32px}
+
+.continuity .continuity-title small {margin:0;text-transform:none;letter-spacing:normal;font-size:12px}
+.continuity-actions {margin:6px 0}
+.continuity-actions:empty {display:none}
+.continuity:not(.detailed){max-height:clamp(140px,26vh,245px)}

@@ -1,3 +1,4 @@
+import { ApiRoute, useRoute } from "./ApiRoute";
 import { ModelSwitch } from "./ModelSwitch";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -23,7 +24,7 @@ export function usePlanner(
   const [diagnostic, details] = useState("");
   const [context, describe] = useState(""),
     [reading, read] = useState(false);
-  const manualKey = useRef(false);
+  const hasRoute = useRoute(choice);
   const [origin, remember] = useState("");
   const sourceKey = JSON.stringify(spec.source) || "";
   const visible = sourceKey === origin ? context : "";
@@ -78,69 +79,30 @@ export function usePlanner(
     fail("");
     return () => controller.current?.abort();
   }, [signature]);
-  useEffect(() => {
-    let alive = true;
-    function sync(){
-      if(vault && !manualKey.current) vault("nyx_read").then(k=>{
-        if(!alive || manualKey.current) return;
-        update(k||"");
-        tell(k?"Используется общий ключ Studio.":"");
-      }).catch(()=>{if(alive)tell("Не удалось прочитать ключ Studio.")});
-    }
-    sync();
-    window.addEventListener("focus",sync);
-    return () => {
-      alive = false;
-      window.removeEventListener("focus",sync);
-    };
-  }, [vault,choice]);
-  async function storeKey(remove: boolean) {
-    try {
-      if (vault)
-        await vault(
-          remove ? "nyx_delete" : "nyx_save",
-          remove ? {} : { key: key.trim() },
-        );
-      manualKey.current=false;
-      if (remove) update("");
-      tell(
-        remove
-          ? "Ключ удалён."
-          : "Ключ сохранён для текущего пользователя Windows.",
-      );
-    } catch {
-      tell("Проверьте ключ и доступ к хранилищу Windows.");
-    }
-  }
   async function run() {
     if (choice === "local" || busy || current) return;
     const c = new AbortController();
     controller.current = c;
-    const timeout = setTimeout(() => c.abort("timeout"), 45000);
+    const timeout = setTimeout(() => c.abort("timeout"), vault?130000:45000);
     setBusy(true);
     details("");
     fail("");
     try {
-      const shared=vault?await vault("nyx_read"):undefined;
-      const useTyped=manualKey.current || !vault;
-      const activeKey=useTyped?key.trim():shared?.trim()||"";
-      if(!useTyped) update(activeKey);
-      if(!activeKey) throw Error("Общий ключ удалён. Введите ключ или выберите «Без ИИ».");
-      if(c.signal.aborted)return;
-      const data = await analyze(spec, choice, activeKey, c.signal, visible);
-      if (!c.signal.aborted) {
-        save({ ...data, signature });
-        if(vault)try{
-          if(await vault("nyx_read")!==shared){
-            tell("Общий ключ изменился во время подбора. Новый ключ сохранён.");
-            return;
-          }
-          if(useTyped && shared!==activeKey)await vault("nyx_session",{key:activeKey});
-          manualKey.current=false;
-          tell("Используется общий ключ Studio.")
-        }catch{tell("Подбор выполнен. Общий ключ не обновлён.")}
-      }
+      const studio = vault ? async (body:object) => {
+        const job:any=await vault("nyx_api",{op:"plan",body});
+        while(!c.signal.aborted){
+          await new Promise(r=>setTimeout(r,450));
+          const result:any=await vault("nyx_api",{op:"poll",ticket:job.ticket});
+          if(result.busy)continue;
+          if(result.error)throw Error(result.error);
+          return result.data;
+        }
+        throw Error("Ожидание остановлено. Списание возможно.");
+      } : undefined;
+      const data=await analyze(spec,choice,key.trim(),c.signal,visible,studio);
+      if(!c.signal.aborted) save({...data,signature});
     } catch (e) {
+      if(!(e instanceof Error))e=Error(String(e));
       if (!c.signal.aborted && e instanceof PlannerError) details(e.raw);
       if (!c.signal.aborted || c.signal.reason === "timeout")
         fail(e instanceof Error ? e.message : "Ошибка подбора.");
@@ -194,7 +156,7 @@ export function usePlanner(
             )}
             </div>
           </details>
-          <div className="nyx-key">
+          {vault?<ApiRoute model={choice}/>:<div className="nyx-key">
             <input
               type="password"
               autoComplete="off"
@@ -204,39 +166,21 @@ export function usePlanner(
               value={key}
               disabled={busy}
               onChange={(e) => {
-                manualKey.current=true;
                 update(e.target.value);
                 tell("");
                 details("");
                 fail("");
               }}
             />
-            {vault&&!!key&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});manualKey.current=false;tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
-            {vault && !!key && (
-              <button
-                disabled={busy || key.trim().length < 12}
-                onClick={() => storeKey(false)}
-              >
-                Сохранить в Windows
-              </button>
-            )}
-            {!!key && <button disabled={busy} onClick={() => {
-              if(vault && manualKey.current){
-                manualKey.current=false;
-                update("");tell("");fail("");
-                vault("nyx_read").then(k=>{if(!manualKey.current){update(k||"");tell(k?"Используется общий ключ Studio.":"")}}).catch(()=>tell("Не удалось прочитать ключ Studio."));
-              }else void storeKey(true)
-            }}>
-              {vault&&!manualKey.current?"Удалить общий ключ":"Очистить"}
-            </button>}
-          </div>
-          <p role="status">{notice || (vault?"После успешного подбора ключ доступен во всей Studio до выхода.":"Ключ только в памяти окна.")}</p>
+            {!!key && <button disabled={busy} onClick={()=>update("")}>Очистить</button>}
+          </div>}
+          {!vault&&<p role="status">{notice || "Ключ только в памяти окна."}</p>}
           <div className="nyx-key">
             <button
               className="nyx-run"
               onClick={run}
               disabled={
-                reading || busy || !key.trim() || !spec.task || !!current
+                reading || busy || (vault?!hasRoute:!key.trim()) || !spec.task || !!current
               }
             >
               {busy

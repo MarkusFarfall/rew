@@ -209,16 +209,21 @@ export async function analyze(
   key: string,
   signal: AbortSignal,
   context = "",
+  studio?: (body:ReturnType<typeof requestFor>)=>Promise<any>,
 ) {
-  if (!/^[!-~]{12,512}$/.test(key) || key.includes("://"))
+  if (!studio && (!/^[!-~]{12,512}$/.test(key) || key.includes("://")))
     throw Error("Проверьте API-ключ Nyxos.");
   if (
     sensitive(context) ||
-    context.includes(key) ||
+    (!!key && context.includes(key)) ||
     sensitive(s.task) ||
-    s.task.includes(key)
+    (!!key && s.task.includes(key))
   )
     throw Error("Уберите ключи и подключение из текста задания.");
+  let data;
+  if (studio) {
+    data = await studio(requestFor(s,model,context));
+  } else {
   let response: Response;
   try {
     const chat = model !== "claude-haiku-5-5";
@@ -267,7 +272,8 @@ export async function analyze(
       )[response.status] || "Ошибка Nyxos · HTTP " + response.status,
     );
   }
-  const data = await response.json().catch(() => null);
+  data = await response.json().catch(() => null);
+  }
   if (!data || data.error)
     throw new PlannerError(
       "Nyxos вернул ошибку или нечитаемый ответ. Проверьте расход в Nyxos.",
@@ -296,7 +302,7 @@ export async function analyze(
       : undefined;
   const warning = capped ? "Модель достигла лимита ответа. " : "";
   const notes: string[] = warning ? [warning] : [];
-  if (sensitive(raw) || raw.includes(key))
+  if (sensitive(raw) || (!!key && raw.includes(key)))
     throw new PlannerError("Ответ скрыт из-за возможного секрета.");
   try {
     if (/当前客户端不支持|本站仅限主流 Coding/.test(raw))

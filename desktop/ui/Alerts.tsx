@@ -1,3 +1,4 @@
+import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
 import { useEffect, useState } from "react";
@@ -32,8 +33,6 @@ export function Alerts({ model, feed, open }: Props) {
     [duration, setDuration] = useState("1.0"),
     [working, wait] = useState(false),
     [note, report] = useState("");
-  const [keyState, shared] = useState(""),
-    [key, enter] = useState("");
   const [soundModel, selectModel] = useState<Model>(() => {
     try {
       const id = localStorage.getItem("studio.signal.model");
@@ -41,6 +40,14 @@ export function Alerts({ model, feed, open }: Props) {
     } catch { /* storage may be unavailable */ }
     return "glm-5.4";
   });
+  const hasKey=useRoute(soundModel);
+  const hasFlash=useRoute("glm-5.3-flash");
+  useEffect(()=>{
+    try{
+      if(!working && !hasKey && hasFlash && !localStorage.getItem("studio.signal.model"))
+        selectModel("glm-5.3-flash");
+    }catch{ /* session selection remains manual */ }
+  },[hasKey,hasFlash,working]);
   const words = prompt.trim().split(/\s+/).filter(Boolean).length;
   const parsedDuration = Number(duration.replace(",", "."));
   const validDuration =
@@ -61,9 +68,6 @@ export function Alerts({ model, feed, open }: Props) {
   }
   useEffect(() => {
     void refresh();
-    call<string>("nyx_status")
-      .then(shared)
-      .catch(() => {});
   }, []);
   useEffect(() => {
     if (working) {
@@ -170,44 +174,12 @@ export function Alerts({ model, feed, open }: Props) {
               try { localStorage.setItem("studio.signal.model", id); } catch { /* session only */ }
             }} />
         </div>
+        <ApiRoute model={soundModel}/>
         <p>
-          {keyState === "saved"
-            ? "Общий ключ сохранён в Windows."
-            : keyState === "session"
-              ? "Общий ключ активен до выхода."
-              : "Подключите общий ключ Nyxos."}{" "}
           В Nyxos отправляются описание и длительность сигнала. Каждый запрос оплачивается
           отдельно. Studio синтезирует короткий сигнал локально.{" "}
           При 300 токенах на входе и 500 на выходе ≈ {"$" + ((models[soundModel].input * 300 + models[soundModel].output * 500) / 1e6).toFixed(5)}.
         </p>
-        {keyState !== "saved" && (
-          <div className="line">
-            {keyState !== "session" && (
-              <input
-                type="password"
-                autoComplete="off"
-                placeholder="Ключ Nyxos"
-                value={key}
-                onChange={(e) => enter(e.target.value)}
-              />
-            )}
-            <button
-              onClick={async () => {
-                try {
-                  await call("nyx_save", {
-                    key: key.trim() || (await call("nyx_read")),
-                  });
-                  shared("saved");
-                  enter("");
-                } catch (e) {
-                  report(String(e));
-                }
-              }}
-            >
-              Запомнить в Windows
-            </button>
-          </div>
-        )}
         <div className="line">
           <input
             className="signal-description"
@@ -239,7 +211,7 @@ export function Alerts({ model, feed, open }: Props) {
               words < 1 ||
               words > 6 ||
               !validDuration ||
-              !["session", "saved"].includes(keyState)
+              !hasKey
             }
             onClick={() => {
               wait(true);
@@ -417,7 +389,7 @@ export function AgentStatus({
               : Math.floor(r.seconds / 60) + " мин"}
             {r.busy ? "" : " назад"}
           </span>
-          <button onClick={() => open(r.task)}>Диалог</button>
+          <button onClick={() => open(r.task)}>{r.warning==="quiet"?"Открыть продолжение":"Диалог"}</button>
         </div>
       ))}
       {recent &&
