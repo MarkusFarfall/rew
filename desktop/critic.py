@@ -21,7 +21,7 @@ MODEL = HAIKU
 MODES = ("off", "manual", "auto")
 LEVELS = ("Мягкий", "Обычный", "Строгий")
 ROLES = ("Авто", "Арт-директор", "Реализм", "Анимация", "Техническая проверка", "Геймдизайн", "Приёмка")
-DEFAULT = dict(model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True)
+DEFAULT = dict(model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True, retry_paid=False)
 QUIET = 60
 WAIT = 15
 STALE = 600
@@ -137,6 +137,7 @@ def checkpoint(db, name, rev, data, op, stage):
         if not data.get("review_frames"):
             return None
         journal.ensure(db)
+    frames_store.refresh(db, exchange_root(db), name)
     frames_store.register(db, exchange_root(db), name, data.get("review_frames"), "result")
     review = queue(db, name, rev, data, op, stage)
     if review and review["state"] == "pending" and len(frames_store.fresh(db,name)) > 8:
@@ -456,8 +457,34 @@ def notify_review(notify, name, state, count, note):
         pass
 
 
+def merge_reports(reports):
+    if len(reports)==1:
+        return dict(reports[0][1])
+    views, issues, previous, summaries = {}, [], {}, []
+    verdict = "pass"
+    for offset, part in reports:
+        if part["verdict"]=="fix" or (part["verdict"]=="unknown" and verdict=="pass"):
+            verdict = part["verdict"]
+        summaries.append(part["summary"])
+        views.update({str(int(k)+offset):v for k,v in part.get("views",{}).items()})
+        for issue in part["new"]:
+            if not any(item["text"]==issue["text"] for item in issues):
+                issues.append(dict(issue,frame=issue["frame"]+offset if issue["frame"] else None))
+        for item in part["old"]:
+            priority = {"not_visible":0,"fixed":1,"still":2}
+            if priority[item["status"]] >= priority[previous.get(item["id"],"not_visible")]:
+                previous[item["id"]] = item["status"]
+    return dict(views=views,new=issues[:journal.MAX_NEW],verdict=verdict,summary=" ".join(summaries)[:500],
+                old=[dict(id=k,status=v) for k,v in previous.items()])
+
+
+def encode_report(parsed):
+    return json.dumps(dict(parsed,views=[dict(frame=int(k),seen=v) for k,v in parsed.get("views",{}).items()]),ensure_ascii=False)
+
+
 def review(path, root, key, send=request, debounce=False, notify=None):
-    """Run the oldest ready check. One model call at most."""
+    """One review, bounded groups, separate budget reservation for each paid call."""
+    reports, attempts, completed = [], [], 0
     exch = Path(root).resolve() / "exchange"
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -475,11 +502,13 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         model = prefs["model"]
         db.execute("UPDATE critiques SET state='running',review_model=?,started_at=? WHERE id=?",
                    (model, time.time(), job_id))
+        frames_store.refresh(db, exch, name)
         results = frames_store.board(db, name) if kind == "manual" else frames_store.fresh(db, name)
         if kind == "manual":
             requested = json.loads(job["frames"] or "[]")
             if requested:
-                by_name = {f["name"]: f for f in results}
+                original = json.loads(job["hashes"] or "{}")
+                by_name = {f["name"]: f for f in results if f["name"] not in original or original[f["name"]]==f["sha"]}
                 results = [by_name[n] for n in requested] if all(n in by_name for n in requested) else []
             else:
                 results.reverse()
@@ -497,6 +526,17 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM critiques WHERE id=? AND state='running'", (job_id,)).fetchone():
                 return
+            if parsed:
+                frames_store.refresh(db, exch, name)
+                current_hashes = {r[0]:r[1] for r in db.execute("SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND excluded=0",(name,))}
+                if any(current_hashes.get(f["name"]) != f["sha"] for f in used):
+                    state, parsed, answer = "unknown", None, ""
+                    note = "Кадры изменились во время проверки. Выводы не переданы. Проверьте свежие кадры."
+            if state=="error":
+                # A budget/config change can stop us *before* reserving the next group.
+                remaining = [f["name"] for f in results[8*completed:]]
+                db.execute("UPDATE critiques SET remaining=?,hashes=? WHERE id=?",
+                           (json.dumps(remaining), json.dumps({f["name"]:f["sha"] for f in results}), job_id))
             if note.startswith("Модель не ответила вовремя"):
                 note += f". Кадров в запросе — {len(used)}"
             if state == "error" and cost:
@@ -548,70 +588,115 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             return finish("skip", "Подключите ключ группы в настройках API")
         if not secret:
             return finish("skip", "Нет сохранённого ключа Nyxos")
+        primary = secret
         with connection(path) as db:
             _, data = _latest(db, name)
             refs = frames_store.references(db, exch, name, data)
-        jpegs, used, refs, skipped = frames_store.sheets(exch, results, refs)
+        # Keep stable global numbering for the journal. Only the local sheet labels restart.
+        batches = [results[i:i+8] for i in range(0,len(results),8)]
+        traces = []
+        fallback_used = False
+        for index, group in enumerate(batches,1):
+            phase = "Подготовка кадров"
+            jpegs, part, guides, missing = frames_store.sheets(exch, group, refs)
+            skipped.extend(missing)
+            if not part:
+                continue
+            with connection(path) as db:
+                text = _prompt(db, name, prefs, job, part, guides)
+            blocks = [dict(type="text", text=text)] + [
+                dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=j)) for j in jpegs
+            ]
+            max_tokens = 1500 + 60 * len(part)
+            model = prefs["model"]
+            while True:
+                phase = "Запрос к Nyxos"
+                secret = primary if model==prefs["model"] else select_key(key,model)
+                body = dict(model=model, max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
+                hold = 80 + usage_cost(dict(input_tokens=len((SYSTEM + text).encode()) + 5000*len(jpegs),
+                                         output_tokens=max_tokens),getattr(secret,"reserve_model",model))
+                with connection(path) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    current, spent = config(db, name)
+                    if current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
+                        raise BeforeGeneration("Настройки проверки изменились")
+                    if not secret or (model!=prefs["model"] and not getattr(secret,"alternate",None)):
+                        raise BeforeGeneration("Нет ключа для этой модели")
+                    if spent + hold > current["budget"]:
+                        if not reserve:
+                            db.commit()
+                            return finish("skip","Не хватает бюджета на проверку")
+                        raise BeforeGeneration("Лимит расходов достигнут")
+                    db.execute("UPDATE critic_settings SET spent=spent+? WHERE task=?", (hold,name))
+                    pending_names = [f["name"] for f in results[8*(index-1):]]
+                    progress = f"Группа {index}/{len(batches)} · {model}" + (" · резерв" if model!=prefs["model"] else "")
+                    db.execute("UPDATE critiques SET cost=?,frames=?,remaining=?,hashes=?,progress=?,review_model=? WHERE id=?",
+                        (reserve+hold,json.dumps([f["name"] for f in results]),json.dumps(pending_names),
+                         json.dumps({f["name"]:f["sha"] for f in results}),progress,model,job_id))
+                reserve += hold
+                try:
+                    out = send(secret, body)
+                    phase = "Чтение ответа"
+                    model = out.get("studio_model") or model
+                    answer = redact("\n".join(b["text"] for b in out["content"] if b.get("type") == "text")).strip()[:12000]
+                    usage = out.get("usage") or {}
+                    if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
+                        cost = usage_cost(usage,model)
+                        with connection(path) as db:
+                            db.execute("UPDATE critic_settings SET spent=spent+? WHERE task=?", (cost-hold,name))
+                            db.execute("UPDATE critiques SET cost=cost+? WHERE id=?", (cost-hold,job_id))
+                        reserve += cost-hold
+                    phase = "Разбор замечаний"
+                    parsed = parse(answer,len(part))
+                    break
+                except Exception as exc:
+                    message, free = _failure(exc)
+                    if free:
+                        with connection(path) as db:
+                            db.execute("UPDATE critic_settings SET spent=spent-? WHERE task=?", (hold,name))
+                            db.execute("UPDATE critiques SET cost=cost-? WHERE id=?", (hold,job_id))
+                        reserve -= hold
+                    transient = isinstance(exc,(TimeoutError,http.client.IncompleteRead,ConnectionError,json.JSONDecodeError)) or (
+                        isinstance(exc,urllib.error.HTTPError) and exc.code in (500,502,503,504))
+                    if not (transient and prefs["retry_paid"] and not fallback_used and getattr(secret,"alternate",None)):
+                        raise
+                    fallback_used = True
+                    attempts.append(f"{model} · {message.rstrip('.')}. Возможна оплата обеих попыток.")
+                    model = secret.alternate
+            if not parsed:
+                if len(batches)==1:
+                    used = part
+                    return finish("unknown","Ответ не по формату, агенту не передан.",answer=answer,cost=reserve)
+                raise ModelResponseError("Ответ группы вне формата")
+            reports.append((len(used),parsed))
+            used.extend(part)
+            completed = index
+            traces.append(f"{index}/{len(batches)} · {model}")
         if not used:
-            return finish("error", "Не удалось прочитать кадры.")
-        with connection(path) as db:
-            text = _prompt(db, name, prefs, job, used, refs)
-        blocks = [dict(type="text", text=text)] + [
-            dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=j)) for j in jpegs
-        ]
-        max_tokens = 1500 + 60 * len(used)
-        body = dict(model=prefs["model"], max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
-        hold = 80 + usage_cost(dict(input_tokens=len((SYSTEM + text).encode()) + 5000*len(jpegs),
-                                     output_tokens=max_tokens),getattr(secret,"reserve_model",prefs["model"]))
-        with connection(path) as db:
-            db.execute("BEGIN IMMEDIATE")
-            current, _ = config(db, name)
-            if prefs["model"]!=current["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto"):
-                db.commit()
-                return finish("skip", "Режим проверки изменён")
-            changed = db.execute(
-                "UPDATE critic_settings SET spent=spent+? WHERE task=? AND spent+?<=?",
-                (hold, name, hold, current["budget"]),
-            ).rowcount
-            if changed:
-                db.execute("UPDATE critiques SET cost=?, frames=? WHERE id=?",
-                           (hold, json.dumps([f["name"] for f in used]), job_id))
-        if not changed:
-            return finish("skip", "Не хватает бюджета на проверку")
-        reserve = hold
-        phase = "Запрос к Nyxos"
-        out = send(secret, body)
-        phase = "Чтение ответа"
-        model = out.get("studio_model") or model
-        answer = redact("\n".join(b["text"] for b in out["content"] if b.get("type") == "text")).strip()[:12000]
-        usage = out.get("usage") or {}
-        cost = reserve
-        if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
-            cost = usage_cost(usage,out.get("studio_model",prefs["model"]))
-        phase = "Разбор замечаний"
-        parsed = parse(answer, len(used))
-        report = "" if parsed else "Ответ не по формату, агенту не передан."
-        if parsed and len(used) > 1:
-            covered = len(parsed.get("views", {}))
-            if covered < len(used):
-                report = f"Модель описала {covered} из {len(used)} кадров. Остальные не подтверждены."
-                if parsed["verdict"] == "pass":
-                    parsed["verdict"] = "unknown"
-                    parsed["summary"] = report
+            return finish("error","Не удалось прочитать кадры.")
         phase = "Запись проверки в Studio"
-        finish(
-            parsed["verdict"] if parsed else "unknown",
-            report,
-            parsed,
-            answer,
-            cost,
-            reserve - cost,
-        )
+        parsed = merge_reports(reports)
+        covered = len(parsed.get("views", {}))
+        notes = attempts + (["Группы · " + ", ".join(traces)] if len(batches)>1 else [])
+        if (len(used)>1 and covered<len(used)) or skipped:
+            report = f"Модель описала {covered} из {len(used)} кадров. Остальные не подтверждены."
+            notes.append(report)
+            if parsed["verdict"] == "pass":
+                parsed.update(verdict="unknown",summary=report)
+        finish(parsed["verdict"]," ".join(notes),parsed,encode_report(parsed),reserve)
     except Exception as error:
-        message, unbilled = _failure(error)
+        message, _ = _failure(error)
         if message == "Не удалось обработать ответ Nyxos":
             message = f"{phase} · {type(error).__name__}"
-        finish("error", message, refund=reserve if unbilled else 0, cost=0 if unbilled else reserve)
+        pending = results[8*completed:]
+        partial = merge_reports(reports) if reports else None
+        if partial:
+            partial["old"] = [x for x in partial["old"] if x["status"]!="fixed"]
+            partial["verdict"]="unknown"
+            message = f"Готово групп {completed}/{len(batches)}. " + message
+        used.extend(pending)
+        finish("error"," ".join(attempts+[message.rstrip(".")]),parsed=partial,
+               answer=encode_report(partial) if partial else "",cost=reserve)
 
 
 def _status(db, name, prefs, key_error=""):
@@ -625,7 +710,7 @@ def _status(db, name, prefs, key_error=""):
         text = "Критик выключен"
     elif job and job["state"] == "running":
         elapsed = max(0, int(time.time() - (job["started_at"] or job["created"])))
-        text = f"Ждём ответ Nyxos · {elapsed} с"
+        text = (job["progress"] or "Подготовка кадров") + f" · {elapsed} с"
     elif job and job["trigger_kind"] == "image":
         text = f"Ждёт, пока агент закончит присылать превью ({QUIET} с тишины)"
     elif job:
@@ -642,8 +727,13 @@ def _status(db, name, prefs, key_error=""):
             text += f" · {last['elapsed_ms']/1000:.1f} с"
     elif new:
         text = f"Новых кадров: {new}"
+    elif last and last["state"] in ("pass","fix","unknown"):
+        text = {"pass":"Кадры проверены","fix":"Проверка завершена · есть замечания",
+                "unknown":"Проверка без полного вывода"}[last["state"]]
     else:
         text = "Ждёт новых кадров"
+    if new and not job and prefs["mode"] != "off":
+        text = f"Ждут проверки · {new}" if not error else text + f" · новых {new}"
     return dict(text=text, busy=bool(job), error=error, new=new)
 
 
@@ -669,6 +759,7 @@ def panel(path, q):
         journal.ensure(db)
         rev, data = _latest(db, name)
         exch = exchange_root(db)
+        frames_store.refresh(db, exch, name)
         if "prefs" in q:
             raw = q["prefs"]
             prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
@@ -679,7 +770,7 @@ def panel(path, q):
                 or prefs["level"] not in LEVELS
                 or type(prefs["budget"]) is not int
                 or not 0 <= prefs["budget"] <= 10000000
-                or type(prefs["auto_send"]) is not bool
+                or type(prefs["auto_send"]) is not bool or type(prefs["retry_paid"]) is not bool
             ):
                 raise ValueError("Проверьте параметры")
             db.execute(
@@ -708,16 +799,17 @@ def panel(path, q):
                 raise ValueError("Сначала включите критика")
             retry = q.get("retry")
             if retry is not None:
-                last = db.execute("SELECT id,state,frames FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+                last = db.execute("SELECT id,state,frames,remaining,hashes FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
                 if not last or last["id"] != retry or last["state"] != "error":
                     raise ValueError("Проверка уже изменилась. Обновите список.")
-                names = json.loads(last["frames"] or "[]")
-                available = {f["name"] for f in frames_store.board(db, name)}
-                if not names or not available.issuperset(names):
+                names = json.loads(last["remaining"] or last["frames"] or "[]")
+                hashes = json.loads(last["hashes"] or "{}")
+                available = {f["name"]: f["sha"] for f in frames_store.board(db, name)}
+                if not names or any(n not in available or (n in hashes and hashes[n]!=available[n]) for n in names):
                     raise ValueError("Подборка изменилась. Выберите кадры вручную.")
             queue(db, name, rev, data, "manual", None)
             if retry is not None:
-                db.execute("UPDATE critiques SET frames=? WHERE id=?", (last["frames"], _job(db, name, "pending")["id"]))
+                db.execute("UPDATE critiques SET frames=?,hashes=? WHERE id=?", (json.dumps(names),last["hashes"], _job(db, name, "pending")["id"]))
         refs = frames_store.references(db, exch, name, data)
         selected = frames_store.board(db, name)
         selected_names = {(role, f["name"]) for role, group in (("reference", refs), ("result", selected)) for f in group}
@@ -725,12 +817,24 @@ def panel(path, q):
         rows = db.execute(
             "SELECT rowid,* FROM critic_frames WHERE task=? ORDER BY added DESC,rowid DESC", (name,)
         ).fetchall()
+        stale_names = set()
+        for old in db.execute("SELECT hashes FROM critiques WHERE task=? AND hashes IS NOT NULL ORDER BY id DESC LIMIT 1",(name,)):
+            before = json.loads(old["hashes"])
+            stale_names = {r["name"] for r in rows if r["role"]=="result" and r["name"] in before and r["sha"]!=before[r["name"]]}
+        states = {}
+        reviewed = set()
+        for row in db.execute("SELECT id,state,frames,remaining,answer FROM critiques WHERE task=? ORDER BY id DESC LIMIT 100", (name,)):
+            states[row["id"]]=row["state"]
+            if row["state"]=="error" and row["remaining"] and row["answer"]:
+                reviewed.update((row["id"],f) for f in set(json.loads(row["frames"]))-set(json.loads(row["remaining"])))
         unseen = {f["name"] for f in frames_store.fresh(db, name, limit=1000)}
         frames = [
             dict(
                 name=r["name"],
                 role=r["role"],
                 stamp=r["stamp"],
+                phase=("stale" if r["name"] in stale_names else "fix" if (r["checked"],r["name"]) in reviewed
+                       else states.get(r["checked"],"new")),
                 selected=(r["role"],r["name"]) in selected_names,
                 excluded=bool(r["excluded"]),
                 new=r["role"] == "result" and r["name"] in unseen,
@@ -748,6 +852,7 @@ def panel(path, q):
             except (TypeError, ValueError):
                 count, names = 0, []
             parsed = parse(r["answer"] or "", count) if count else None
+            remaining = json.loads(r["remaining"]) if r["remaining"] else names
             history.append(
                 dict(
                     id=r["id"],
@@ -762,6 +867,7 @@ def panel(path, q):
                     elapsedMs=r["elapsed_ms"],
                     frames=count,
                     names=names,
+                    retryNames=remaining,
                     views=(parsed or {}).get("views", {}),
                 )
             )

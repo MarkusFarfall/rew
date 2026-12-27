@@ -146,7 +146,7 @@ async function check(browser) {
   await page.locator(".saved-progress").getByText("scene.blend",{exact:true}).waitFor();
   await click("Критик",page.locator(".dm-tabs"));
   await page.locator('.cr-state[data-failed="true"]').waitFor();
-  await click("Повторить только эту проверку · 16 · платно");
+  await click("Повторить оставшиеся · 16 · платно");
   assert.equal(await page.evaluate(()=>window.retryRequest?.retry),123);
   await click("Диалог",page.locator(".dm-tabs"));
   await click("Сверить пункты");

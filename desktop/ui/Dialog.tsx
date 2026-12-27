@@ -61,6 +61,9 @@ type Thread = {
   id: string;
   data: {
     close_request?: string;
+    continued_after_finish?: boolean;
+    late_images?: number;
+    last_image_at?: number;
     state: string;
     verified: string;
     next: string;
@@ -86,6 +89,9 @@ type Thread = {
     rev: number;
     ts: number;
     close_request?: string;
+    continued_after_finish?: boolean;
+    late_images?: number;
+    last_image_at?: number;
     state: string;
     verified: string;
     next: string;
@@ -801,6 +807,12 @@ export default function Dialog({
           <Continuity key={id} report={t.continuity} pendingReport={!!t.data.close_request}
             idle={run?.warning==="quiet" && !run.busy && t.data.state==="active"}
             id={id} ready={connected} inspect={()=>view("Этапы")} />
+        )}
+        {t?.data.continued_after_finish && (
+          <div className="cr-notice" role="status">
+            После запроса на завершение работа продолжилась. Нужна новая проверка.
+            {!!t.data.late_images && <span> Обновлено изображений · {t.data.late_images} · {new Date(1000*(t.data.last_image_at || 0)).toLocaleTimeString("ru")}</span>}
+          </div>
         )}
         {t?.data.close_request && (
           <div

@@ -88,6 +88,31 @@ def register(db, exch, task, names, role, restore=False):
     return accepted
 
 
+def refresh(db, exch, task):
+    """Refresh only explicitly registered files. Never discover or submit unrelated images."""
+    changed = []
+    rows = db.execute("SELECT name,role,stamp,sha FROM critic_frames WHERE task=? AND excluded=0 ORDER BY added DESC LIMIT 96", (task,)).fetchall()
+    for name, role, stamp, old in rows:
+        try:
+            if not valid(exch, name):
+                continue
+            st = (exch / name).stat()
+            now = f"{st.st_size}:{st.st_mtime_ns}"
+            if stamp == now or not 0 < st.st_size <= MAX_BYTES:
+                continue
+            with (exch / name).open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            if digest == old:
+                db.execute("UPDATE critic_frames SET stamp=? WHERE task=? AND name=? AND role=?", (now, task, name, role))
+            else:
+                db.execute("UPDATE critic_frames SET sha=?,stamp=?,added=?,checked=NULL WHERE task=? AND name=? AND role=?",
+                           (digest,now,time.time(),task,name,role))
+                changed.append(name)
+        except OSError:
+            continue
+    return changed
+
+
 def _newest(rows, limit):
     seen, picked = set(), []
     for row in sorted(rows, key=lambda r: (r["added"], r["rowid"]), reverse=True):

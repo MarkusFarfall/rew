@@ -28,12 +28,14 @@ type Pref = {
   role: string;
   budget: number;
   auto_send: boolean;
+  retry_paid?: boolean;
 };
 type Frame = {
   name: string;
   role: string;
   excluded: boolean;
   new: boolean;
+  phase?: string;
   selected: boolean;
   stamp: string;
   remarks: number[];
@@ -60,6 +62,7 @@ type Review = {
   model?: Model;
   elapsedMs?: number;
   names: string[];
+  retryNames?: string[];
   views?:Record<string,string>;
   cost: number;
 };
@@ -310,7 +313,7 @@ export function Critic({
     resolved = remarks.filter((r) => !pending.includes(r));
   const latest = history.find((h) => !["pending", "running"].includes(h.state));
   const canRetry = latest?.state === "error" && latest.frames > 0 &&
-    latest.names.every(name => state.frames.some(f => f.role === "result" && f.name === name && f.selected));
+    (latest.retryNames || latest.names).every(name => state.frames.some(f => f.role === "result" && f.name === name && f.selected && f.phase!=="stale"));
   const idle = state.idle;
   const exhausted = state.spent >= p.budget;
   function issue(r: Issue) {
@@ -500,6 +503,13 @@ export function Critic({
               />
               Автоматически передавать новые замечания агенту
             </label>
+            <label className="cr-check">
+              <input type="checkbox" checked={!!p.retry_paid} disabled={busy}
+                onChange={e=>save({retry_paid:e.target.checked})}/>
+              При таймауте или сбое шлюза разрешить один платный повтор через резервную модель
+            </label>
+            <small>Нужны оба ключа и включённый резерв в настройках API. Возможна оплата обеих попыток в пределах бюджета.</small>
+
             <small>
               Расход включает резерв на незавершённые запросы. Итог зависит от
               токенов. Если стоимость неизвестна, резерв остаётся.
@@ -545,7 +555,7 @@ export function Critic({
         {!off && !status.busy && canRetry && latest && (
           <button disabled={busy || !hasKey || exhausted || offline}
             onClick={() => act({check: true, retry: latest.id})}>
-            Повторить только эту проверку · {latest.frames} · платно
+            Повторить оставшиеся · {latest.retryNames?.length ?? latest.frames} · платно
           </button>
         )}
       </section>
@@ -598,7 +608,7 @@ export function Critic({
             onClick={() => act({ check: true })}
           >
             <ScanEye />
-            {status.busy ? "Проверяю…" : "Проверить · " + state.selected}
+            {status.busy ? "Проверяю…" : "Проверить · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
           </button>
         </header>
         {!!drops.length && (
@@ -630,6 +640,9 @@ export function Critic({
                   <button title={f.name} onClick={() => view(f)}>
                     <Picture frame={f} />
                     <span>{leaf(f.name)}</span>
+                    {!ref && <small className="cr-phase" data-phase={f.phase}>
+                      {({stale:"Кадр изменён",running:"На проверке",error:"Сбой проверки",skip:"Пропущен",unknown:"Нет вывода",pass:"Проверен",fix:"Проверен"} as Record<string,string>)[f.phase || ""] || (f.new?"Новый":"Без проверки")}
+                    </small>}
                   </button>
                   <button
                     disabled={busy || status.busy}
@@ -653,7 +666,7 @@ export function Critic({
                 Выбрано {count} из {rows.length}.{" "}
                 {ref
                   ? "До 6 образцов."
-                  : "До 24 последних уникальных кадров. Повторная проверка платная."}
+                  : "До 24 уникальных кадров. По 8 за запрос. Каждая группа оплачивается отдельно."}
               </small>
               {rows.length > 8 && (
                 <button onClick={() => expand(!expanded)}>

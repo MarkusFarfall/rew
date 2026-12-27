@@ -273,17 +273,17 @@ class Checks(Base):
             body = dict(messages=[dict(content=[dict(type="image")]*n)])
             self.assertEqual(response_timeout(body,45), expected)
 
-    def test_20_frames_one_check(self):
+    def test_20_frames_one_review_three_calls(self):
         names = self.renders(20)
         out = self.mark(names)
         self.assertEqual(out["critic"]["state"], "pending")
         self.assertEqual(out["critic"]["wait"], 22)
         send = self.check()
-        self.assertEqual(send.call_count, 1)
-        text = self.sent_text(send)
+        self.assertEqual(send.call_count, 3)
+        text = " ".join(self.sent_text(send,i) for i in range(3))
         for name in names:
             self.assertIn(name, text)
-        self.assertEqual(len(self.images(send)), 5)
+        self.assertEqual([len(self.images(send,i)) for i in range(3)], [2,2,1])
         self.assertEqual(self.panel()["status"]["new"], 0)
 
     def test_30_frames_remainder_next(self):
@@ -293,7 +293,7 @@ class Checks(Base):
         self.assertEqual(self.panel()["status"]["new"], 6)
         self.assertEqual(self.mark()["critic"]["state"], "pending")
         self.check(send)
-        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_count, 4)
         self.assertEqual(self.panel()["status"]["new"], 0)
 
     def test_preview_after_review_frames_is_checked(self):
@@ -508,19 +508,85 @@ class LargeReviews(Base):
         (root / "broken.png").write_bytes(b"bad")
         (root / "copy.png").write_bytes((root / "r00.png").read_bytes())
         self.mark(["renders/copy.png","renders/broken.png"]+names)
-        output=reply(new=[remark("Последний кадр",20)])
-        part=output["content"][0]
-        part["text"]=json.dumps(dict(json.loads(part["text"]),views=[
-            dict(frame=i,seen=f"Ракурс {i}") for i in range(1,21)
-        ]),ensure_ascii=False)
-        send=self.check(Mock(return_value=output))
-        self.assertEqual(len(self.images(send)),5)
-        self.assertEqual(send.call_count,1)
+        def group(start,count):
+            return dict(content=[dict(type="text",text=json.dumps(dict(verdict="fix",
+                new=[remark("Последний кадр",count)] if start+count==20 else [],
+                views=[dict(frame=i,seen=f"Ракурс {start+i}") for i in range(1,count+1)])))])
+        send=self.check(Mock(side_effect=[group(0,7),group(7,8),group(15,5)]))
+        self.assertEqual(send.call_count,3)
         history=self.panel()["history"][0]
         self.assertEqual(history["names"],names)
         self.assertEqual(history["views"]["20"],"Ракурс 20")
         self.assertIn("broken.png",history["note"])
         self.assertEqual(self.summary()["remarks"][0]["frame"],"renders/big.png")
+
+    def test_groups_resume_after_timeout(self):
+        names=self.renders(18)
+        self.mark(names)
+        self.check(Mock(side_effect=[reply(new=[remark()]),TimeoutError()]))
+        entry=self.panel()["history"][0]
+        self.assertEqual(entry["state"],"error")
+        self.assertEqual(entry["retryNames"],names[8:])
+        phases = {f["name"]:f["phase"] for f in self.panel()["frames"]}
+        self.assertEqual(phases[names[0]],"fix")
+        self.assertEqual(phases[names[10]],"error")
+        self.assertEqual(len(self.open_remarks()),1)
+        self.panel(check=True,retry=entry["id"])
+        sent=self.check()
+        self.assertEqual(sent.call_count,2)
+        self.assertNotIn(names[0],self.sent_text(sent,0))
+
+    def test_frame_overwritten_during_send(self):
+        names=self.renders(1)
+        self.mark(names)
+        def replace(key,body):
+            self.png(names[0])
+            return reply(new=[remark()])
+        self.check(replace)
+        self.assertEqual(self.panel()["status"]["new"],1)
+        self.assertEqual(self.panel()["history"][0]["state"],"unknown")
+        self.assertFalse(self.open_remarks())
+
+    def test_retry_does_not_send_different_bytes(self):
+        names=self.renders(1)
+        self.mark(names)
+        self.check(Mock(side_effect=TimeoutError()))
+        entry=self.panel()["history"][0]
+        self.png(names[0])
+        with self.assertRaises(ValueError):
+            self.panel(check=True,retry=entry["id"])
+        self.assertEqual(self.panel()["frames"][0]["phase"],"stale")
+
+    def test_only_opted_in_fallback(self):
+        class Keys:
+            def for_model(self,model):
+                return type("Route",(),dict(alternate=critic.GLM))()
+        for opt in (False,True):
+            self.prefs(mode="auto",retry_paid=opt)
+            self.mark(self.renders(1,str(opt)))
+            send=Mock(side_effect=[urllib.error.HTTPError("",502,"",{},None),reply()])
+            critic.review(self.db,self.root,Keys(),send)
+            self.assertEqual(send.call_count,1+int(opt))
+            if opt:
+                self.assertEqual(send.call_args.args[1]["model"],critic.GLM)
+                self.assertIn("обеих",self.panel()["history"][0]["note"])
+
+    def test_await_review_exits_on_result(self):
+        path=self.root/"run"
+        path.write_text(json.dumps(dict(id="room",rev=2,run=self.run_id)))
+        send=Mock(side_effect=[dict(state="running"),dict(state="fix")])
+        with patch("sessions.time.sleep") as pause,redirect_stdout(io.StringIO()) as out:
+            sessions.cli(["await-review","60"],path,send,None)
+        self.assertEqual(json.loads(out.getvalue())["state"],"fix")
+        pause.assert_called_once()
+        self.assertEqual(send.call_count,2)
+
+    def test_work_after_finish_invalidates_approval(self):
+        self.mark(op="finish")
+        sessions.record(self.journal,self.run_id,"blender",json.dumps(dict(method="tools/call",params=dict(name="execute_blender_code"))))
+        data=self.journal.dispatch(dict(id="room",op="summary"))["data"]
+        self.assertNotIn("close_request",data)
+        self.assertTrue(data["continued_after_finish"])
 
     def test_cancel_auto_queue(self):
         self.mark(self.renders(3))

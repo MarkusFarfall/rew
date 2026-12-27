@@ -85,6 +85,21 @@ def overview(db, name, run=None):
                 (name,),
             )
         ]
+    if result["data"].get("close_request"):
+        stamp = db.execute("SELECT ts FROM revisions WHERE project=? AND rev=?", (name,row["rev"])).fetchone()[0]
+        changed = db.execute("""SELECT 1 FROM receipts r JOIN runs s ON s.id=r.run
+            WHERE s.task=? AND r.started>? AND (r.tool IN ('blender.execute_blender_code','unity.execute_code','unity.execute_menu_item')
+            OR r.tool LIKE 'unity.manage_%') LIMIT 1""",(name,stamp)).fetchone()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='file_observations'").fetchone():
+            output = db.execute("SELECT path,modified FROM file_observations WHERE task=? AND modified>? ORDER BY modified DESC LIMIT 64",(name,stamp)).fetchall()
+            images = [f for f in output if f[0].lower().endswith((".jpg",".jpeg",".png",".webp",".exr"))]
+            if images:
+                result["data"]["late_images"] = len(images)
+                result["data"]["last_image_at"] = images[0][1]/1e9
+            changed = changed or output
+        if changed:
+            result["data"].pop("close_request",None)
+            result["data"]["continued_after_finish"] = True
     if run:
         result["handoff"]=handoff(db,name)
         result["run"] = run
@@ -346,6 +361,19 @@ def settle(journal, receipt, raw, http, complete, reason=""):
 
 def cli(args, path, send, read):
     local = json.loads(path.read_text()) if path.exists() else {}
+    if args[:1]==["await-review"]:
+        require(local.get("run") and len(args)<=2,"session await-review [seconds]")
+        seconds=int(args[1]) if len(args)>1 else 165
+        require(1<=seconds<=480,"Use 1 to 480 seconds")
+        deadline=time.monotonic()+seconds
+        delay=2
+        while True:
+            outcome=send(dict(op="summary",id=local["id"],critic_rev=local["rev"]))
+            if outcome.get("state") not in ("pending","running") or time.monotonic()>=deadline:
+                break
+            time.sleep(min(delay,max(0,deadline-time.monotonic())))
+            delay=min(8,delay+2)
+        return print(json.dumps(outcome,ensure_ascii=False))
     if args and args[0] in ("inbox","reply","progress","image"):
         require(local.get("run"),"no session selected")
         op=args[0]

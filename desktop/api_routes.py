@@ -126,6 +126,7 @@ class Routes:
                     cost = usage_cost(usage,actual)
                 self.log(actual, group, "ok", i, cost)
                 return dict(data,route=group,studio_model=actual,studio_cost=cost)
+        run.alternate = choices[1] if len(choices)>1 else None
         run.reserve_model = GLM if GLM in choices else HAIKU
         return run
 

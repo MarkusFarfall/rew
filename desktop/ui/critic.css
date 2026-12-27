@@ -395,3 +395,7 @@
 .cr .cr-issue>div{overflow-wrap:anywhere}
 .cr .cr-line>div:has(>button){min-width:0}
 @container(min-width:850px){.cr-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.cr-tile .cr-phase { display:block; padding:0 8px 7px; text-align:left; color:var(--muted); font-size:11px }
+.cr-tile .cr-phase:is([data-phase="stale"],[data-phase="error"]) {color:#ffba76}
+.cr-tile .cr-phase:is([data-phase="new"],[data-phase="running"]) {color:var(--accent)}
