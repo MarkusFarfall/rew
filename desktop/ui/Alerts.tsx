@@ -365,12 +365,14 @@ export function Alerts({ model, feed, open }: Props) {
   );
 }
 export function AgentStatus({
+  compact,
   feed,
   open,
   settings,
 }: {
   feed?: Feed;
   open: (task: string) => void;
+  compact?: boolean;
   settings: () => void;
 }) {
   const [seen, mark] = useState(0);
@@ -378,7 +380,7 @@ export function AgentStatus({
   const recent = feed.events[0];
   return (
     <>
-      {feed.runs.map((r) => (
+      {feed.runs.filter(r=>!compact || r.warning).map((r) => (
         <div
           key={r.task}
           className={"agent-line " + (r.warning ? "attention" : "")}

@@ -126,24 +126,6 @@
 .nt-clear {
   margin-left: auto;
 }
-.nt-route {
-  background: #9983fe09;
-}
-.nt-route > div:first-child {
-  justify-content: space-between;
-}
-.nt-route > div:nth-child(2) {
-  margin: 10px 0;
-}
-.nt-route span {
-  color: var(--sub);
-  font-size: 12px;
-}
-.nt-route > div:nth-child(2) span {
-  border-radius: 6px;
-  background: #a391ff16;
-  padding: 4px 9px;
-}
 .nt-row {
   margin-bottom: 13px;
 }
@@ -174,67 +156,7 @@
 .newtask details[open] summary {
   margin-bottom: 16px;
 }
-.newtask .nt-connect {
-  width: 100%;
-  font-size: 13px;
-  color: var(--text);
-  padding: 13px 17px;
-  border-radius: 12px;
-}
-.nt-actions {
-  margin: 18px 0 10px;
-}
-.nt-actions button {
-  padding: 12px 15px;
-}
-.nt-actions button:first-child {
-  background: linear-gradient(110deg, #8568ed, #6e50d6);
-  color: #fff;
-  font-weight: 600;
-}
-.nt-actions button:first-child:hover:not(:disabled) {
-  background: #8065e9;
-  color: white;
-}
-.newtask pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
-  font-size: 13px;
-}
-.nt-files {
-  max-height: 180px;
-  overflow: auto;
-}
-.nt-files label {
-  padding: 5px 0;
-  word-break: break-all;
-}
-@media (max-width: 640px) {
-  .newtask .nt-top span {
-    font-size: 12px;
-  }
-  .nt-card,
-  .nt-entry,
-  .nt-route {
-    padding: 14px;
-  }
-  .nt-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .nt-row button {
-    padding: 7px 8px;
-  }
-  .nt-actions button:first-child {
-    width: 100%;
-    justify-content: center;
-  }
-  .nt-scroll {
-    padding: 16px 12px;
-  }
-}
-.nyx-key {
+.newtask .nyx-key {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -282,3 +204,96 @@
   resize: vertical;
   min-height: 64px;
 }
+
+.nt-scroll{padding:clamp(20px,5vh,60px) clamp(16px,5vw,68px) 0}
+.newtask{--nt-soft:color-mix(in srgb,var(--sub) 10%,transparent);--nt-border:color-mix(in srgb,var(--sub) 36%,var(--edge));max-width:1070px;container-type:inline-size}
+.newtask .nt-top{align-items:center;margin:0 0 20px}
+.newtask h2{margin:0 0 6px;font-size:clamp(23px,3cqw,30px)}
+.newtask .nt-top button{font-weight:550;padding:9px 13px}
+.nt-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(316px,1fr);grid-template-areas:"task options" "actions options";grid-template-rows:auto 1fr;gap:16px 22px;align-items:start}
+.nt-write{grid-area:task;display:grid;min-width:0;gap:14px}
+.nt-write .nt-entry,.nt-layout .nt-card,.nt-write .att-wrap,.nt-write .nt-origin{margin:0}
+.nt-write .nt-entry{padding:18px;background:var(--panel);box-shadow:none;border-color:var(--nt-border)}
+.nt-write .nt-entry:focus-within{border-color:var(--sub);box-shadow:0 0 0 3px var(--nt-soft)}
+.nt-write .nt-entry textarea{display:block;min-height:clamp(120px,20vh,204px);resize:vertical;line-height:1.55}
+.nt-write .nt-entry textarea::placeholder,.nt-link input::placeholder{color:var(--muted);opacity:.86}
+.nt-write .nt-tools{min-height:30px}
+.newtask .nt-tools button{border-radius:8px;font-size:12px;padding:6px 9px;background:var(--bg)}
+.newtask .nt-count{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.nt-options{grid-area:options;padding:18px;display:grid;gap:18px}
+.nt-options h3{margin:0;display:flex;align-items:center;font-size:16px;gap:8px}
+.nt-options h3 svg,.nt-link label svg{color:var(--sub)}
+.newtask .nt-options .nt-row{display:grid;gap:8px;margin:0;font-size:13px}
+.nt-options .nt-row>div,.nt-planner .nt-row>div{display:flex;align-items:stretch;gap:3px;padding:3px;border-radius:11px;background:var(--bg);border:1px solid var(--edge)}
+.newtask .nt-row button{flex:1 1 auto;padding:7px 8px;justify-content:center;white-space:nowrap;border:1px solid transparent;background:none;color:var(--muted);border-radius:8px;font-size:13px;font-weight:550}
+.newtask button[aria-pressed=true],.newtask .nt-row button:hover:not(:disabled),.newtask .nt-row button[aria-pressed=true]{color:var(--sub);background:var(--nt-soft);border-color:var(--nt-border)}
+.nt-options .nt-flags{padding:16px 0 0;display:grid;gap:11px}
+.nt-options .nt-flags + p{margin-top:-9px;line-height:1.48}
+.nt-options label{cursor:pointer;flex-wrap:nowrap;gap:10px}
+.nt-options label:has(input:disabled){color:var(--muted);cursor:default}
+.newtask input[type=checkbox]{accent-color:var(--sub)}
+.nt-options details,.newtask details.nt-route{margin:0}
+.newtask summary{cursor:pointer;list-style:none}
+.newtask summary svg:last-child{margin-left:auto}
+.newtask details[open] summary svg:last-child{transform:rotate(180deg)}
+.nt-options details[open]{display:grid;gap:14px}
+.nt-options details[open] .nt-row{margin-bottom:14px}
+.nt-layout .nt-card.nyx{padding:13px 15px}
+.nt-planner .nt-row{font-size:13px;margin:0}
+.nt-planner .nt-row:not(:last-child){margin-bottom:14px}
+.nt-planner .nt-row>div{max-width:100%}
+.nt-planner small{font-size:12px;color:var(--muted);text-transform:none;letter-spacing:normal;margin:0;line-height:1.45;font-weight:400}
+.newtask details.nt-route{padding:12px 15px;background:var(--panel);border:1px solid var(--edge);font-size:13px}
+.nt-route summary span{color:var(--muted);font-weight:400}
+.nt-route>div{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.nt-route>div span{color:var(--sub);background:var(--nt-soft);padding:3px 7px;border-radius:6px}
+.nt-route ul{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:12px;padding:0;list-style:none;margin:8px 0 0}
+.nt-end{grid-area:actions;min-width:0}
+.nt-actions,.nt-plan-help,.nt-link>div,.nt-preview-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.newtask .nt-actions button{padding:11px;justify-content:center;font-weight:550}
+.newtask .nt-actions button:first-child,.newtask .nyx-run{background:var(--sub);color:#110f1b;border:1px solid transparent;font-weight:650}
+.newtask .nt-actions button:first-child{flex:1}
+.newtask .nt-actions button:first-child:hover:not(:disabled),.newtask .nyx-run:hover:not(:disabled){filter:brightness(1.09)}
+.newtask .nt-end p{margin-top:9px;font-size:12px}
+.newtask .nt-end p[data-state=ok]{color:var(--sub)}
+.newtask .nt-end p[data-state=error]{color:#ff997f}
+.nt-plan-help{justify-content:space-between;font-size:13px}
+.nt-link label{font-size:13px;font-weight:550;margin-bottom:6px}
+.nt-link label span{margin-left:auto;font-weight:400;color:var(--muted)}
+.newtask .nt-link input{margin:0;flex:1;min-width:0;outline-offset:1px;padding:10px 13px;border-radius:10px;color:var(--text);font:inherit}
+.nt-preview{margin:auto;inset:0;padding:0;border:1px solid var(--edge);border-radius:18px;width:min(820px,94vw);background:var(--panel);color:var(--text)}
+.nt-preview::backdrop{background:#05070cc9;backdrop-filter:blur(4px)}
+.nt-preview>div{display:flex;flex-direction:column;max-height:88dvh;padding:18px;gap:10px}
+.nt-preview-title{font-size:18px;justify-content:space-between}
+.newtask .nt-preview pre{margin:0;min-height:64px;overflow:auto;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px}
+@container(max-width:890px){.newtask .nt-row button{font-size:12px;padding-inline:6px}.nt-options{padding:15px;gap:14px}.nt-layout{gap:14px}.newtask .nt-actions button{padding:10px 9px;font-size:12px}}
+@container(max-width:765px){
+.nt-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"task" "options" "actions";grid-template-rows:auto}
+.nt-end{position:sticky;bottom:0;background:var(--bg);padding:11px 0;z-index:3;border-top:1px solid var(--edge)}
+.nt-write .nt-entry textarea{min-height:95px}
+.nt-options .nt-row>div,.nt-planner .nt-row>div{width:100%}
+.nt-options .nt-flags{display:flex;flex-wrap:wrap;gap:10px 18px}
+.newtask .nt-options h3{display:none}
+.newtask .nt-top{margin-bottom:14px}
+.nt-preview>div{padding:14px}
+}
+@container(max-width:470px){
+.nt-write{gap:10px}.nt-write .nt-entry,.newtask .nt-card.nyx,.newtask .nt-options{padding:12px}
+.newtask .nt-actions button:first-child{flex:1 0 100%}
+.newtask .nt-actions button{flex:1}
+.newtask .nt-end p{font-size:12px;margin-top:6px}
+.newtask .nt-row button{padding-inline:5px}
+.newtask .nt-options .nt-row{gap:4px}
+.nt-tools{gap:5px}
+.nt-preview>div{max-height:82dvh}
+}
+
+.newtask .nt-context,.newtask .nt-result{margin:10px 0 0;padding:0;border:none}
+.newtask .nt-context summary,.newtask .nt-result summary{font-size:13px}
+.newtask .nt-plan{margin:10px 0 0}
+.newtask button.nyx-run{background:var(--sub);color:#110f1b}
+.newtask .nyx-key small{color:var(--muted)}
+.newtask .nt-options .nt-row>div{justify-self:stretch}
+.newtask .nt-row>div{flex-wrap:wrap}
+@media(max-height:540px){.newtask .nt-end{position:static}}
+@media(max-height:680px){.newtask{margin-bottom:6px}}

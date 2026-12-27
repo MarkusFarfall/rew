@@ -1,159 +1,599 @@
-import sys,unittest,tempfile,json,time
+import io
+import json
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch,Mock
-import sessions,work
-sys.path.insert(0,str(Path(__file__).parent/"desktop"))
-import critic
+from unittest.mock import Mock, patch
 
-class Review(unittest.TestCase):
+import sessions
+import work
+
+sys.path.insert(0, str(Path(__file__).parent / "desktop"))
+import critic
+import critic_frames
+import critic_journal
+from companion import connection
+
+
+def reply(verdict="fix", summary="Есть дефект", new=(), old=(), **usage):
+    body = dict(verdict=verdict, summary=summary, new=list(new), old=list(old))
+    return dict(
+        content=[dict(type="text", text=json.dumps(body, ensure_ascii=False))],
+        usage=usage or dict(input_tokens=100, output_tokens=20),
+    )
+
+
+def remark(text="Ножка висит", frame=1, check="Вид спереди"):
+    return dict(frame=frame, text=text, check=check)
+
+
+class Base(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root=Path(tmp.name)
-        self.db=self.root/"project.db"
-        self.journal=work.Journal(self.db)
-        self.run_id="a"*32
-        self.journal.dispatch(dict(op="begin",id="room",spec=dict(mode="edit",history=True,task="Check doors"),run=self.run_id))
-        p=patch.object(sessions,"STUDIO_APPROVAL",True)
+        self.root = Path(tmp.name).resolve()
+        (self.root / "exchange" / "renders").mkdir(parents=True)
+        self.db = self.root / "projects.sqlite3"
+        self.journal = work.Journal(self.db)
+        self.run_id = "a" * 32
+        self.rev = 1
+        self.start("room", self.run_id)
+        p = patch.object(sessions, "STUDIO_APPROVAL", True)
         p.start()
         self.addCleanup(p.stop)
-        self.setup()
-    def setup(self,**kw):
-        prefs=dict(critic.DEFAULT,mode="all")
-        prefs.update(kw)
-        critic.panel(self.db,dict(id="room",prefs=prefs))
-    def mark(self,n,op="mark",**extra):
-        data=dict(verified="test",next="verify",review_stage="door")
-        data.update(extra)
-        return self.journal.dispatch(dict(id="room",op=op,run=self.run_id,rev=n,data=data))
-    def result(self,n):
-        return self.journal.dispatch(dict(id="room",op="summary",critic_rev=n))
-    def test_rounds(self):
-        ask=Mock(return_value=dict(content=[dict(type="text",text="FIX\nCheck clipping")],usage=dict(input_tokens=100,output_tokens=20)))
-        self.mark(2)
-        critic.review(self.db,self.root,lambda:"fake",ask)
-        self.assertEqual(self.result(3)["state"],"fix")
-        ask.return_value=dict(content=[dict(type="text",text="PASS\nOK")])
-        self.mark(3)
-        critic.review(self.db,self.root,lambda:"fake",ask)
-        self.assertEqual(self.result(4)["state"],"pass")
-        self.assertEqual(self.mark(4)["critic"]["state"],"limit")
-        self.assertEqual(ask.call_count,2)
-    def test_finish(self):
-        first=self.mark(2,"finish")
-        self.assertNotIn("close_request",first["data"])
-        critic.review(self.db,self.root,lambda:"")
-        self.assertEqual(self.result(3)["state"],"skip")
-        final=self.mark(3,"finish",review_complete=True)
-        self.assertEqual(final["data"]["close_request"],"finish")
-        self.assertEqual(final["data"]["state"],"active")
-    def test_budget(self):
-        self.setup(budget=1)
-        self.mark(2)
-        send=Mock()
-        critic.review(self.db,self.root,lambda:"fake",send)
-        self.assertEqual(self.result(3)["state"],"skip")
-        send.assert_not_called()
-    def test_timeout(self):
-        self.setup(wait=15)
-        local=self.root/"session"
-        local.write_text(json.dumps(dict(id="room",run=self.run_id,rev=2)))
-        def fail(q):
-            if q.get("critic_rev"):raise TimeoutError()
-            return self.journal.dispatch(q)
-        with patch("time.sleep"):
-            sessions.cli(["mark","-"],local,fail,lambda _:dict(verified="checked",next="doors"))
-        self.assertEqual(json.loads(local.read_text())["rev"],3)
-        self.assertEqual(self.mark(3)["data"]["state"],"active")
-    def test_off(self):
-        self.setup(mode="off")
-        self.assertNotIn("critic",self.mark(2))
-    def test_error(self):
-        self.mark(2)
-        critic.review(self.db,self.root,lambda:"fake",Mock(side_effect=TimeoutError()))
-        self.assertEqual(self.result(3)["state"],"error")
-        self.assertEqual(self.mark(3)["data"]["state"],"active")
+        self.prefs(mode="auto")
+        self.colors = 0
 
-    def _make_png(self, rel, color=(120, 60, 40)):
+    def start(self, name, run, **spec):
+        out = self.journal.dispatch(
+            dict(op="begin", id=name, spec=dict(mode="edit", history=True, task="Build a chair", **spec), run=run)
+        )
+        self.rev = out["rev"]
+
+    def prefs(self, **kw):
+        critic.panel(self.db, dict(id="room", prefs=dict(critic.DEFAULT, **kw)))
+
+    def png(self, rel, size=(64, 48)):
         from PIL import Image
-        target = self.root / "exchange" / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (64, 48), color).save(target, "PNG")
-        return target
 
-    def test_auto_frames_and_user_ref(self):
-        # Put a user reference image in spec.files and an agent preview + recent render
-        self._make_png("references/ref.png", (20, 200, 20))
-        self._make_png("preview1.png", (200, 20, 20))
-        self._make_png("renders/shot2.png", (20, 20, 200))
-        self.journal.dispatch(dict(
-            op="begin", id="vis",
-            spec=dict(mode="edit", history=True, task="Build chair", files=["references/ref.png"]),
-            run="b" * 32,
-        ))
-        critic.panel(self.db, dict(id="vis", prefs=dict(critic.DEFAULT, mode="all", images=True, auto_send=True)))
-        # Agent posts a preview image in dialog
-        self.journal.dispatch(dict(op="post", id="vis", run="b" * 32, kind="image", text="preview1.png", nonce="1" * 24))
-        # Also mark checkpoint with no explicit review_frames
-        self.journal.dispatch(dict(op="mark", id="vis", run="b" * 32, rev=2, data=dict(verified="done", next="check")))
-        # Review pending jobs (first one is image-triggered, deduped with mark? No, run while image job pending)
-        ask = Mock(return_value=dict(content=[dict(type="text", text="FIX\nКадр 1: ножка висит")], usage=dict(input_tokens=100, output_tokens=20)))
-        critic.review(self.db, self.root, lambda: "fake", ask)
-        self.assertEqual(ask.call_count, 1)
-        sent_blocks = ask.call_args[0][1]["messages"][0]["content"]
-        self.assertEqual(sent_blocks[1]["type"], "image")
-        self.assertIn("preview1.png", sent_blocks[0]["text"])
-        self.assertIn("renders/shot2.png", sent_blocks[0]["text"])
-        self.assertIn("references/ref.png", sent_blocks[0]["text"])
-        items = critic.panel(self.db, dict(id="vis"))["items"]
-        reviewed = next(x for x in items if x["state"] == "fix")
-        self.assertTrue(reviewed["sent"])
-        self.assertEqual(set(reviewed["frames"]), {"preview1.png", "renders/shot2.png", "references/ref.png"})
+        self.colors += 1
+        path = self.root / "exchange" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", size, (self.colors * 37 % 256, self.colors * 11 % 256, 90)).save(path, "PNG")
+        return rel
 
-    def test_auto_send_blocks_finish_until_replied(self):
-        self._make_png("renders/out.png", (180, 90, 30))
-        self.mark(2, review_frames=["renders/out.png"])
-        ask = Mock(return_value=dict(content=[dict(type="text", text="FIX\nИсправь щель у двери")], usage=dict(input_tokens=80, output_tokens=20)))
-        critic.review(self.db, self.root, lambda: "fake", ask)
-        # Auto-sent remark must be in agent's inbox and block finish
-        inbox_items = self.journal.dispatch(dict(op="inbox", id="room", run=self.run_id))
-        self.assertEqual(len(inbox_items), 1)
-        self.assertEqual(inbox_items[0]["kind"], "change")
-        self.assertIn("Исправь щель у двери", inbox_items[0]["text"])
+    def renders(self, count, prefix="r"):
+        return [self.png(f"renders/{prefix}{i:02}.png") for i in range(count)]
+
+    def mark(self, frames=None, op="mark", **extra):
+        data = dict(verified="checked", next="continue", **extra)
+        if frames is not None:
+            data["review_frames"] = frames
+        out = self.journal.dispatch(dict(id="room", op=op, run=self.run_id, rev=self.rev, data=data))
+        self.rev = out["rev"]
+        return out
+
+    def check(self, send=None, key="fake", **kw):
+        send = send or Mock(return_value=reply("pass", "Всё хорошо"))
+        critic.review(self.db, self.root, lambda: key, send, **kw)
+        return send
+
+    def summary(self, rev=None):
+        return self.journal.dispatch(dict(id="room", op="summary", critic_rev=rev or self.rev))
+
+    def inbox(self):
+        return self.journal.dispatch(dict(id="room", op="inbox", run=self.run_id))
+
+    def post_image(self, name):
+        self.colors += 1
+        self.journal.dispatch(
+            dict(id="room", op="post", run=self.run_id, kind="image", text=name, nonce=f"{self.colors:024x}")
+        )
+
+    def panel(self, **kw):
+        return critic.panel(self.db, dict(id="room", **kw))
+
+    def open_remarks(self):
+        return [r for r in self.panel()["remarks"] if r["state"] == "open"]
+
+    def sent_text(self, send, index=-1):
+        return send.call_args_list[index][0][1]["messages"][0]["content"][0]["text"]
+
+    def images(self, send, index=-1):
+        return [b for b in send.call_args_list[index][0][1]["messages"][0]["content"] if b["type"] == "image"]
+
+
+class Journal(Base):
+    def apply(self, check, added, trigger="mark", new=(), old=(), auto=True):
+        with connection(self.db) as db:
+            critic_journal.apply(
+                db, "room", check, trigger,
+                [dict(name="renders/a.png", sha=str(check), added=added)],
+                dict(verdict="fix", summary="", new=list(new), old=list(old)),
+                auto,
+            )
+
+    def state(self):
+        return self.panel()["remarks"][0]["state"]
+
+    def test_disputed_after_two_counted_still(self):
+        self.apply(1, time.time(), new=[remark()])
+        rid = self.open_remarks()[0]["id"]
+        still = [dict(id=rid, status="still")]
+        self.inbox()
+        self.apply(2, time.time() + 1, old=still)
+        self.assertEqual(self.state(), "open")
+        self.inbox()
+        self.apply(3, time.time() + 2, old=still)
+        self.assertEqual(self.state(), "disputed")
+
+    def test_still_without_new_frames_or_manual_not_counted(self):
+        before = time.time() - 100
+        self.apply(1, before, new=[remark()])
+        still = [dict(id=self.open_remarks()[0]["id"], status="still")]
+        for check in (2, 3, 4):
+            self.apply(check, before, old=still)
+        for check in (5, 6, 7):
+            self.apply(check, time.time() + 5, trigger="manual", old=still)
+        self.assertEqual(self.state(), "open")
+
+    def test_unreleased_still_not_counted(self):
+        self.apply(1, time.time(), new=[remark()], auto=False)
+        still = [dict(id=self.open_remarks()[0]["id"], status="still")]
+        for check in (2, 3, 4):
+            self.apply(check, time.time() + 5, old=still, auto=False)
+        self.assertEqual(self.state(), "open")
+
+    def test_limits_8_open_5_new(self):
+        many = [remark(f"Дефект {i}") for i in range(7)]
+        self.apply(1, time.time(), new=many)
+        self.assertEqual(len(self.open_remarks()), 5)
+        self.apply(2, time.time(), new=many + [remark("Новый дефект")])
+        self.assertEqual(len(self.open_remarks()), 8)
+
+    def test_dismiss_reopen_release(self):
+        self.apply(1, time.time(), new=[remark()], auto=False)
+        rid = self.open_remarks()[0]["id"]
+        with connection(self.db) as db:
+            self.assertEqual(critic_journal.for_agent(db, "room"), [])
+            critic_journal.act(db, "room", rid, "release")
+            self.assertTrue(critic_journal.untold(db, "room"))
+            self.assertEqual(critic_journal.for_agent(db, "room")[0]["id"], rid)
+            self.assertFalse(critic_journal.untold(db, "room"))
+            critic_journal.act(db, "room", rid, "dismiss")
+            self.assertEqual(critic_journal.for_agent(db, "room"), [])
+            critic_journal.act(db, "room", rid, "reopen")
+            self.assertTrue(critic_journal.untold(db, "room"))
+
+    def test_migrates_old_tables(self):
+        with connection(self.db) as db:
+            for table in ("critic_settings", "critiques", "critic_remarks", "critic_frames"):
+                db.execute("DROP TABLE IF EXISTS " + table)
+            db.execute("CREATE TABLE critic_settings(task TEXT PRIMARY KEY,prefs TEXT,spent INTEGER DEFAULT 0)")
+            db.execute("CREATE TABLE critiques(task TEXT,rev INTEGER,stage TEXT,round INTEGER,state TEXT,answer TEXT,cost INTEGER,created REAL)")
+            old = json.dumps(dict(mode="major", rounds=2, wait=20, budget=70000, images=True, technical=True))
+            db.execute("INSERT INTO critic_settings VALUES('room',?,500)", (old,))
+            db.execute("INSERT INTO critiques VALUES('room',1,'Этап',1,'fix','FIX\nстарое',5,1.0)")
+        state = self.panel()
+        self.assertEqual(state["prefs"]["mode"], "auto")
+        self.assertEqual(state["prefs"]["budget"], 70000)
+        self.assertEqual(state["spent"], 500)
+        self.assertEqual(state["history"][0]["answer"], "FIX\nстарое")
+        self.assertEqual(state["remarks"], [])
+
+    def test_old_modes_map(self):
+        for stored, expected in (
+            (dict(mode="all"), "auto"),
+            (dict(mode="final"), "auto"),
+            (dict(mode="all", images=False), "manual"),
+            (dict(mode="manual"), "manual"),
+            (dict(mode="off"), "off"),
+        ):
+            with connection(self.db) as db:
+                db.execute("UPDATE critic_settings SET prefs=?", (json.dumps(stored),))
+                self.assertEqual(critic.config(db, "room")[0]["mode"], expected, stored)
+
+
+class Frames(Base):
+    def test_register_validates_and_hashes(self):
+        good = self.png("renders/a.png")
+        (self.root / "exchange" / "renders" / "note.txt").write_text("x")
+        bad = ["renders/missing.png", "../secret.png", "renders/note.txt", None, 7, good]
+        with connection(self.db) as db:
+            exch = self.root / "exchange"
+            self.assertEqual(critic_frames.register(db, exch, "room", [good] + bad, "result"), [good])
+            self.assertEqual(critic_frames.register(db, exch, "room", "renders/a.png", "result"), [])
+            first = critic_frames.fresh(db, "room")[0]
+            critic_frames.register(db, exch, "room", [good], "result")
+            self.assertEqual(critic_frames.fresh(db, "room")[0]["added"], first["added"])
+            self.png(good, (80, 60))
+            critic_frames.register(db, exch, "room", [good], "result")
+            self.assertNotEqual(critic_frames.fresh(db, "room")[0]["sha"], first["sha"])
+
+    def test_sheets_skip_broken_downscale_huge(self):
+        from PIL import Image
+
+        (self.root / "exchange" / "renders" / "broken.png").write_bytes(b"not an image")
+        names = [self.png("renders/good.png"), self.png("renders/huge.png", (7680, 4320)), "renders/broken.png"]
+        rows = [dict(name=n, sha="", added=0) for n in names]
+        jpegs, used, refs, skipped = critic_frames.sheets(self.root / "exchange", rows, [])
+        self.assertEqual([r["name"] for r in used], ["renders/good.png", "renders/huge.png"])
+        self.assertEqual(skipped, ["renders/broken.png"])
+        self.assertEqual(refs, [])
+        self.assertEqual(len(jpegs), 1)
+        with Image.open(io.BytesIO(__import__("base64").b64decode(jpegs[0]))) as sheet:
+            self.assertLessEqual(sheet.width, 1536)
+
+
+class Checks(Base):
+    def test_20_frames_one_check(self):
+        names = self.renders(20)
+        out = self.mark(names)
+        self.assertEqual(out["critic"]["state"], "pending")
+        self.assertEqual(out["critic"]["wait"], 22)
+        send = self.check()
+        self.assertEqual(send.call_count, 1)
+        text = self.sent_text(send)
+        for name in names:
+            self.assertIn(name, text)
+        self.assertEqual(len(self.images(send)), 5)
+        self.assertEqual(self.panel()["status"]["new"], 0)
+
+    def test_30_frames_remainder_next(self):
+        names = self.renders(30)
+        self.mark(names)
+        send = self.check()
+        self.assertEqual(self.panel()["status"]["new"], 6)
+        self.assertEqual(self.mark()["critic"]["state"], "pending")
+        self.check(send)
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(self.panel()["status"]["new"], 0)
+
+    def test_preview_after_review_frames_is_checked(self):
+        self.mark(self.renders(1))
+        self.check()
+        self.post_image(self.png("preview.png"))
+        send = self.check()
+        self.assertIn("preview.png", self.sent_text(send))
+        self.assertNotIn("renders/r00.png", self.sent_text(send))
+
+    def test_no_graphics_no_call_one_reminder(self):
+        out = self.mark()
+        self.assertEqual(out["critic"]["state"], "no_frames")
+        self.assertIn("игнорируй", out["critic"]["answer"])
+        self.assertNotIn("critic", self.mark())
+        send = self.check()
+        send.assert_not_called()
+        self.assertEqual(self.inbox(), [])
+
+    def test_previews_collapse_into_one_check(self):
+        for name in ("a.png", "b.png", "c.png"):
+            self.post_image(self.png(name))
+        send = self.check(debounce=True)
+        send.assert_not_called()
+        self.assertEqual(self.mark()["critic"]["state"], "pending")
+        self.check(send, debounce=True)
+        self.assertEqual(send.call_count, 1)
+        for name in ("a.png", "b.png", "c.png"):
+            self.assertIn(name, self.sent_text(send))
+        self.assertEqual(len(self.panel()["history"]), 1)
+
+    def test_preview_waits_for_quiet(self):
+        self.post_image(self.png("a.png"))
+        send = Mock(return_value=reply("pass"))
+        self.check(send, debounce=True)
+        send.assert_not_called()
+        with connection(self.db) as db:
+            db.execute("UPDATE critiques SET created=created-61")
+        self.check(send, debounce=True)
+        self.assertEqual(send.call_count, 1)
+
+    def test_unnamed_exchange_images_not_sent(self):
+        self.png("stray.png")
+        self.png("renders/other_task.png")
+        self.mark([self.png("renders/mine.png")])
+        send = self.check()
+        text = self.sent_text(send)
+        self.assertIn("renders/mine.png", text)
+        self.assertNotIn("stray.png", text)
+        self.assertNotIn("other_task.png", text)
+
+    def test_references_on_separate_sheet(self):
+        self.start("vis", "b" * 32, files=[self.png("references/ref.png")])
+        critic.panel(self.db, dict(id="vis", prefs=dict(critic.DEFAULT, mode="auto")))
+        self.journal.dispatch(dict(id="vis", op="mark", run="b" * 32, rev=self.rev, data=dict(
+            verified="v", next="n", review_frames=[self.png("renders/v.png")])))
+        send = self.check()
+        self.assertIn("R1: references/ref.png", self.sent_text(send))
+        self.assertEqual(len(self.images(send)), 2)
+
+    def test_simple_builder_refs(self):
+        image=self.png("references/target.png")
+        self.start("builder","c"*32,refs=[image])
+        data=critic.panel(self.db,dict(id="builder"))
+        self.assertEqual(data["references"],1)
+        self.assertEqual(data["frames"][0]["name"],image)
+        self.assertEqual(data["selected"],0)
+        self.assertEqual(data["history"],[])
+
+    def test_parse_variants(self):
+        self.assertEqual(critic.parse("FIX. щель у двери", 1)["verdict"], "fix")
+        self.assertEqual(critic.parse("FIX. щель у двери", 1)["summary"], "щель у двери")
+        self.assertEqual(critic.parse("**Вердикт: FIX**\nщель", 1)["verdict"], "fix")
+        self.assertEqual(critic.parse("PASS — всё хорошо", 1)["verdict"], "pass")
+        wrapped = critic.parse('```json\n{"verdict":"PASS","summary":"ок"}\n```', 1)
+        self.assertEqual((wrapped["verdict"], wrapped["new"], wrapped["old"]), ("pass", [], []))
+        self.assertIsNone(critic.parse("Кажется, стул неплох", 1))
+
+    def test_wrong_types_in_model_json(self):
+        parsed = critic.parse(json.dumps(dict(
+            verdict="fix", summary=5, new=[dict(frame="2", text="щель"), dict(frame=99, text="скос"), "x", dict(text="")],
+            old=[dict(id="4", status="fixed"), dict(id=None, status="still"), dict(id=1, status="maybe")])), 3)
+        self.assertEqual([(n["frame"], n["text"]) for n in parsed["new"]], [(2, "щель"), (None, "скос")])
+        self.assertEqual(parsed["old"], [dict(id=4, status="fixed")])
+        self.assertEqual(critic.parse('{"verdict":"fix","new":"x","old":7}', 1)["new"], [])
+
+    def test_unparsed_answer_not_delivered(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=dict(content=[dict(type="text", text="Кажется неплохо")], usage={})))
+        self.assertNotIn("Кажется", json.dumps(self.summary(), ensure_ascii=False))
+        self.assertIn("Кажется", self.panel()["history"][0]["answer"])
+
+    def test_cost_counts_cache_tokens(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply("pass", input_tokens=100, cache_creation_input_tokens=1000,
+                                           cache_read_input_tokens=200, output_tokens=20)))
+        self.assertEqual(self.panel()["spent"], 147)
+
+    def fail(self, error):
+        self.mark(self.renders(1))
+        self.check(Mock(side_effect=error))
+        return self.panel()
+
+    def test_cache_hourly_pricing(self):
+        self.assertEqual(critic.usage_cost(dict(input_tokens=4,output_tokens=1061,cache_creation_input_tokens=5918)),1271)
+        self.assertEqual(critic.usage_cost(dict(cache_creation_input_tokens=1000,cache_creation=dict(ephemeral_1h_input_tokens=1000))),200)
+
+    def test_bad_key_refunds(self):
+        state = self.fail(urllib.error.HTTPError("u", 401, "no", {}, None))
+        self.assertEqual(state["spent"], 0)
+        self.assertIn("Ключ", state["status"]["error"])
+
+    def test_no_network_refunds(self):
+        state = self.fail(urllib.error.URLError("offline"))
+        self.assertEqual(state["spent"], 0)
+        self.assertEqual(state["status"]["new"], 1)
+
+    def test_timeout_keeps_reserve(self):
+        state = self.fail(TimeoutError())
+        self.assertGreater(state["spent"], 0)
+        self.assertEqual(state["status"]["new"], 0)
+        self.assertNotIn("critic",self.mark())
+        self.panel(check=True)
+        self.assertTrue(self.panel()["status"]["busy"])
+
+    def test_budget(self):
+        self.prefs(mode="auto", budget=1)
+        self.mark(self.renders(1))
+        send = self.check()
+        send.assert_not_called()
+
+    def test_bad_review_frames_never_fail(self):
+        for value in ("renders/a.png", 5, [None, 3, {}, "../x.png", "renders/none.png"]):
+            out = self.mark(value)
+            self.assertEqual(out["data"]["state"], "active")
+
+    def test_file_removed_before_check(self):
+        names = self.renders(2)
+        self.mark(names)
+        (self.root / "exchange" / names[0]).unlink()
+        send = self.check()
+        self.assertEqual(send.call_count, 1)
+        self.assertIn(names[0], self.panel()["history"][0]["note"])
+
+    def test_manual_check_resends_seen_frames(self):
+        self.prefs(mode="manual")
+        self.assertNotIn("critic", self.mark(self.renders(2)))
+        send = self.check()
+        send.assert_not_called()
+        self.panel(check=True)
+        self.check(send)
+        self.panel(check=True)
+        self.check(send)
+        self.assertEqual(send.call_count, 2)
+        self.assertIn("renders/r00.png", self.sent_text(send))
+
+    def test_excluded_frame_not_sent_and_user_add(self):
+        names = self.renders(2)
+        self.mark(names)
+        self.panel(exclude=names[0], role="result", off=True)
+        self.panel(add=[self.png("renders/user.png")], role="result")
+        send = self.check()
+        text = self.sent_text(send)
+        self.assertNotIn(names[0], text)
+        self.assertIn("renders/user.png", text)
         with self.assertRaises(ValueError):
-            self.mark(3, "finish", review_complete=True)
+            self.panel(add=["renders/none.png"], role="result")
 
-    def test_missing_photo_unknown_asks_agent(self):
-        self.mark(2)
-        ask = Mock(return_value=dict(content=[dict(type="text", text="UNKNOWN\nПришлите рендер двери")], usage=dict(input_tokens=80, output_tokens=20)))
-        critic.review(self.db, self.root, lambda: "fake", ask)
-        prompt_text = ask.call_args[0][1]["messages"][0]["content"][0]["text"]
-        self.assertIn("НЕ оценивай внешний вид вслепую", prompt_text)
-        inbox_items = self.journal.dispatch(dict(op="inbox", id="room", run=self.run_id))
-        self.assertEqual(len(inbox_items), 1)
-        self.assertIn("пришли скриншот", inbox_items[0]["text"])
 
-    def test_image_post_queues_and_deduplicates_burst(self):
-        self._make_png("a.png", (10, 10, 10))
-        self._make_png("b.png", (20, 20, 20))
-        self.journal.dispatch(dict(op="post", id="room", run=self.run_id, kind="image", text="a.png", nonce="a" * 24))
-        self.journal.dispatch(dict(op="post", id="room", run=self.run_id, kind="image", text="b.png", nonce="b" * 24))
-        items = critic.panel(self.db, dict(id="room"))["items"]
+class LargeReviews(Base):
+    def test_partial_coverage_does_not_pass(self):
+        names = self.renders(20)
+        self.mark(names)
+        self.check()
+        self.assertEqual(self.summary()["state"],"unknown")
+        self.assertIn("0 из 20",self.panel()["history"][0]["note"])
+
+    def test_detail_on_second_sheet_and_skips(self):
+        names = self.renders(19) + [self.png("renders/big.png",(7680,4320))]
+        self.png("renders/broken.png")
+        root = self.root / "exchange" / "renders"
+        (root / "broken.png").write_bytes(b"bad")
+        (root / "copy.png").write_bytes((root / "r00.png").read_bytes())
+        self.mark(["renders/copy.png","renders/broken.png"]+names)
+        output=reply(new=[remark("Последний кадр",20)])
+        part=output["content"][0]
+        part["text"]=json.dumps(dict(json.loads(part["text"]),views=[
+            dict(frame=i,seen=f"Ракурс {i}") for i in range(1,21)
+        ]),ensure_ascii=False)
+        send=self.check(Mock(return_value=output))
+        self.assertEqual(len(self.images(send)),5)
+        self.assertEqual(send.call_count,1)
+        history=self.panel()["history"][0]
+        self.assertEqual(history["names"],names)
+        self.assertEqual(history["views"]["20"],"Ракурс 20")
+        self.assertIn("broken.png",history["note"])
+        self.assertEqual(self.summary()["remarks"][0]["frame"],"renders/big.png")
+
+    def test_cancel_auto_queue(self):
+        self.mark(self.renders(3))
+        self.prefs(mode="manual")
+        self.check().assert_not_called()
+        self.assertFalse(self.panel()["status"]["busy"])
+
+    def test_no_double_failure_without_delivery(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply(new=[remark(),remark()])))
+        self.assertEqual(len(self.open_remarks()),1)
+        rid=self.open_remarks()[0]["id"]
+        still=Mock(return_value=reply(old=[dict(id=rid,status="still")]*2))
+        self.mark(self.renders(1,"a"))
+        self.check(still)
+        self.assertEqual(self.open_remarks()[0]["fails"],0)
+        self.inbox()
+        self.mark(self.renders(1,"b"))
+        self.check(still)
+        self.assertEqual(self.open_remarks()[0]["fails"],1)
+
+    def test_retry_reuses_review(self):
+        request=dict(id="room",op="mark",rev=self.rev,run=self.run_id,update="xyz",
+                     data=dict(verified="yes",next="more",review_frames=self.renders(1)))
+        first=self.journal.dispatch(request)
+        retry=self.journal.dispatch(request)
+        self.assertEqual(first["rev"],retry["rev"])
+        self.assertEqual(retry["critic"]["state"],"pending")
+        self.assertEqual(len(self.panel()["history"]),1)
+
+    def test_subfolder_preview(self):
+        self.post_image(self.png("renders/door.png"))
+        self.assertEqual(self.panel()["selected"],1)
+
+class Delivery(Base):
+    def defect(self, frames=None, op="mark", send=None):
+        self.mark(frames or self.renders(1), op=op)
+        self.check(send or Mock(return_value=reply("fix", "Ножка не касается пола", new=[remark()])))
+
+    def test_mark_response_and_summary(self):
+        self.defect()
+        out = self.summary()
+        self.assertEqual(out["state"], "fix")
+        self.assertEqual(out["summary"], "Ножка не касается пола")
+        self.assertEqual(out["remarks"][0]["text"], "Ножка висит")
+        self.assertEqual(out["remarks"][0]["frame"], "renders/r00.png")
+        self.assertIn("совет", out["advice"])
+        self.assertEqual(self.inbox(), [])
+
+    def test_reminder_without_new_frames(self):
+        self.defect()
+        self.summary()
+        out = self.mark()
+        self.assertEqual(out["critic"]["state"], "open")
+        self.assertEqual(out["critic"]["remarks"][0]["text"], "Ножка висит")
+
+    def test_late_result_arrives_once_in_inbox(self):
+        self.defect()
+        items = self.inbox()
         self.assertEqual(len(items), 1)
-        self.assertEqual(items[0]["stage"], "Превью")
-        self.assertEqual(items[0]["state"], "pending")
+        self.assertEqual(items[0]["kind"], "critic")
+        self.assertTrue(items[0]["text"].startswith("Отвечать не нужно"))
+        self.assertIn("Ножка висит", items[0]["text"])
+        self.assertEqual(self.inbox(), [])
 
-    def test_manual_send_id_delivers_existing_critique(self):
-        self.setup(auto_send=False)
-        self.mark(2)
-        ask = Mock(return_value=dict(content=[dict(type="text", text="PASS\nВыглядит хорошо")], usage=dict(input_tokens=50, output_tokens=10)))
-        critic.review(self.db, self.root, lambda: "fake", ask)
-        items = critic.panel(self.db, dict(id="room"))["items"]
-        self.assertFalse(items[0]["sent"])
-        cid = items[0]["id"]
-        updated = critic.panel(self.db, dict(id="room", send_id=cid))["items"]
-        self.assertTrue(updated[0]["sent"])
-        inbox_items = self.journal.dispatch(dict(op="inbox", id="room", run=self.run_id))
-        self.assertEqual(len(inbox_items), 1)
-        self.assertIn("Выглядит хорошо", inbox_items[0]["text"])
+    def test_note_blocks_neither_finish_nor_approve(self):
+        import dialog
 
+        self.defect()
+        out = self.mark(op="finish")
+        self.assertEqual(out["data"]["close_request"], "finish")
+        state = dialog.studio(self.db, dict(id="room"))
+        self.assertEqual(state["messages"], [])
+        self.assertEqual(state["critic"]["open"], 1)
+        done = dialog.studio(self.db, dict(id="room", decision="approve", rev=state["rev"]))
+        self.assertEqual(done["data"]["state"], "done")
+
+    def test_finish_requests_closure_while_critic_thinks(self):
+        out = self.mark(self.renders(1), op="finish")
+        self.assertEqual(out["critic"]["state"], "pending")
+        self.assertEqual(out["data"]["close_request"], "finish")
+
+    def test_unreleased_not_delivered_anywhere(self):
+        self.prefs(mode="auto", auto_send=False)
+        self.defect()
+        out = self.summary()
+        self.assertEqual(out["state"], "held")
+        self.assertNotIn("Ножка", json.dumps(out, ensure_ascii=False))
+        self.assertNotIn("critic", self.mark())
+        self.assertEqual(self.inbox(), [])
+        handoff = self.journal.dispatch(dict(id="room", op="handoff"))
+        self.assertNotIn("Ножка", json.dumps(handoff["handoff"], ensure_ascii=False))
+        self.panel(remark=self.open_remarks()[0]["id"], do="release")
+        self.assertIn("Ножка висит", self.inbox()[0]["text"])
+
+    def test_off_delivers_nothing(self):
+        self.defect()
+        self.prefs(mode="off")
+        self.assertNotIn("critic", self.mark())
+        self.assertEqual(self.inbox(), [])
+        handoff = self.journal.dispatch(dict(id="room", op="handoff"))
+        self.assertNotIn("critic", handoff["handoff"]["memory"])
+        self.assertEqual(len(self.open_remarks()), 1)
+
+    def test_new_chat_gets_remarks_in_handoff(self):
+        self.defect(send=Mock(return_value=reply("fix", "Две проблемы", new=[remark(), remark("Пятно на сиденье")])))
+        self.summary()
+        ids = [r["id"] for r in self.open_remarks()]
+        self.panel(remark=ids[1], do="dismiss")
+        self.run_id = "c" * 32
+        out = self.journal.dispatch(dict(id="room", op="resume", run=self.run_id))
+        memory = out["handoff"]["memory"]["critic"]
+        self.assertEqual([r["id"] for r in memory["open"]], [ids[0]])
+        self.assertEqual(len(memory["do_not_raise"]), 1)
+        self.assertEqual(memory["last"]["verdict"], "fix")
+        self.assertEqual(self.inbox(), [])
+
+    def test_fixed_remark_closes_and_model_sees_journal(self):
+        self.defect()
+        self.summary()
+        rid = self.open_remarks()[0]["id"]
+        self.mark(self.renders(1, "after"))
+        send = self.check(Mock(return_value=reply("pass", "Исправлено", old=[dict(id=rid, status="fixed")])))
+        self.assertIn(f"#{rid}", self.sent_text(send))
+        self.assertEqual(self.open_remarks(), [])
+        self.assertEqual(self.summary()["remarks"], [])
+
+    def test_old_client_cli_flow(self):
+        local = self.root / "session.json"
+        local.write_text(json.dumps(dict(id="room", run=self.run_id, rev=self.rev)))
+        frames = self.renders(1)
+
+        def send(q):
+            if q.get("critic_rev"):
+                self.check(Mock(return_value=reply("fix", "Щель", new=[remark("Щель у двери")])))
+            return self.journal.dispatch(q)
+
+        out = io.StringIO()
+        payload = dict(verified="v", next="n", review_frames=frames)
+        with patch("time.sleep"), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            sessions.cli(["finish", "-"], local, send, lambda _: payload)
+        response = json.loads(out.getvalue())
+        self.assertEqual(response["critic"]["remarks"][0]["text"], "Щель у двери")
+        self.assertIn("studio", response)
+        self.assertEqual(self.inbox(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

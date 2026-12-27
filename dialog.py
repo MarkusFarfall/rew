@@ -17,7 +17,7 @@ def insert(db,name,q,agent=False):
     check(kind in (("reply","progress","image") if agent else KINDS))
     body=q.get("text","").strip()
     check(0<len(body)<=2400 and not re.search(r"(?i)MCP-CONNECT|BRIDGE_TOKEN|sk-[\w-]{12,}|Bearer\s+\S+|https?://\S+#[\w-]{16,}",body))
-    if kind=="image":check(re.fullmatch(r"[\w .-]+\.(png|jpe?g|webp)",body,re.I))
+    if kind=="image":check(re.fullmatch(r"(?:(?:renders|exports|assets|references)/)?[\w ()-][\w .()-]*\.(png|jpe?g|webp)",body,re.I))
     parent=q.get("parent") if kind=="reply" else None
     nonce=q["nonce"]
     check(re.fullmatch("[a-f0-9]{24,32}",nonce))
@@ -62,4 +62,7 @@ def studio(path,q):
             insert(db,name,q)
         info["messages"]=[dict(r) for r in db.execute("SELECT * FROM messages WHERE task=? ORDER BY seq DESC LIMIT 150",(name,))][::-1]
         info["pending"]=[r["seq"] for r in rows(db,name)]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
+            import critic
+            info["critic"]=critic.badge(db,name)
         return info

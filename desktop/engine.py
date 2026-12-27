@@ -424,7 +424,7 @@ def preview(q):
         with Image.open(f) as im:
             if im.width * im.height > 40000000:
                 raise ValueError("Слишком большое изображение")
-            im.thumbnail((110, 100) if q.get('thumb') else (1000,700))
+            im.thumbnail((110, 100) if q.get('thumb') else (360, 260) if q.get('card') else (1000,700))
             buf = io.BytesIO()
             ImageOps.exif_transpose(im).convert("RGBA").save(buf, "PNG")
             return dict(
@@ -560,7 +560,7 @@ def delete_project(project_id):
         if "messages" in tables:
             db.execute("DELETE FROM messages WHERE task=?", (project_id,))
         db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
-        for tbl in ("companion", "analyses", "critic_settings", "critiques"):
+        for tbl in ("companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
             if tbl in tables:
                 db.execute(f"DELETE FROM {tbl} WHERE task=?", (project_id,))
     with alerts.lock:

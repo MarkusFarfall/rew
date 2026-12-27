@@ -1,4 +1,4 @@
-.att-wrap{margin:-4px 0 18px}.att-strip,.att-bar,.att-chips,.att-chips>div,.att-row,.att-row>button,.att-bar label{display:flex;align-items:center;gap:9px;min-width:0}
+.att-wrap{margin:12px 0 18px}.att-strip,.att-bar,.att-chips,.att-chips>div,.att-row,.att-row>button,.att-bar label{display:flex;align-items:center;gap:9px;min-width:0}
 .att-strip{font-size:13px;color:var(--muted);flex-wrap:wrap}
 .att-chips{margin-top:10px;overflow:auto;flex-wrap:wrap;max-height:144px}
 .att-chips>div{background:var(--high);border:1px solid var(--border);border-radius:11px;gap:0;max-width:100%}

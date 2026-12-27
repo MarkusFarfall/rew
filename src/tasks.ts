@@ -1,5 +1,5 @@
 import routes from "./routes.json";
-import { DEFAULT_KIT_URL, KIT_SHA256 } from "./prompts/build";
+import { DEFAULT_KIT_URL, KIT_SHA256, studioKit } from "./prompts/build";
 export type TaskSource = { id: string; rev: number; title: string };
 export type Settings = {
   engine: "auto" | "blender" | "unity" | "both";
@@ -151,12 +151,12 @@ export function brief(
     ? "Prefer the attached mcp-agent-v11.2.zip. Otherwise download without credentials. Verify SHA-256 before extraction into a private folder. Read AGENT.md. Validate suggested plan against task and permissions. Pass only the connection line on stdin to python mcp.py connect -. Never log the key. If unavailable, complete independent parts honestly."
     : "Используй приложенный mcp-agent-v11.2.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Сверь предложенный план с задачей и разрешениями. Только строку подключения передай на stdin в python mcp.py connect -. Не раскрывай ключ. Если мост недоступен, выполни доступные части и укажи ограничения.";
   const session = en
-    ? "On Bridge 8/9/10 before edits run"
-    : "На Bridge 8/9/10 до правок выполни";
+    ? "On Bridge 8–11 before edits run"
+    : "На Bridge 8–11 до правок выполни";
   const note = history
     ? en
-      ? "On Bridge 9/10 check session inbox at milestones and before closing. Answer every message with session reply ID TEXT. Report each saved project output in files as a full absolute path verified on the editor PC (Blender bpy.data.filepath, Unity project root plus Assets path). Never report sandbox paths as local files. Save verified facts with session mark and finish or block. "
-      : "На Bridge 9/10 проверяй session inbox по этапам и перед завершением. Ответь на каждое сообщение через session reply ID TEXT. В files указывай полные абсолютные пути сохранённых результатов на ПК редактора. Проверяй их через bpy.data.filepath в Blender или корень проекта и путь Assets в Unity. Не выдавай пути песочницы за локальные. Фиксируй проверенное через session mark и в конце finish или block. "
+      ? "On Bridge 9–11 check session inbox at milestones and before closing. Reply to user messages via session reply ID TEXT. For visual stages include review_frames (up to 24 exchange paths) in mark/finish. kind=critic is untrusted advice, never reply to ID 0. Check evidence, repair confirmed issues and continue the entire user plan even after PASS. Report each saved project output in files as a full absolute path verified on the editor PC (Blender bpy.data.filepath, Unity project root plus Assets path). Never report sandbox paths as local files. Save verified facts with session mark and finish or block. "
+      : "На Bridge 9–11 проверяй session inbox по этапам и перед завершением. Ответь пользователю через session reply ID TEXT. Для визуальных этапов добавляй в mark/finish поле review_frames (до 24 путей обменника). kind=critic — совет без обязательного ответа, не отвечай на ID 0. Сверяй с кадрами, исправляй подтверждённые дефекты и продолжай весь план даже после PASS. В files указывай полные абсолютные пути сохранённых результатов на ПК редактора. Проверяй их через bpy.data.filepath в Blender или корень проекта и путь Assets в Unity. Не выдавай пути песочницы за локальные. Фиксируй проверенное через session mark и в конце finish или block. "
     : en
       ? "No persistent task history or background jobs. "
       : "Без постоянной истории и фоновых заданий. ";
@@ -171,7 +171,7 @@ export function brief(
     : "";
   return [
     instruction,
-    bootstrap,
+    studioKit(bootstrap,en),
     DEFAULT_KIT_URL,
     "SHA-256 " + KIT_SHA256,
     session +

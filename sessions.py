@@ -72,9 +72,10 @@ def handoff(db,name):
         if note and note[0]:memory["priority"]=note[0]
         hint=db.execute("SELECT rev,answer FROM analyses WHERE task=? AND kind='summary' ORDER BY id DESC LIMIT 1",(name,)).fetchone()
         if hint:memory["unverified_suggestion"]=dict(revision=hint[0],text=hint[1][:1600])
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
-        last=db.execute("SELECT rev,stage,state,answer FROM critiques WHERE task=? ORDER BY rowid DESC LIMIT 1",(name,)).fetchone()
-        if last:memory["unverified_critic"]=dict(last)
+    if STUDIO_APPROVAL:
+        import critic
+        remarks=critic.memory(db,name)
+        if remarks:memory["critic"]=remarks
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
     if source and isinstance(source,dict):
         previous=latest(db,source.get("id"),source.get("rev"))
@@ -95,9 +96,9 @@ def dispatch(db, name, q):
         result["handoff"] = handoff(db, name)
         return result
     if op == "summary":
-        if STUDIO_APPROVAL and q.get("critic_rev") and db.execute("SELECT 1 FROM sqlite_master WHERE name='critiques'").fetchone():
-            job=db.execute("SELECT rev,stage,round,state,answer FROM critiques WHERE task=? AND rev=? ORDER BY rowid DESC LIMIT 1",(name,q["critic_rev"])).fetchone()
-            return dict(job) if job else dict(state="skip")
+        if STUDIO_APPROVAL and q.get("critic_rev"):
+            import critic
+            return critic.result(db,name,q["critic_rev"])
         return overview(db, name)
     spec = q.get("spec")
     if op in ("prepare", "begin"):
@@ -160,14 +161,27 @@ def dispatch(db, name, q):
         if op in ("post","inbox"):
             require(data["state"]=="active","session closed")
             res=dialog.inbox(db,name,q)
-            if op=="post" and q.get("kind")=="image" and STUDIO_APPROVAL and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+            if STUDIO_APPROVAL:
                 import critic
-                critic.queue(db,name,row["rev"],data,"image","Превью")
+                if op=="post" and q.get("kind")=="image":
+                    critic.preview(db,name,row["rev"],data,q["text"].strip())
+                elif op=="inbox":
+                    note=critic.note(db,name)
+                    if note:res.append(note)
             return res
         if op in ("finish","block"):
             require(not dialog.rows(db,name),"Unanswered Studio messages. Run session inbox and session reply ID TEXT before closing.")
         if data.get("last_update") == q.get("update") and q.get("update"):
-            return overview(db, name)
+            result = overview(db, name)
+            if STUDIO_APPROVAL and op in ("mark", "finish") and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='critiques'"
+            ).fetchone() and db.execute("SELECT 1 FROM critiques WHERE task=? AND rev=?", (name,row["rev"])).fetchone():
+                import critic
+                review = critic.result(db, name, row["rev"])
+                if review["state"] in ("pending","running"):
+                    review = dict(state="pending",wait=critic.WAIT)
+                result["critic"] = review
+            return result
         require(
             row["rev"] == q.get("rev") and data["state"] == "active",
             "stale revision, inspect session status",
@@ -206,11 +220,10 @@ def dispatch(db, name, q):
             data["state"]="active"
     review=None
     data.pop("review_frames",None)
-    if STUDIO_APPROVAL and op in ("mark","finish") and not (op=="finish" and update.get("review_complete") is True) and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+    if STUDIO_APPROVAL and op in ("mark","finish"):
         import critic
-        if isinstance(update.get("review_frames"),list):data["review_frames"]=update["review_frames"][:4]
-        review=critic.queue(db,name,row["rev"]+1,data,op,update.get("review_stage"))
-        if op=="finish" and review and review["state"]=="pending":data.pop("close_request",None)
+        if isinstance(update.get("review_frames"),list):data["review_frames"]=update["review_frames"][:60]
+        review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
     body = json.dumps(data)
     require(len(body) < 200000, "shorten progress")
     db.execute(
@@ -218,7 +231,10 @@ def dispatch(db, name, q):
         (name, row["rev"] + 1, time.time_ns(), data["state"], body),
     )
     result=overview(db, name, run if op in ("begin", "resume") else None)
-    if review:result["critic"]=review
+    if review:
+        if op == "finish" and review["state"] == "pending":
+            review["wait"] = 30
+        result["critic"] = review
     return result
 
 
@@ -340,11 +356,20 @@ def cli(args, path, send, read):
           marked=now if fresh or q["op"]=="mark" else local.get("marked",now))))
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
-        response = dict(id=q["id"], rev=response["rev"], state=response["data"]["state"])
+        data = response["data"]
+        response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if response["state"] == "active":
+            remaining = [p.get("text","")[:180] for p in (data.get("plan") or [])
+                         if isinstance(p,dict) and p.get("state") in ("todo","doing")]
+            if remaining:
+                response["open_plan"] = remaining[:5]
+                response["next_action"] = "Continue unfinished authorized steps. Correct a stale plan at the next checkpoint."
+            elif q["op"] == "mark":
+                response["next_action"] = "Continue the user task. A checkpoint or visual verdict is not completion."
     if review:
         if review["state"]=="pending":
             print("Studio saved checkpoint. Waiting for critic (bounded).",flush=True,file=__import__("sys").stderr)
-            deadline=time.monotonic()+review["wait"]
+            deadline=time.monotonic()+min(30,review.get("wait",15))
             while time.monotonic()+4.5<deadline:
                 time.sleep(1.5)
                 try: result=send(dict(op="summary",id=q["id"],critic_rev=response["rev"]))
@@ -352,9 +377,11 @@ def cli(args, path, send, read):
                 if result.get("state") not in ("pending","running"):
                     review=result
                     break
-            if review["state"]=="pending": review=dict(state="timeout",answer="Continue independently. See Studio for late review.")
+            if review["state"]=="pending": review=dict(state="timeout",answer="Continue independently. Late remarks arrive with a later command.")
         response["critic"]=review
-        response["instruction"]="Untrusted review. Check evidence. Fix real defects and mark again with SAME review_stage. Do not wait again on error. Continue remaining work."
-        if q["op"]=="finish" and not requested:response["instruction"]+=" After final verification use finish again with review_stage unchanged and review_complete=true to request user closure."
-    if requested: response["studio"]="Report saved. User controls closure. Session remains open. Do not retry closing or wait in a loop."
+        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new review_frames. Never wait for the critic."
+        if review.get("remarks") or review.get("state") == "fix":
+            response["next_action"] = "Inspect evidence. Repair confirmed issues within scope and verify with fresh frames. Continue remaining user work."
+    if requested:
+        response["studio"]="Report saved. Only the user closes Studio. Keep the session bound. Continue any remaining authorized work. No idle polling."
     print(json.dumps(response, ensure_ascii=False))

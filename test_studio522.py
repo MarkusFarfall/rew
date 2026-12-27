@@ -20,7 +20,7 @@ def load_engine(tmp: Path):
     config_dir.mkdir(parents=True, exist_ok=True)
 
     os.environ["STUDIO_DATA"] = str(data_dir)
-    os.environ["STUDIO_AGENT"] = str(agent_dir / "mcp-agent-v11.2.zip")
+    os.environ["STUDIO_AGENT"] = str(agent_dir / "mcp-agent-v11.3.zip")
     os.environ["STUDIO_CONFIG"] = str(config_dir)
     os.environ["STUDIO_ISOLATED"] = "1"
 
@@ -35,6 +35,15 @@ def load_engine(tmp: Path):
 
 
 class Studio522Tests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        import mcp, bridge_proxy
+        self.enterContext(patch.object(mcp, "http_get",mcp.http_get))
+        for attr in ("HERE","EXCHANGE","LOGS_DIR"):
+            self.enterContext(patch.object(bridge_proxy,attr,getattr(bridge_proxy,attr,None),create=True))
+        self.enterContext(patch.dict(os.environ))
+        self.enterContext(patch.object(tempfile,"tempdir",tempfile.tempdir))
+
     def test_delete_project_import_bytes_and_sync_import(self):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)

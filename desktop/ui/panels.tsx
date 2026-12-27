@@ -23,6 +23,12 @@ import { call, Status, folders, Notify, names, stamp, when } from "./api";
 import {Storage} from './Updates';
 import Feed from "./feed";
 import { TaskSource } from "../../src/tasks";
+import routes from "../../src/routes.json";
+function skillInfo(name: string) {
+  const match=routes.filter(r=>r.skills.includes(name));
+  const editors=["unity","blender"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
+  return {editors, topic:match.map(r=>r.title).join(" · ")};
+}
 const Model = lazy(() => import("./model"));
 type Row = {
   title?: string;
@@ -105,6 +111,9 @@ export function LibraryPage({
     [group, choose] = useState("*"),
     [error, fail] = useState(""),
     [drag, setDrag] = useState(false),
+    [editor, selectEditor]=useState(""),
+    [destination, target]=useState(""),
+    [importing, transferring]=useState(false),
     [pending, ask] = useState<string[]>([]),
     [loading, load] = useState(true),
     [confirmDelete, setConfirmDelete] = useState<{
@@ -138,6 +147,7 @@ export function LibraryPage({
     }, 4000);
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        previewSeq.current++;
         show(undefined);
         ask([]);
       }
@@ -160,41 +170,37 @@ export function LibraryPage({
   useEffect(() => {
     if (!confirmDelete) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !deleting) {
+      if (e.key === "Escape") {
         e.stopImmediatePropagation();
-        setConfirmDelete(null);
+        if(!deleting) setConfirmDelete(null);
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [confirmDelete, deleting]);
   async function open(r: Row, rev?: number) {
+    const ticket=++previewSeq.current
     try {
       if (projects) {
         const [info, history] = await Promise.all([
           call("load", { id: r.project, rev }),
           call("history", { id: r.project }),
         ]);
+        const recent = info.data.spec && !rev
+          ? (await call("summary", {id:r.project})).recent_calls : undefined;
+        if(ticket!==previewSeq.current)return
         show({
           title: info.data.task?.slice(0, 100) || r.project,
-          recent:
-            info.data.spec && !rev
-              ? (await call("summary", { id: r.project })).recent_calls
-              : undefined,
+          recent,
           project: r.project,
           data: info.data,
           rev: info.rev,
           history,
         });
-      } else if (jobs)
-        show({
-          title: r.tool,
-          body: JSON.stringify(await call("result", { id: r.id }), null, 2),
-        });
-      else if (skills)
-        show({ title: r.name, body: await call("skill", { name: r.name }) });
-      else {
-        const ticket = ++previewSeq.current;
+      } else if (jobs || skills) {
+        const body = jobs ? JSON.stringify(await call("result", {id:r.id}),null,2) : await call("skill",{name:r.name});
+        if(ticket===previewSeq.current)show({title:jobs?r.tool:r.name,body});
+      } else {
         const f = await call("preview", { name: r.name, group: r.group });
         if (ticket !== previewSeq.current) return;
         show({
@@ -211,17 +217,21 @@ export function LibraryPage({
     }
   }
   const imagesOnly = files && group === "__images__";
+  useEffect(()=>{
+    if (pending.length) target(group==="*"?"":group==="__images__"?"references":group);
+  },[group,!!pending.length]);
   const imageCount = files ? rows.filter((r) => isImageFile(r.name)).length : 0;
   const filtered = rows.filter(
     (r) =>
+      (!editor || skillInfo(r.name).editors.includes(editor)) &&
       (!stateFilter || stateFilter === r.state) &&
       (imagesOnly
         ? isImageFile(r.name)
         : group === "*" || r.group === group) &&
-      [r.name, r.title, r.id, r.project, r.tool]
+      [r.name, r.title, r.id, r.project, r.tool, skills?skillInfo(r.name).topic:""]
         .join(" ")
         .toLowerCase()
-        .includes(filter.toLowerCase()),
+        .replace(/[-_]/g," ").includes(filter.trim().toLowerCase().replace(/[-_]/g," ")),
   );
   if (projects) filtered.sort((a, b) => (oldest ? a.ts - b.ts : b.ts - a.ts));
   if (imagesOnly) filtered.sort((a, b) => b.modified - a.modified);
@@ -264,7 +274,7 @@ export function LibraryPage({
         <label className="search">
           <Search />
           <input
-            placeholder={skills ? "Поиск среди скиллов" : "Поиск по названию"}
+            placeholder={skills ? "Поиск по названию или теме" : "Поиск по названию"}
             value={filter}
             onChange={(e) => search(e.target.value)}
           />
@@ -273,12 +283,12 @@ export function LibraryPage({
           <button
             onClick={() =>
               call("open", {
-                group: group === "*" ? "" : imagesOnly ? "renders" : group,
+                group: group === "*" ? "" : imagesOnly ? "" : group,
               }).catch((e) => say(String(e)))
             }
           >
             <FolderOpen />
-            Открыть папку
+            {imagesOnly?"Весь обменник":"Открыть папку"}
           </button>
         )}
         {skills && (
@@ -317,7 +327,7 @@ export function LibraryPage({
               </button>
             ))}
           </div>
-          {!error && (
+          {!error && !pending.length && (
             <div className={"drop " + (drag ? "over" : "")}>
               <UploadCloud />
               <button
@@ -329,34 +339,37 @@ export function LibraryPage({
               >
                 Выбрать файлы
               </button>
-              Или перетащите их сюда · папка «
-              {imagesOnly ? folders.references : folders[group] || "Общие"}»
-              <span>Агент с ключом получит к ним доступ</span>
+              <span>Или перетащите сюда. Папку можно выбрать перед добавлением.</span>
             </div>
           )}
         </>
       )}
       {pending.length > 0 && (
-        <div className="notice">
-          Добавить в обменник · {pending.length} шт.
-          <button onClick={() => ask([])}>Отмена</button>
-          <button
-            className="primary"
-            onClick={async () => {
+        <div className="import-review">
+          <div className="line">
+            <b>Добавить в обменник · {pending.length}</b>
+            <select aria-label="Папка для файлов" value={destination} disabled={importing} onChange={e=>target(e.target.value)}>
+              {Object.entries(folders).map(([v,label])=><option key={v} value={v}>{label}</option>)}
+            </select>
+            <div className="flex"/>
+            <button disabled={importing} onClick={() => ask([])}>Отмена</button>
+            <button className="primary" disabled={importing || pending.length>100} onClick={async()=>{
+              transferring(true);
               try {
-                await call("import", {
-                  group: group === "*" ? "" : imagesOnly ? "references" : group,
-                  paths: pending,
-                });
-                say("Копирование началось");
+                await call("import", {group:destination, paths:pending, unique:true});
+                say("Копирование в «"+folders[destination]+"» началось");
+                choose(destination);
+                search("");
                 ask([]);
-              } catch (e) {
-                say(String(e));
-              }
-            }}
-          >
-            Добавить
-          </button>
+              } catch(e) { say(String(e)) }
+              finally { transferring(false) }
+            }}>{importing?"Добавляем…":"Добавить"}</button>
+          </div>
+          {pending.length>100 && <p className="warn">За раз можно добавить до 100 файлов.</p>}
+          <div className="import-names">{pending.map((path,i)=><button key={i} title={"Убрать из списка · "+path} disabled={importing} onClick={()=>ask(pending.filter((_,idx)=>idx!==i))}>
+            <span>{path.split(/[\\/]/).pop()}</span><X/>
+          </button>)}</div>
+          <p>Агент с ключом получит доступ к файлам. Совпадающие имена будут изменены.</p>
         </div>
       )}
       <div className="heading">
@@ -371,6 +384,8 @@ export function LibraryPage({
           · {filtered.length}
         </h2>
       </div>
+      {skills && <div className="skill-switch">{[["","Все"],["blender","Blender"],["unity","Unity"]].map(([key,title])=>
+        <button key={key} aria-pressed={editor===key} onClick={()=>selectEditor(key)}>{title}</button>)}</div>}
       {projects&&<div className="work-filter">{[["","Все"],["active","В работе"],["prepared","Ожидают"],["done","Готовые"],["blocked","На паузе"]].map(([key,label])=><button key={key} aria-pressed={key===stateFilter} onClick={()=>setStateFilter(key)}>{label}</button>)}
       <button onClick={()=>sort(!oldest)}><ArrowDownWideNarrow/>{oldest?"Сначала старые":"Сначала новые"}</button></div>}
       <div className={imagesOnly && filtered.length ? "img-grid" : "card list"}>
@@ -380,8 +395,8 @@ export function LibraryPage({
           <div className="empty">{error}</div>
         ) : !filtered.length ? (
           <div className="empty">
-            {filter
-              ? "Совпадений нет"
+            {filter || stateFilter || editor
+              ? <>Совпадений нет <button onClick={()=>{search("");setStateFilter("");selectEditor("")}}>Сбросить фильтры</button></>
               : projects
                 ? "Скопируйте новую задачу с включённой историей. Здесь появятся её описание, версии и результаты."
                 : jobs
@@ -411,9 +426,9 @@ export function LibraryPage({
             </button>
           ))
         ) : (
-          projects ? filtered.map(r=><div className="work-entry" key={r.project}>
+          projects ? filtered.map(r=><div className="work-entry" data-state={r.state} key={r.project}>
           <button onClick={()=>open(r)}><Layers3/><div><b>{r.title||r.project}</b><span>{names[r.state]||r.state} · Версия {r.rev} · {when(r.ts)}</span></div></button>
-          <button title="Открыть диалог" aria-label="Открыть диалог" onClick={()=>talk(r.project)}><MessageCircle/></button>
+          <button title="Открыть диалог" aria-label="Открыть диалог" onClick={()=>talk(r.project)}><MessageCircle/>Диалог</button>
           {!s.legacy && (
             <button
               className="danger"
@@ -441,8 +456,8 @@ export function LibraryPage({
                   : jobs
                     ? r.id
                     : files
-                      ? folders[r.group] + " · " + size(r.size)
-                      : "SKILL.md"}
+                      ? (folders[r.group]||"Общие") + " · " + size(r.size)
+                      : skillInfo(r.name).topic || "SKILL.md"}
               </span>
               {(jobs || projects) && (
                 <em>{names[r.status || r.state] || r.status}</em>
@@ -474,7 +489,7 @@ export function LibraryPage({
         </>
       )}
       {detail && (
-        <div className="backdrop" onMouseDown={() => show(undefined)}>
+        <div className="backdrop" onMouseDown={() => {previewSeq.current++;show(undefined)}}>
           <div
             className="modal"
             role="dialog"
@@ -484,7 +499,7 @@ export function LibraryPage({
             <div className="line">
               <h2>{detail.title}</h2>
               <div className="flex" />
-              <button autoFocus title="Закрыть" onClick={() => show(undefined)}>
+              <button autoFocus title="Закрыть" onClick={() => {previewSeq.current++;show(undefined)}}>
                 <X />
               </button>
             </div>
@@ -761,6 +776,7 @@ export function LibraryPage({
 }
 
 export function Preferences({
+  section,
   s,
   theme,
   setTheme,
@@ -768,6 +784,7 @@ export function Preferences({
   setConfirm,
 }: {
   s: Status;
+  section: string;
   theme: string;
   setTheme: (s: string) => void;
   perform: (a: string, b?: object, c?: string) => Promise<void>;
@@ -775,8 +792,8 @@ export function Preferences({
 }) {
   const [o, change] = useState(s.options);
   return (
-    <section className="settings">
-      <div className="card form">
+    <section className="settings" hidden={section!=="app" && section!=="connect"}>
+      <div className="card form" hidden={section!=="connect"}>
         <h2>Подключение</h2>
         <label>
           Как агент подключается к компьютеру
@@ -839,14 +856,14 @@ export function Preferences({
             Сохранить
           </button>
           {s.active && !s.legacy && (
-            <button onClick={() => setConfirm("restart")}>
+            <button disabled={JSON.stringify(o)!==JSON.stringify(s.options)} title={JSON.stringify(o)!==JSON.stringify(s.options)?"Сначала сохраните изменения":""} onClick={() => setConfirm("restart")}>
               <RefreshCw />
               Перезапустить и сменить ключ
             </button>
           )}
         </div>
       </div>
-      <div className="card form">
+      <div className="card form" hidden={section!=="app"}>
         <h2>Приложение</h2>
         <div className="line">
           Оформление

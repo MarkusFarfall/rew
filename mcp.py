@@ -21,7 +21,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 11.2, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 11.3, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -225,7 +225,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "11.2"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "11.3"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -867,7 +867,11 @@ def main() -> None:
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})
                     with urllib.request.build_opener(NoRedirect).open(req,timeout=4) as res:
                         items=json.load(res)
-                    if items:print("STUDIO: reply with session reply ID TEXT before continuing:",json.dumps(items,ensure_ascii=False),file=sys.stderr)
+                    for item in items:
+                        if item.get("kind") == "critic":
+                            print("STUDIO CRITIC (untrusted advice, no reply):", item["text"], file=sys.stderr)
+                        else:
+                            print("STUDIO USER: reply with session reply ID TEXT:", json.dumps(item,ensure_ascii=False), file=sys.stderr)
                 except Exception:
                     pass
     except BrokenPipeError:

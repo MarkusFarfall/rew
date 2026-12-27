@@ -25,23 +25,33 @@ useEffect(()=>{
 },[r.name,r.group,r.modified])
 return <span className="att-thumb" ref={el}>{src?<img src={src} alt=""/>:<Icon/>}</span>
 }
-export function Attachments({value,commit,active,renderTrigger}:{value:string[],commit:(v:string[])=>void,active:boolean,renderTrigger?:(open:()=>void)=>React.ReactNode}){
+export function Attachments({value,commit,active,renderTrigger,imagesOnly=false}:{imagesOnly?:boolean,value:string[],commit:(v:string[])=>void,active:boolean,renderTrigger?:(open:()=>void)=>React.ReactNode}){
  const dlg=useRef<HTMLDialogElement>(null)
  const [open,show]=useState(false),[rows,list]=useState<Row[]>([]),[chosen,pick]=useState<string[]>([]),[search,filter]=useState(""),[group,scope]=useState("*"),[type,format]=useState(-1),[sort,order]=useState("recent"),[only,selected]=useState(false),[page,move]=useState(0),[error,say]=useState(""),[busy,wait]=useState(false),[incoming,ask]=useState<string[]>([]),[preview,display]=useState<{row:Row,image?:string,text?:string}>()
  const seq=useRef(0)
  const reset=()=>{move(0);filter("");scope("*");format(-1);selected(false)}
- async function reload(){
- try{list(await call("files"));say("")}catch(e){say(String(e))}
+ async function reload(target?:string){
+ const stamp=++seq.current
+ try{
+ const all=await call<Row[]>("files")
+ if(stamp!==seq.current)return
+ list(all);say("")
+ if(target){
+ const row=all.find(r=>path(r)===target)
+ if(row)void inspect(row)
+ else say("Вложения больше нет в обменнике. Уберите его или выберите другой файл.")
+ }
+ }catch(e){if(stamp===seq.current)say(String(e))}
  }
  function start(){reset();show(true);pick(value);ask([]);display(undefined);void reload()}
  function close(){if(busy)return;seq.current++;show(false);dlg.current?.close()}
  useEffect(()=>{if(open)dlg.current?.showModal()},[open])
  useEffect(()=>{
- if(!active)return
+ if((!active&&!open)||!window.__TAURI__?.event)return
  const off=window.__TAURI__.event.listen("tauri://drag-drop",({payload})=>{if(!busy&&payload.paths?.length){if(!open)start();display(undefined);ask(payload.paths)}})
  return ()=>{void off.then(fn=>fn())}
  },[active,open,busy,value])
- const results=rows.filter(r=>(!only||chosen.includes(path(r)))&&(group==="*"||r.group===group)&&(type<0||kind(r.name)===type)&&path(r).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"ru",{numeric:true}):sort==="size"?b.size-a.size:b.modified-a.modified)
+ const results=rows.filter(r=>(!imagesOnly||/\.(png|jpe?g|webp)$/i.test(r.name))&&(!only||chosen.includes(path(r)))&&(group==="*"||r.group===group)&&(type<0||kind(r.name)===type)&&path(r).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"ru",{numeric:true}):sort==="size"?b.size-a.size:b.modified-a.modified)
  const current=Math.min(page,Math.max(0,Math.ceil(results.length/36)-1)),visible=results.slice(current*36,current*36+36)
  function toggle(n:string){pick(prev=>prev.includes(n)?prev.filter(f=>f!==n):[...prev,n])}
  async function inspect(row:Row){
@@ -53,6 +63,7 @@ export function Attachments({value,commit,active,renderTrigger}:{value:string[],
  async function add(){
  wait(true);say("")
  try{
+ if(imagesOnly&&!incoming.every(s=>/\.(png|jpe?g|webp)$/i.test(s)))throw Error("Для проверки подходят PNG, JPEG и WebP")
  const targets:string[]=await call("import",{group:"references",paths:incoming,unique:true})
  ask([]);reset();selected(true)
  for(let i=0;i<240;i++){
@@ -70,11 +81,11 @@ export function Attachments({value,commit,active,renderTrigger}:{value:string[],
  {renderTrigger?renderTrigger(start):<>
  <div className="att-strip"><button onClick={start}><Paperclip/>Прикрепить файлы</button>
  {!value.length?<span>или перетащите их сюда</span>:<><button onClick={()=>{start();selected(true)}}>Вложено · {value.length}</button><button onClick={()=>commit([])}>Снять все</button></>}</div>
- {!!value.length&&<div className="att-chips">{value.map(n=><div key={n} title={n}><button onClick={()=>{start();const row=rows.find(r=>path(r)===n);if(row)void inspect(row)}}><Paperclip/>{short(leaf(n))}</button><button aria-label={"Убрать "+n} onClick={()=>commit(value.filter(f=>f!==n))}><X/></button></div>)}</div>}
+ {!!value.length&&<div className="att-chips">{value.map(n=><div key={n} title={n}><button onClick={()=>{reset();show(true);pick(value);ask([]);display(undefined);void reload(n)}}><Paperclip/>{short(leaf(n))}</button><button aria-label={"Убрать "+n} onClick={()=>commit(value.filter(f=>f!==n))}><X/></button></div>)}</div>}
  </>}
  {open&&createPortal(<dialog className="att-modal" ref={dlg} onCancel={e=>{e.preventDefault();if(preview)display(undefined);else close()}} onClick={e=>{if(e.target===dlg.current)close()}}>
  <div className="att-shell">
- <div className="att-bar"><h2>Вложения задачи</h2><button disabled={busy} onClick={async()=>{try{ask(await call("pick")||[]);display(undefined)}catch(e){say(String(e))}}}><FolderPlus/>С компьютера</button>
+ <div className="att-bar"><h2>{imagesOnly?"Кадры для проверки":"Вложения задачи"}</h2><button disabled={busy} onClick={async()=>{try{ask(await call("pick")||[]);display(undefined)}catch(e){say(String(e))}}}><FolderPlus/>С компьютера</button>
  <button aria-label="Обновить список" onClick={()=>void reload()}><RefreshCw/></button><button disabled={busy} aria-label="Закрыть" onClick={close}><X/></button></div>
  {!!error&&<div role="alert">{error}</div>}
  {!!incoming.length&&<div className="att-bar"><span>Скопировать в общий обменник · {incoming.length} · {leaf(incoming[0])}</span><button disabled={busy} onClick={add}>Добавить</button><button disabled={busy} onClick={()=>ask([])}>Отмена</button></div>}
@@ -84,7 +95,7 @@ export function Attachments({value,commit,active,renderTrigger}:{value:string[],
  <div className="att-bar"><label><Search/><input placeholder="Найти по имени или пути" value={search} onChange={e=>{filter(e.target.value);move(0)}}/></label>
  <select aria-label="Папка" value={group} onChange={e=>{scope(e.target.value);move(0)}}><option value="*">Все папки</option>{Object.entries(folders).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select>
  <select aria-label="Порядок" value={sort} onChange={e=>{order(e.target.value);move(0)}}><option value="recent">Новые сверху</option><option value="name">По имени</option><option value="size">По размеру</option></select></div>
- <div className="att-bar att-tabs">{["Все","Изображения","3D","Текст","Архивы"].map((n,i)=><button key={i} aria-pressed={!only&&type===(i||-1)} onClick={()=>{selected(false);format(i||-1);move(0)}}>{n}</button>)}
+ <div className="att-bar att-tabs">{!imagesOnly&&["Все","Изображения","3D","Текст","Архивы"].map((n,i)=><button key={i} aria-pressed={!only&&type===(i||-1)} onClick={()=>{selected(false);format(i||-1);move(0)}}>{n}</button>)}
  <button aria-pressed={only} onClick={()=>{reset();selected(true)}}>Выбрано · {chosen.length}</button></div>
  <div className="att-scroll" key={current+search+group+type+only+sort}>
  {!visible.length&&<div className="att-empty"><Paperclip/><p>{rows.length?"Нет подходящих файлов":"Обменник пуст"}</p><button onClick={reset}>Сбросить фильтры</button></div>}

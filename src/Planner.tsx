@@ -140,7 +140,7 @@ export function usePlanner(
   const panel = (
     <div className="nt-card nyx">
       <div className="nt-row">
-        <b>Подбор навыков</b>
+        <b>Планировщик</b>
         <div>
           {(["local", ...Object.keys(models)] as Choice[]).map((id) => (
             <button
@@ -148,7 +148,7 @@ export function usePlanner(
               aria-pressed={choice === id}
               onClick={() => choose(id)}
             >
-              {id === "local" ? "Локально · бесплатно" : models[id].title}
+              {id === "local" ? "Без ИИ" : models[id].title}
             </button>
           ))}
         </div>
@@ -156,10 +156,11 @@ export function usePlanner(
       {choice !== "local" && (
         <>
           <p>
-            Nyxos получит текст задачи, режим, редактор и каталог навыков.
-            Уберите секреты из описания. Отправка только по кнопке ниже.
+            По кнопке подбора Nyxos получит задачу, настройки, каталог навыков и добавленный контекст. Уберите секреты.
           </p>
-          <div className="nt-plan">
+          <details className="nt-context">
+            <summary>{visible?"Контекст добавлен · "+visible.length+" симв.":"Добавить контекст проекта"}</summary>
+            <div className="nt-plan">
             {vault && (
               <button disabled={busy || reading} onClick={snapshot}>
                 {reading
@@ -189,7 +190,8 @@ export function usePlanner(
                 </button>
               </>
             )}
-          </div>
+            </div>
+          </details>
           <div className="nyx-key">
             <input
               type="password"
@@ -205,8 +207,8 @@ export function usePlanner(
                 fail("");
               }}
             />
-            {vault&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
-            {vault && (
+            {vault&&!!key&&<button disabled={busy||key.trim().length<12} onClick={async()=>{try{await vault("nyx_session",{key:key.trim()});tell("Общий ключ подключён до выхода из Studio.")}catch{tell("Проверьте ключ")}}}>До выхода</button>}
+            {vault && !!key && (
               <button
                 disabled={busy || key.trim().length < 12}
                 onClick={() => storeKey(false)}
@@ -214,9 +216,9 @@ export function usePlanner(
                 Сохранить в Windows
               </button>
             )}
-            <button disabled={busy} onClick={() => storeKey(true)}>
-              Удалить ключ
-            </button>
+            {!!key && <button disabled={busy} onClick={() => storeKey(true)}>
+              {vault?"Удалить общий ключ":"Очистить"}
+            </button>}
           </div>
           <p role="status">{notice || (vault?"После успешного подбора ключ доступен во всей Studio до выхода.":"Ключ только в памяти окна.")}</p>
           <div className="nyx-key">
@@ -268,7 +270,9 @@ export function usePlanner(
             </p>
           )}
           {current && (
-            <div className="nt-plan">
+            <details className="nt-result">
+              <summary>Проверить и изменить план</summary>
+              <div className="nt-plan">
               <strong>
                 {current.hints.skills.length
                   ? "✓ Навыков выбрано · " + current.hints.skills.length
@@ -324,7 +328,8 @@ export function usePlanner(
                     />
                   </label>
                 ))}
-            </div>
+              </div>
+            </details>
           )}
         </>
       )}
@@ -332,6 +337,7 @@ export function usePlanner(
   );
   return {
     panel,
+    busy, local:()=>choose("local"),
     hints: current?.hints,
     pending: choice !== "local" && !current,
     containsKey: key.trim().length >= 12 && spec.task.includes(key.trim()),

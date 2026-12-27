@@ -701,6 +701,103 @@ main.chat-page > header {
   font-size: 12px;
   margin-top: 5px;
 }
+.dm-shade {
+  position: absolute;
+  inset: 0;
+  background: transparent !important;
+  border: none;
+  z-index: 3;
+}
+.dm-mask {
+  top: -100vh;
+}
+.dm-menu {
+  position: absolute;
+  z-index: 4;
+  bottom: 84px;
+  left: max(28px, calc((100% - 820px) / 2 + 12px));
+  padding: 6px;
+  min-width: 206px;
+  max-height: min(310px, 47vh);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  box-shadow: 0 14px 36px #0004;
+}
+.dm-menu button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  color: var(--text);
+  padding: 9px 12px;
+}
+.dm-closed {
+  justify-content: center;
+  padding: 18px;
+  color: var(--muted);
+}
+.dm-closed button {
+  color: var(--accent);
+}
+.dm-blank {
+  flex: 1;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  margin: auto;
+  gap: 10px;
+  min-height: 190px;
+  height: 100%;
+  padding: 20px;
+}
+.dm-blank p {
+  max-width: 360px;
+  font-size: 13px;
+}
+.dm-blank > svg.lucide {
+  width: 54px;
+  height: 54px;
+  padding: 13px;
+  border-radius: 18px;
+}
+.dm-content {
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.dm-progress {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 18px;
+  border-radius: 14px;
+  margin-bottom: 20px;
+}
+.dm-progress h3 {
+  font-size: 14px;
+  margin-bottom: 5px;
+  color: var(--accent);
+}
+.dm-progress p + h3 {
+  margin-top: 16px;
+}
+.dm-thumb {
+  padding: 0;
+  margin-top: 8px;
+  overflow: hidden;
+  display: block;
+  border: none;
+  background: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dm-thumb span {
+  display: block;
+  font-size: 12px;
+  margin-top: 5px;
+}
 .dm-zoom {
   position: absolute;
   inset: 0;

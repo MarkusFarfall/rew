@@ -4,6 +4,15 @@ import { moduleSections } from "./modules";
 import { Options, Profile } from "./profiles";
 import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputSection, quickStart, s } from "./shared";
 
+declare const __STUDIO_AGENT_SHA__: string;
+export function studioKit(text:string,en:boolean) {
+  if(typeof __STUDIO_AGENT_SHA__ === "undefined") return text;
+  const intro=en
+    ? "If mcp-agent-v11.3.zip is attached, use it exclusively, checking its SHA-256 before extraction. All v11.2 archive instructions and hash below apply only as a fallback without that attachment."
+    : "Если приложен mcp-agent-v11.3.zip, используй его и до распаковки сверь его SHA-256. Инструкции, ссылка и хеш для 11.2 ниже действуют только при отсутствии вложения 11.3.";
+  return intro+"\nmcp-agent-v11.3.zip SHA-256 "+__STUDIO_AGENT_SHA__+"\n"+text;
+}
+
 export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.1.0/mcp-agent-v11.2.zip";
 
 export const KIT_SHA256 = "7f64ebb6aaac883715b4d6a8045a4b26c75a6b819d630b9d186321a945483f1c";

@@ -1,187 +1,435 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Plus,
+  SlidersHorizontal,
+  ScanEye,
+  Images,
+  Send,
+  Undo2,
+  X,
+  MessageSquarePlus,
+  LoaderCircle,
+} from "lucide-react";
 import { call } from "./api";
+import { Attachments } from "./Attachments";
+import { Resume } from "./Resume";
+import "./critic.css";
+
 type Pref = {
   mode: string;
   level: string;
   role: string;
-  rounds: number;
-  wait: number;
   budget: number;
-  images: boolean;
-  technical: boolean;
-  requirements: boolean;
   auto_send: boolean;
-  on_image: boolean;
 };
-type Item = {
+type Frame = {
+  name: string;
+  role: string;
+  excluded: boolean;
+  new: boolean;
+  selected: boolean;
+  stamp: string;
+  remarks: number[];
+};
+type Issue = {
   id: number;
-  rev: number;
-  stage: string;
-  round: number;
   state: string;
+  text: string;
+  check: string;
+  frame: string;
+  released: boolean;
+  delivered: boolean;
+  fails: number;
+};
+type Review = {
+  id: number;
+  stage: string;
+  created: number;
+  state: string;
+  summary: string;
+  note: string;
   answer: string;
+  frames: number;
+  names: string[];
+  views?:Record<string,string>;
   cost: number;
-  frames?: string[];
-  sent?: boolean;
 };
 type Data = {
   prefs: Pref;
   spent: number;
-  items: Item[];
+  selected: number;
+  references: number;
+  status: { busy: boolean; text: string; error: string; new: number };
+  idle: number | null;
+  active: boolean;
+  frames: Frame[];
+  remarks: Issue[];
+  history: Review[];
 };
 const labels: Record<string, string> = {
   pending: "В очереди",
-  running: "Проверяю…",
-  pass: "Принято",
+  running: "Проверка",
+  pass: "Дефектов не видно",
   fix: "Есть замечания",
-  unknown: "Нужна проверка",
-  error: "Ошибка",
+  unknown: "Нет вердикта",
   skip: "Пропущено",
+  error: "Ошибка",
+  disputed: "Нужно решение",
+  open: "Открыто",
+  dismissed: "Снято",
+  fixed: "Исправлено",
 };
-const leaf = (p: string) => p.split("/").pop() || p;
+const money = (n: number) => "$" + (n / 1e6).toFixed(6).replace(/0{1,4}$/, "");
+const leaf = (n: string) => n.split("/").pop()!;
+function Picture({ frame, large = false }: { frame: Frame; large?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [src, set] = useState("");
+  useEffect(() => {
+    let live = true;
+    set("");
+    const load = () => {
+      const parts = frame.name.split("/");
+      call("preview", {
+        group: parts.length === 2 ? parts[0] : "",
+        name: leaf(frame.name),
+        card: !large,
+      })
+        .then((x) => live && set(x.image || "-"))
+        .catch(() => live && set("-"));
+    };
+    if (large) {
+      load();
+      return () => {
+        live = false;
+      };
+    }
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) {
+        io.disconnect();
+        load();
+      }
+    });
+    io.observe(ref.current!);
+    return () => {
+      live = false;
+      io.disconnect();
+    };
+  }, [frame.name, frame.stamp, large]);
+  return (
+    <span ref={ref} className="cr-pic">
+      {src === "-" ? (
+        "Нет превью"
+      ) : src ? (
+        <img src={src} alt={leaf(frame.name)} />
+      ) : (
+        <Images />
+      )}
+    </span>
+  );
+}
+function Viewer({
+  rows,
+  index,
+  close,
+  select,
+}: {
+  rows: Frame[];
+  index: number;
+  close: () => void;
+  select: (f: Frame) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const go = (delta: number) =>
+    select(rows[(index + delta + rows.length) % rows.length]);
+  return (
+    <dialog
+      className="cr-view"
+      ref={dialog}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === dialog.current) close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") go(-1);
+        if (e.key === "ArrowRight") go(1);
+      }}
+    >
+      <div>
+        <header>
+          <span>
+            {index + 1} / {rows.length}
+          </span>
+          <b>{rows[index].name}</b>
+          <button aria-label="Закрыть кадр" onClick={close}>
+            <X />
+          </button>
+        </header>
+        <main>
+          <button
+            aria-label="Предыдущий кадр"
+            disabled={rows.length < 2}
+            onClick={() => go(-1)}
+          >
+            <ChevronLeft />
+          </button>
+          <Picture frame={rows[index]} large />
+          <button
+            aria-label="Следующий кадр"
+            disabled={rows.length < 2}
+            onClick={() => go(1)}
+          >
+            <ChevronRight />
+          </button>
+        </main>
+      </div>
+    </dialog>
+  );
+}
+
 export function Critic({
   id,
   draft,
+  connected,
+  project,
 }: {
   id: string;
   draft: (s: string) => void;
+  connected: boolean;
+  project: () => void;
 }) {
   const [state, set] = useState<Data>(),
-    [p, edit] = useState<Pref>(),
-    [note, say] = useState(""),
-    [busy, wait] = useState(false);
+    [error, say] = useState(""),
+    [offline, down] = useState(false),
+    [busy, wait] = useState(false),
+    [settings, adjust] = useState(false),
+    [role, scope] = useState("result"),
+    [zoom, view] = useState<Frame>(),
+    [expanded, expand] = useState(false),
+    [hasKey, key] = useState(false),
+    [drops, drop] = useState<string[]>([]);
+  const ticket = useRef(0),
+    working = useRef(false);
   useEffect(() => {
-    let alive = true;
+    let live = true,
+      reading = false;
     async function read() {
+      if (working.current || reading || document.hidden) return;
+      reading = true;
+      const n = ticket.current;
       try {
-        const d = await call<Data>("critic", { id });
-        if (alive) {
+        const [d, k] = await Promise.all([
+          call<Data>("critic", { id }),
+          call("nyx_status"),
+        ]);
+        if (live && n === ticket.current) {
           set(d);
-          edit((old) => old || d.prefs);
+          key(k === "saved" || k === "session");
+          down(false);
         }
-      } catch (e) {
-        if (alive) say(String(e));
+      } catch {
+        if (live) down(true);
+      } finally {
+        reading = false;
       }
     }
-    read();
-    const t = setInterval(read, 3000);
+    void read();
+    const timer = setInterval(read, 3000);
+    const off = window.__TAURI__?.event?.listen(
+      "tauri://drag-drop",
+      ({ payload }) => {
+        if (
+          live &&
+          !working.current &&
+          !document.querySelector("dialog[open]") &&
+          payload.paths?.length
+        )
+          drop(payload.paths);
+      },
+    );
     return () => {
-      alive = false;
-      clearInterval(t);
+      live = false;
+      clearInterval(timer);
+      ticket.current++;
+      void off?.then((fn) => fn());
     };
   }, [id]);
-  if (!p || !state) return <p>{note || "Загрузка…"}</p>;
-  const dirty = Object.keys(p).some(
-    (k) => p[k as keyof Pref] !== state.prefs[k as keyof Pref],
-  );
-  async function save(manual = false) {
+  async function act(q: object, paths?: string[]) {
+    if (working.current) return;
+    working.current = true;
     wait(true);
+    say("");
+    const n = ++ticket.current;
     try {
-      const d = await call<Data>(
-        "critic",
-        manual ? { id, manual } : { id, prefs: p },
-      );
-      set(d);
-      edit(d.prefs);
-      say(manual ? "Проверка запущена." : "Сохранено");
+      if (paths) {
+        if (!paths.every((s) => /\.(png|jpe?g|webp)$/i.test(s)))
+          throw Error("Выберите только PNG, JPEG или WebP.");
+        const add = await call("import", {
+          group: role === "result" ? "renders" : "references",
+          paths,
+          unique: true,
+          sync: true,
+        });
+        q = { ...q, add };
+        drop([]);
+      }
+      const d = await call<Data>("critic", { id, ...q });
+      if (n === ticket.current) {
+        set(d);
+        down(false);
+      }
     } catch (e) {
       say(String(e));
     } finally {
+      working.current = false;
       wait(false);
     }
   }
-  async function sendDirect(itemId: number) {
-    wait(true);
-    try {
-      const d = await call<Data>("critic", { id, send_id: itemId });
-      set(d);
-      say("Замечание отправлено напрямую в диалог агенту.");
-    } catch (e) {
-      say(String(e));
-    } finally {
-      wait(false);
-    }
+  const listRef=useRef<HTMLElement>(null)
+  if (!state)
+    return (
+      <p>
+        {offline
+          ? "Не удалось открыть журнал. Повторяем подключение…"
+          : "Открываю журнал…"}
+      </p>
+    );
+  const { prefs: p, status, remarks, history } = state;
+  const save = (delta: Partial<Pref>) => act({ prefs: { ...p, ...delta } });
+  const off = p.mode === "off",
+    ref = role === "reference",
+    count = ref ? state.references : state.selected;
+  const rows = state.frames.filter((f) => f.role === role).reverse();
+  const index = rows.findIndex((f) => f.name === zoom?.name);
+  const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)),
+    resolved = remarks.filter((r) => !pending.includes(r));
+  const latest = history.find((h) => !["pending", "running"].includes(h.state));
+  const idle = state.idle;
+  const exhausted = state.spent >= p.budget;
+  function issue(r: Issue) {
+    const f = state!.frames.find(
+      (f) => f.role === "result" && f.name === r.frame,
+    );
+    const open = r.state === "open";
+    const update = (doAction: string) => act({ remark: r.id, do: doAction });
+    return (
+      <article key={r.id} className="cr-issue" data-state={r.state}>
+        {f && (
+          <button
+            className="cr-shot"
+            title={f.name}
+            onClick={() => {
+              scope("result");
+              view(f);
+            }}
+          >
+            <Picture frame={f} />
+          </button>
+        )}
+        <div>
+          <div className="cr-meta">
+            <strong>
+              #{r.id} · {labels[r.state]}
+            </strong>
+            {open && (
+              <span>
+                {r.delivered
+                  ? "Передано агенту"
+                  : r.released
+                    ? "При следующем вызове агента"
+                    : "Только в Studio"}
+              </span>
+            )}
+            {r.fails > 0 && <span>Без изменений · {r.fails}</span>}
+          </div>
+          <p>{r.text}</p>
+          {r.check && <small>Как проверить — {r.check}</small>}
+          <div className="cr-actions">
+            {open && !r.released && (
+              <button disabled={busy || off} onClick={() => update("release")}>
+                <Send />
+                Передать агенту
+              </button>
+            )}
+            {(open || r.state === "disputed") && (
+              <>
+                <button disabled={busy} onClick={() => update("dismiss")}>
+                  Не дефект
+                </button>
+                {state?.active && (
+                  <button
+                    onClick={() =>
+                      draft(
+                        [r.frame, r.text, r.check].filter(Boolean).join(" · "),
+                      )
+                    }
+                  >
+                    <MessageSquarePlus />В черновик
+                  </button>
+                )}
+              </>
+            )}
+            {!open && (
+              <button disabled={busy} onClick={() => update("reopen")}>
+                <Undo2 />
+                Вернуть
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    );
   }
   return (
-    <div className="hub">
-      <section className="hub-card">
-        <h3>Критик · Haiku 5.5</h3>
-        <p>
-          Смотрит фото/рендеры результата и сам отправляет замечания агенту.
-        </p>
-        <div className="hub-row" style={{ flexWrap: "wrap", gap: 8 }}>
-          <select
-            aria-label="Режим критика"
-            value={p.mode}
-            onChange={(e) => edit({ ...p, mode: e.target.value })}
-          >
-            {Object.entries({
-              off: "Выключен",
-              manual: "Вручную",
-              major: "Авто (этапы и фото)",
-              all: "Каждая отметка",
-              final: "Только финал",
-            }).map(([v, t]) => (
-              <option key={v} value={v}>
-                {t}
-              </option>
+    <div className="cr">
+      <section className="cr-head">
+        <div className="cr-line">
+          <h2>
+            <ScanEye />
+            Критик
+          </h2>
+          <div className="cr-switch" aria-label="Режим критика">
+            {[
+              ["off", "Выкл"],
+              ["manual", "Вручную"],
+              ["auto", "Авто"],
+            ].map(([mode, name]) => (
+              <button
+                key={mode}
+                disabled={busy}
+                aria-pressed={p.mode === mode}
+                onClick={() => save({ mode })}
+              >
+                {name}
+              </button>
             ))}
-          </select>
-          <select
-            aria-label="Уровень строгости"
-            value={p.level}
-            onChange={(e) => edit({ ...p, level: e.target.value })}
-          >
-            {["Мягкий", "Обычный", "Строгий"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
+          </div>
           <button
-            className="primary"
-            disabled={!dirty || busy}
-            onClick={() => save()}
+            className="cr-budget"
+            aria-label="Настройки критика"
+            title="Настройки критика"
+            aria-expanded={settings}
+            onClick={() => adjust(!settings)}
           >
-            Сохранить
-          </button>
-          <button
-            disabled={busy || dirty || p.mode === "off"}
-            onClick={() => save(true)}
-          >
-            Проверить сейчас
+            <span>
+              {money(state.spent)} <small>из {money(p.budget)}</small>
+            </span>
+            <SlidersHorizontal />
           </button>
         </div>
-        <div className="hub-row" style={{ flexWrap: "wrap", gap: "8px 16px" }}>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!p.images}
-              onChange={(e) => edit({ ...p, images: e.target.checked })}
-            />
-            Смотреть фото и рендеры
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!p.auto_send}
-              onChange={(e) => edit({ ...p, auto_send: e.target.checked })}
-            />
-            Сам отправляет замечания агенту
-          </label>
-        </div>
-        {note && <p role="status">{note}</p>}
-        <details style={{ marginTop: 6 }}>
-          <summary style={{ cursor: "pointer", fontSize: 13 }}>
-            Расширенные настройки
-          </summary>
-          <div
-            className="hub-row"
-            style={{ flexWrap: "wrap", gap: "8px 14px", marginTop: 8 }}
-          >
+        {settings && (
+          <div className="cr-config">
             <label>
-              Роль
+              Что оценивать
               <select
                 value={p.role}
-                onChange={(e) => edit({ ...p, role: e.target.value })}
+                disabled={busy}
+                onChange={(e) => save({ role: e.target.value })}
               >
                 {[
                   "Авто",
@@ -191,125 +439,275 @@ export function Critic({
                   "Техническая проверка",
                   "Геймдизайн",
                   "Приёмка",
-                ].map((x) => (
-                  <option key={x}>{x}</option>
+                ].map((n) => (
+                  <option key={n}>{n}</option>
                 ))}
               </select>
             </label>
             <label>
-              Раундов на этап
+              Строгость
               <select
-                value={p.rounds}
-                onChange={(e) => edit({ ...p, rounds: +e.target.value })}
-              >
-                {[1, 2, 3, 4, 5].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Ожидание, с
-              <select
-                value={p.wait}
-                onChange={(e) => edit({ ...p, wait: +e.target.value })}
-              >
-                {[15, 20, 30, 45, 60].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div
-            className="hub-row"
-            style={{ flexWrap: "wrap", gap: "8px 14px", marginTop: 6 }}
-          >
-            <label>
-              <input
-                type="checkbox"
-                checked={!!p.on_image}
-                onChange={(e) => edit({ ...p, on_image: e.target.checked })}
-              />
-              Проверять новые превью агента
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={!!p.requirements}
-                onChange={(e) => edit({ ...p, requirements: e.target.checked })}
-              />
-              Требования
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={!!p.technical}
-                onChange={(e) => edit({ ...p, technical: e.target.checked })}
-              />
-              Диагностика
-            </label>
-          </div>
-          <label style={{ display: "block", marginTop: 6 }}>
-            Бюджет критика, ${" "}
-            <input
-              type="number"
-              step=".01"
-              min={0}
-              max={10}
-              value={p.budget / 1e6}
-              onChange={(e) =>
-                edit({ ...p, budget: Math.round(+e.target.value * 1e6) })
-              }
-            />{" "}
-            · с резервом ${(state.spent / 1e6).toFixed(6)}
-          </label>
-          <small style={{ display: "block", marginTop: 6 }}>
-            Используется общий ключ Nyxos из «Проект → Haiku». Критик сам
-            подбирает кадры: review_frames → превью из диалога → свежие файлы
-            renders/ → референс пользователя. Если фото нет, попросит агента
-            прислать скриншот вместо оценки вслепую.
-          </small>
-        </details>
-      </section>
-      {state.items.map((x) => (
-        <section className="hub-card" key={x.id ?? x.rev}>
-          <strong>
-            {labels[x.state] || x.state} · {x.stage}
-          </strong>
-          <small>
-            Версия {x.rev} · раунд {x.round} · ${(x.cost / 1e6).toFixed(6)}
-            {x.sent ? " · Отправлено агенту" : ""}
-          </small>
-          <small>
-            {x.frames && x.frames.length > 0
-              ? `По фото (${x.frames.length}): ${x.frames.map(leaf).join(", ")}`
-              : "Без фото (только текст)"}
-          </small>
-          <p>{x.answer}</p>
-          {x.answer && (
-            <div className="hub-row">
-              <button
-                className={x.sent ? undefined : "primary"}
+                value={p.level}
                 disabled={busy}
-                onClick={() => sendDirect(x.id)}
+                onChange={(e) => save({ level: e.target.value })}
               >
-                {x.sent ? "Отправить повторно" : "Отправить агенту"}
-              </button>
+                {["Мягкий", "Обычный", "Строгий"].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Бюджет задачи, $
+              <input
+                key={p.budget}
+                type="number"
+                step="0.001"
+                min="0"
+                max="10"
+                defaultValue={p.budget / 1e6}
+                disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const v = e.currentTarget.valueAsNumber;
+                  if (Math.round(v*1e6) === p.budget) return;
+                  if (v >= 0 && v <= 10)
+                    void save({ budget: Math.round(v * 1e6) });
+                  else {
+                    say("Укажите сумму от 0 до 10 долларов");
+                    e.currentTarget.value = String(p.budget / 1e6);
+                  }
+                }}
+              />
+            </label>
+            <label className="cr-check">
+              <input
+                type="checkbox"
+                checked={p.auto_send}
+                disabled={busy}
+                onChange={(e) => save({ auto_send: e.target.checked })}
+              />
+              Автоматически передавать новые замечания агенту
+            </label>
+            <small>
+              Расход включает резерв на незавершённые запросы. Итог зависит от
+              токенов. Если стоимость неизвестна, резерв остаётся.
+            </small>
+          </div>
+        )}
+        <small>
+          Haiku 5.5 через Nyxos получает задачу, недавнюю переписку, кадры и
+          референсы из вложений задачи.{" "}
+          {off
+            ? "Сейчас ничего не отправляется."
+            : p.mode === "auto"
+              ? "Автопроверка новых кадров на этапе или через минуту после последнего превью."
+              : "Отправка только по кнопке проверки."}
+        </small>
+        {!off && (
+          <div className="cr-line cr-state">
+            {status.busy ? <LoaderCircle className="cr-spin" /> : <i />}
+            <b>{status.text}</b>
+            {!!pending.length&&<button onClick={()=>listRef.current?.scrollIntoView({block:"start"})}>К замечаниям · {pending.length} ↓</button>}
+            <span>
+              {idle === null
+                ? ""
+                : idle < 60
+                  ? "Агент был на связи только что"
+                  : "Последняя активность · " +
+                    Math.floor(idle / 60) +
+                    " мин назад"}
+            </span>
+          </div>
+        )}
+        {!off && !hasKey && (
+          <div className="cr-line">
+            Нужен общий ключ Nyxos
+            <button onClick={project}>Открыть «Проект»</button>
+          </div>
+        )}
+        {!off && exhausted && (
+          <button onClick={() => adjust(true)}>
+            Бюджет исчерпан · Настроить
+          </button>
+        )}
+        {(error || offline || (!off && status.error)) && (
+          <p role="alert">
+            {error ||
+              (offline ? "Связь со Studio потеряна. Повторяем…" : status.error)}
+          </p>
+        )}
+      </section>
+      <section className="cr-board">
+        <header className="cr-line">
+          {[
+            ["result", "Кадры", state.selected],
+            ["reference", "Референсы", state.references],
+          ].map(([k, n, c]) => (
+            <button
+              key={k}
+              aria-pressed={role === k}
+              onClick={() => {
+                scope(String(k));
+                expand(false);
+              }}
+            >
+              {n} · {c}
+            </button>
+          ))}
+          <Attachments
+            active={false}
+            imagesOnly
+            value={[]}
+            commit={(add) => {
+              if (add.length) void act({ role, add });
+            }}
+            renderTrigger={(open) => (
               <button
-                onClick={() =>
-                  draft(
-                    "Перепроверь замечания критика по версии " +
-                      x.rev +
-                      " и исправь подтверждённые дефекты.\n" +
-                      x.answer,
-                  )
-                }
+                disabled={busy}
+                title={ref ? "Добавить референсы" : "Добавить кадры"}
+                onClick={open}
               >
-                В черновик
+                <Plus />
+                Добавить
               </button>
+            )}
+          />
+          <button
+            className="primary"
+            disabled={
+              off ||
+              busy ||
+              status.busy ||
+              !state.selected ||
+              !hasKey ||
+              exhausted ||
+              offline
+            }
+            onClick={() => act({ check: true })}
+          >
+            <ScanEye />
+            {status.busy ? "Проверяю…" : "Проверить · " + state.selected}
+          </button>
+        </header>
+        {!!drops.length && (
+          <div className="cr-line">
+            Добавить в {ref ? "референсы" : "кадры"} · {drops.length}
+            <button disabled={busy} onClick={() => act({ role }, drops)}>
+              Добавить
+            </button>
+            <button onClick={() => drop([])}>Отмена</button>
+          </div>
+        )}
+        {!rows.length ? (
+          <div className="cr-empty">
+            <Images />
+            <b>
+              {ref
+                ? "Добавьте образец для сравнения"
+                : "Здесь появятся превью агента"}
+            </b>
+            <small>
+              Перетащите PNG, JPEG или WebP либо выберите их через «Добавить».
+            </small>
+          </div>
+        ) : (
+          <>
+            <div className="cr-grid">
+              {rows.slice(0, expanded ? undefined : 8).map((f) => (
+                <div className="cr-tile" data-dim={!f.selected} key={f.name}>
+                  <button title={f.name} onClick={() => view(f)}>
+                    <Picture frame={f} />
+                    <span>{leaf(f.name)}</span>
+                  </button>
+                  <button
+                    disabled={busy || status.busy}
+                    className="cr-toggle"
+                    aria-pressed={!f.excluded}
+                    aria-label={
+                      (f.excluded ? "Включить " : "Исключить ") + f.name
+                    }
+                    onClick={() =>
+                      act({ exclude: f.name, role, off: !f.excluded })
+                    }
+                  >
+                    {!f.excluded && <Check />}
+                  </button>
+                  {f.remarks.length > 0 && <em>#{f.remarks.join(" · #")}</em>}
+                </div>
+              ))}
             </div>
-          )}
-        </section>
-      ))}
+            <div className="cr-line">
+              <small>
+                Выбрано {count} из {rows.length}.{" "}
+                {ref
+                  ? "До 6 образцов."
+                  : "До 24 последних уникальных кадров. Повторная проверка платная."}
+              </small>
+              {rows.length > 8 && (
+                <button onClick={() => expand(!expanded)}>
+                  {expanded ? "Свернуть" : "Все " + rows.length}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </section>
+      <section ref={listRef} className="cr-list">
+        <h3>
+          Замечания <span>{pending.length}</span>
+        </h3>
+        {latest?.summary && <p className="cr-summary">{latest.summary}</p>}
+        {pending.map(issue)}
+        {!pending.length && (
+          <small>
+            {history.length
+              ? "Открытых замечаний нет."
+              : "После проверки здесь появятся замечания и способы их проверить."}
+          </small>
+        )}
+        {state.active && pending.length > 0 && idle !== null && idle >= 600 && (
+          <div className="cr-resume">
+            Больше 10 минут без активности. Если чат остановился, продолжите с
+            последней отметки.
+            <Resume id={id} ready={connected} />
+          </div>
+        )}
+        {!!resolved.length && (
+          <details>
+            <summary>Исправлено и снято · {resolved.length}</summary>
+            {resolved.map(issue)}
+          </details>
+        )}
+      </section>
+      {!!history.length && (
+        <details>
+          <summary>История проверок · {history.length}</summary>
+          {history.map((h) => (
+            <details key={h.id}>
+              <summary>
+                {new Date(h.created * 1000).toLocaleString("ru")} · {h.stage} ·{" "}
+                {labels[h.state]} · {h.frames} фото · {money(h.cost)}
+              </summary>
+              <p>{h.summary || h.answer}</p>
+              {h.note && <small>{h.note}</small>}
+              <ol>
+                {Array.isArray(h.names) &&
+                  h.names.map((n,i) => <li key={n}>{n} {h.views?.[i+1] && <small> · {h.views[i+1]}</small>}</li>)}
+              </ol>
+            </details>
+          ))}
+        </details>
+      )}
+      {index >= 0 && (
+        <Viewer
+          rows={rows}
+          index={index}
+          select={view}
+          close={() => view(undefined)}
+        />
+      )}
     </div>
   );
 }

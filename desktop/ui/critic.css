@@ -1,0 +1,393 @@
+.cr {
+  margin: auto;
+  max-width: 1020px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  container-type: inline-size;
+}
+.cr-line,
+.cr h2,
+.cr h3,
+.cr-meta,
+.cr-actions,
+.cr-switch,
+.cr-view header,
+.cr-view main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cr h2,
+.cr h3,
+.cr p {
+  margin: 0;
+}
+.cr h2 {
+  font-size: 21px;
+  letter-spacing: -0.4px;
+  margin-right: 10px;
+}
+.cr h3 {
+  font-size: 17px;
+}
+.cr h2 svg.lucide {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+.cr small,
+.cr-meta,
+.cr-state span,
+.cr-resume {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.cr button {
+  padding: 7px 10px;
+  min-height: 32px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.cr button.primary:not(:disabled):hover {
+  background: var(--accent);
+  color: var(--bg);
+  filter: brightness(1.05);
+}
+.cr-head,
+.cr-board,
+.cr-list {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cr-head,
+.cr-board {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.cr-switch {
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--bg);
+  gap: 2px;
+  border: 1px solid var(--border);
+}
+.cr-switch button,
+.cr-board header > button:not(.primary) {
+  background: none;
+  border: none;
+  color: var(--muted);
+}
+.cr .cr-switch button[aria-pressed="true"],
+.cr-board header > button[aria-pressed="true"] {
+  background: var(--high);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #0001;
+}
+.cr-budget,
+.cr-state span,
+.cr-board .primary,
+.cr-board small + button {
+  margin-left: auto;
+}
+.cr-state {
+  background: var(--tint);
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.cr-state i {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.cr-config,
+.cr-issue,
+.cr-empty,
+.cr-resume {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--panel);
+}
+.cr-config {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.cr-config label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.cr-config select,
+.cr-config input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+}
+.cr-config small,
+.cr-config .cr-check {
+  grid-column: 1/-1;
+}
+.cr-config .cr-check {
+  display: flex;
+  align-items: center;
+}
+.cr-check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.cr [role="alert"],
+.cr-issue[data-state="disputed"] strong {
+  color: #ecad66;
+}
+:root[data-theme="light"] .cr [role="alert"],
+:root[data-theme="light"] .cr-issue[data-state="disputed"] strong {
+  color: #914900;
+}
+.cr-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  border-style: dashed;
+  padding: 20px;
+  text-align: center;
+}
+.cr-empty svg.lucide {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.cr-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.cr-tile {
+  position: relative;
+  min-width: 0;
+}
+.cr-tile button:first-child,
+.cr-shot {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  padding: 0;
+  background: var(--panel);
+}
+.cr-tile button:first-child span + span {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.cr-pic {
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  aspect-ratio: 1.65;
+  overflow: hidden;
+}
+.cr-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-height: 0;
+}
+.cr-tile[data-dim="true"] button:first-child {
+  opacity: 0.55;
+}
+.cr-tile .cr-toggle,
+.cr-tile em {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  background: var(--bg);
+  border: 1px solid var(--dim);
+  padding: 2px;
+  border-radius: 7px;
+}
+.cr .cr-tile .cr-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: transparent;
+}
+.cr-tile em {
+  left: auto;
+  right: 6px;
+  color: var(--accent);
+  width: auto;
+  font-size: 12px;
+  font-style: normal;
+  padding-inline: 5px;
+}
+.cr-issue {
+  display: flex;
+  gap: 14px;
+  align-items: start;
+}
+.cr-issue > div {
+  flex: 1;
+  min-width: 0;
+}
+.cr .cr-shot {
+  width: clamp(90px, 18%, 160px);
+  padding: 0;
+}
+.cr-meta strong,
+.cr h3 span,
+.cr-badge {
+  color: var(--accent);
+}
+.cr h3 span,
+.cr-badge {
+  font-size: 12px;
+  background: var(--tint);
+  padding: 2px 7px;
+  border-radius: 8px;
+}
+.cr-issue p {
+  margin: 5px 0;
+}
+.cr-actions {
+  margin-top: 10px;
+}
+.cr-actions button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.cr summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-block: 7px;
+}
+.cr details {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.cr details details {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+}
+.cr-view {
+  margin: auto;
+  inset: 0;
+  padding: 0;
+  width: min(1140px, 96vw);
+  color: var(--text);
+  background: var(--panel);
+  border-radius: 16px;
+  border: 1px solid var(--border);
+}
+.cr-view::backdrop {
+  background: #05080ddd;
+}
+.cr-view header,
+.cr-view main {
+  padding: 12px;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+.cr-view header b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cr-view main {
+  height: 74vh;
+  background: var(--bg);
+}
+.cr-view .cr-pic {
+  aspect-ratio: auto;
+  height: 100%;
+  flex: 1;
+  min-width: 0;
+}
+.dm-room .cr-notice {
+  margin: 0;
+  padding: 7px 15px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+  border-radius: 0;
+  border: none;
+  justify-content: start;
+  flex-wrap: wrap;
+}
+.dm-tabs button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@container (max-width:640px) {
+  .cr-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cr-line {
+    gap: 5px;
+  }
+  .cr-budget {
+    padding-inline: 6px;
+  }
+  .cr h2 {
+    font-size: 18px;
+    margin-right: 2px;
+  }
+  .cr button {
+    font-size: 12px;
+  }
+}
+@container (max-width:480px) {
+  .cr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cr-issue {
+    flex-direction: column;
+  }
+  .cr-budget,
+  .cr-state span {
+    margin-left: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cr-spin {
+    animation: cr-spin 1.5s linear infinite;
+  }
+  @keyframes cr-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+.cr section,.cr header,.cr-view header{width:100%;margin:0;max-width:none;height:auto}
+.cr small{display:inline;letter-spacing:normal;text-transform:none;font-weight:400;margin:0}
+.cr .cr-budget{white-space:nowrap}
+.cr .cr-config small,.cr .cr-head>small,.cr-issue small{display:block;font-size:13px}
+.cr .cr-issue small{margin-top:4px}
+.cr .cr-tile em{pointer-events:none}
+.cr .cr-view main{margin:0;overflow:hidden;padding:8px}
+.cr .cr-view header{padding:10px 16px}
+.cr-view header span{flex-shrink:0}
+.cr .cr-issue>div{overflow-wrap:anywhere}
+.cr .cr-line>div:has(>button){min-width:0}
+@container(min-width:850px){.cr-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}

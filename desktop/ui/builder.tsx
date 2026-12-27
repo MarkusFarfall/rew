@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Copy, FolderOpen, Eye } from "lucide-react";
 import { PROFILES, Options } from "../../src/prompts/profiles";
-import { buildPrompt, DEFAULT_KIT_URL } from "../../src/prompts/build";
+import { buildPrompt, DEFAULT_KIT_URL, studioKit } from "../../src/prompts/build";
 import { multiEngine } from "../../src/prompts/editors";
 import { gameFields, gameValues } from "../../src/prompts/direction";
 import {
@@ -89,7 +89,7 @@ export default function Builder({
     </label>
   );
   function prompt(copy: boolean) {
-    return buildPrompt({
+    return studioKit(buildPrompt({
       profile,
       lang: en ? "en" : "ru",
       task,
@@ -99,7 +99,7 @@ export default function Builder({
           ? "{{BRIDGE_CONNECT}}"
           : "••• Подключение будет добавлено при копировании •••"
         : "",
-    });
+    }),en);
   }
   async function copy() {
     try {

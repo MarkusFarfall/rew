@@ -1,0 +1,61 @@
+/* Shell and preferences */
+main>header .bridge-state{font-size:13px;border-color:transparent;color:var(--muted)}
+main>header .bridge-state:hover{background:var(--high)}
+aside button[aria-current=page]{border-color:var(--edge);background:var(--tint)}
+aside .brandmark{flex-shrink:0}
+aside .version{white-space:nowrap}
+.pref-switch,.skill-switch{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 auto 16px}
+.pref-switch{max-width:980px;border-bottom:1px solid var(--border);gap:14px}
+.pref-switch button,.skill-switch button{color:var(--muted);background:none;border-color:transparent;padding:10px 12px}
+.pref-switch button{border-radius:8px 8px 0 0;padding:13px 10px}
+.pref-switch button:hover,.skill-switch button:hover{background:var(--high)}
+.pref-switch [aria-pressed=true]{color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.skill-switch [aria-pressed=true]{color:var(--accent);background:var(--tint)}
+.preferences-page [hidden]{display:none!important}
+main.preferences-page .settings{display:block}
+.preferences-page .settings>.form{gap:17px;padding:24px}
+.alert-view{margin:auto;max-width:980px}
+.settings .form select{max-width:100%}
+main.preferences-page .alert-options{margin:0 auto}
+[data-theme=light] .newtask .nt-actions button:first-child,[data-theme=light] .newtask .nyx-run{color:white}
+[data-theme=light] .newtask .nt-end p[data-state=error]{color:#a52c23}
+@media(max-width:1070px){
+  aside{flex:0 0 72px;align-items:center;padding:0 9px}
+  aside .nav-label,aside .brand span,aside .version span{display:none}
+  aside .brand{margin:18px auto 6px}
+  aside small{font-size:0;margin:6px auto;letter-spacing:0;border-bottom:1px solid var(--border);width:32px}
+  aside button{width:44px;height:44px;justify-content:center;position:relative}
+  aside button svg.lucide{width:19px;height:19px}
+  aside .count{position:absolute;right:-5px;top:-3px;font-size:11px}
+  aside .version{font-size:0;gap:0;justify-content:center;width:100%}
+}
+@media(max-height:700px){
+  main>header{height:56px}
+  aside .brand{margin-block:14px 5px}
+  aside small{margin-block:8px 4px}
+  aside button{padding-block:9px}
+}
+/* Files, works and skills */
+main section .drop{flex-flow:row wrap;gap:12px;justify-content:start;padding:12px 16px;border-color:var(--edge);background:var(--tint)}
+main section .drop span{color:var(--muted)}
+.import-review{border:1px solid var(--edge);background:var(--panel);padding:16px;border-radius:14px}
+.import-names{display:flex;flex-wrap:wrap;gap:6px;overflow:auto;max-height:150px;margin:12px 0}
+.import-names button{max-width:100%;padding:6px 9px;font-size:13px;background:var(--high)}
+.import-names span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.import-names svg.lucide{width:14px}
+.import-review p{font-size:13px;margin:0;color:var(--muted)}
+.list .work-entry button[aria-label="Открыть диалог"]{display:flex;width:auto;padding-inline:12px;color:var(--accent)}
+.list .work-entry button.danger{margin-left:10px;border-color:transparent;background:none;color:var(--dim)}
+.list .work-entry[data-state=active] button:first-child svg{color:var(--accent)}
+.list .work-entry[data-state=blocked] button:first-child svg{color:#d79039}
+/* Dialogue */
+.dm-input textarea::placeholder{color:var(--dim)}
+.dm-input .dm-row span.dm-limit{color:#e06f55;font-weight:650}
+.dm-viewer{padding:0;inset:0;margin:auto;border:1px solid var(--border);background:var(--side);color:var(--text);border-radius:16px;max-width:96vw;max-height:94vh;width:1350px;overflow:hidden}
+.dm-viewer::backdrop{background:#04070bcc;backdrop-filter:blur(5px)}
+.dm-viewer>.line{padding:12px 16px}
+.dm-viewer>.line b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dm-viewer>.line span{font-variant-numeric:tabular-nums;color:var(--muted)}
+.dm-picture{display:grid;place-items:center;height:calc(94vh - 70px);background:#080b0f;color:#dce7ef}
+.dm-picture img{width:100%;height:100%;max-height:calc(94vh - 70px)!important;object-fit:contain}
+.dm-thumb img{display:block;max-height:230px;max-width:100%;border-radius:9px}

@@ -30,6 +30,7 @@ import { LibraryPage, Preferences } from "./panels";
 import "./style.css";
 import "./workspace.css";
 import "./studio.css";
+import "./usability.css";
 import { Alerts, AgentStatus } from "./Alerts";
 import { Desk, useTasks } from "./Desk";
 import Dialog from "./Dialog";
@@ -180,6 +181,7 @@ function App() {
   const [source, link] = useState<TaskSource>();
   const [s, set] = useState<Status>(),
     [page, go] = useState(0),
+    [pref, setPref] = useState("connect"),
     [msg, notify] = useState(""),
     [busy, setBusy] = useState(false),
     [error, fail] = useState(""),
@@ -216,7 +218,11 @@ function App() {
   }, [theme]);
   useEffect(() => {
     document.querySelector("main")?.scrollTo(0, 0);
-  }, [page]);
+  }, [page, pref]);
+  function settings(group: string) {
+    setPref(group);
+    go(6);
+  }
   async function perform(action: string, params = {}, success = "") {
     setBusy(true);
     setConfirm("");
@@ -259,7 +265,7 @@ function App() {
       : local
         ? "Подключение доступно только на этом компьютере."
         : online
-          ? "Скопируйте подключение и вставьте его в чат с агентом."
+          ? "Создайте задачу. Studio добавит подключение в текст для агента."
           : "Запустите редактор с плагином MCP и обновите проверку.";
   const nav = (i: number) => {
     const [label, Icon] = pages[i];
@@ -268,6 +274,7 @@ function App() {
         key={i}
         title={label}
         aria-label={label}
+        aria-current={page === i ? "page" : undefined}
         className={page === i ? "active" : ""}
         onClick={() => go(i)}
       >
@@ -287,7 +294,7 @@ function App() {
           <div className="brandmark">
             <Link2 />
           </div>
-          Bridge Studio
+          <span>Bridge Studio</span>
         </div>
         <small>Рабочее место</small>
         {[4, 0, 7, 1].map(nav)}
@@ -295,10 +302,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version">
+        <div className="version" title={"Bridge Studio 5.3.1 · MCP "+(external ? s.version : "11.3")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "11.2"}
-          <span>v5.2.1</span>
+          MCP Bridge {external ? s.version : "11.3"}
+          <span>v5.3.1</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -311,14 +318,22 @@ function App() {
               Внешний мост
             </span>
           )}
-          <button
-            disabled={busy || s.checking || !s.active}
+          {page !== 0 && (s.active ? (
+            <button className="bridge-state" onClick={()=>go(0)} title="Перейти к обзору подключения">
+              <i className={ready ? "lit" : ""}/>
+              {ready ? local ? "На этом ПК" : "Мост активен" : "Подключаемся…"}
+            </button>
+          ) : !external && (
+            <button disabled={busy} onClick={()=>perform("start")}><PlugZap/>Запустить мост</button>
+          ))}
+          {s.active && <button
+            disabled={busy || s.checking}
             onClick={() => perform("refresh", {}, "Проверяем редакторы")}
             title="Повторно проверить состояние редакторов"
           >
             <RefreshCw className={s.checking ? "spin" : ""} />
-            Проверить
-          </button>
+            {page===0 && "Проверить"}
+          </button>}
           {s.active && !external && (
             <button
               className="power"
@@ -330,10 +345,14 @@ function App() {
             </button>
           )}
         </header>
-        <Updates running={!!s.active || !!s.legacy} settings={page===6} />
-        {page===6 ? <Alerts model={desk} feed={s.monitor} open={id=>{focusTask(id);go(7)}}/> :
-          page!==7 && <AgentStatus feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>go(6)}/>}
-        {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>go(6)}>Настройки</button></p>}
+        {page===6 && <nav className="pref-switch" aria-label="Раздел настроек">
+          {[["connect","Подключение"],["app","Хранение и вид"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
+            <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
+        </nav>}
+        <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
+        {page===6 ? <div className="alert-view" hidden={pref!=="alerts"}><Alerts model={desk} feed={s.monitor} open={id=>{focusTask(id);go(7)}}/></div> :
+          page!==7 && <AgentStatus compact={page!==0} feed={s.monitor} open={id=>{focusTask(id);go(7)}} settings={()=>settings("alerts")}/>}
+        {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>settings("app")}>Хранение</button></p>}
         {error && <p className="warn">{error}</p>}
         {page === 0 ? (
           <section>
@@ -356,17 +375,17 @@ function App() {
                   <button
                     className="primary"
                     disabled={busy || (s.active && !ready)}
-                    onClick={s.active ? copy : () => perform("start")}
+                    onClick={s.active ? () => go(4) : () => perform("start")}
                   >
-                    {ready ? <Copy /> : <PlugZap />}
+                    {ready ? <Sparkles /> : <PlugZap />}
                     {ready
-                      ? "Скопировать подключение"
+                      ? "Новая задача"
                       : s.active
                         ? "Подождите…"
                         : "Запустить мост"}
                   </button>
                   {!s.active && (
-                    <button className="glass" onClick={() => go(6)}>
+                    <button className="glass" onClick={() => settings("connect")}>
                       <SlidersHorizontal />
                       {s.options.tunnel === "none"
                         ? "Только на ПК"
@@ -374,9 +393,9 @@ function App() {
                     </button>
                   )}
                   {ready && (
-                    <button className="glass" onClick={() => go(4)}>
-                      <Sparkles />
-                      Новая задача
+                    <button className="glass" onClick={copy}>
+                      <Copy />
+                      Скопировать подключение
                     </button>
                   )}
                 </div>
@@ -454,7 +473,7 @@ function App() {
                       <li>Откройте Blender или Unity с плагином MCP.</li>
                       <li>Запустите мост и дождитесь отметки «Готов».</li>
                       <li>
-                        Опишите задачу и отправьте его агенту вместе с ZIP из
+                        Скопируйте задание и отправьте его агенту вместе с ZIP из
                         раздела «Скиллы».
                       </li>
                     </ol>
@@ -486,7 +505,7 @@ function App() {
             }}
           />
         ) : page === 6 ? (
-          <Preferences {...{ s, theme, setTheme, perform, setConfirm }} />
+          <Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
             talk={id=>{focusTask(id);go(7)}}
@@ -538,7 +557,7 @@ function App() {
       )}
       {confirm && (
         <div className="backdrop" onMouseDown={() => setConfirm("")}>
-          <div className="modal small" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="modal small" role="alertdialog" aria-modal="true" aria-label={confirm==="restart"?"Перезапустить мост":"Остановить мост"} onKeyDown={e=>{if(e.key==="Escape") setConfirm("")}} onMouseDown={(e) => e.stopPropagation()}>
             <h2>
               {confirm === "restart"
                 ? "Перезапустить мост?"

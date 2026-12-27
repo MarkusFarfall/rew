@@ -8,6 +8,8 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Copy,
   FolderOpen,
@@ -52,6 +54,7 @@ type Message = {
   parent?: number;
 };
 type Thread = {
+  critic?: {open:number;disputed:number;busy:boolean} | null;
   rev: number;
   id: string;
   data: {
@@ -202,7 +205,7 @@ function parseBody(raw: string): { text: string; files: string[] } {
   return { text: raw.slice(0, m.index).trim(), files };
 }
 function Preview({ name, thumb }: { name: string; thumb?: boolean }) {
-  const [src, set] = useState("");
+  const [src, set] = useState<string|null>(null);
   useEffect(() => {
     let alive = true;
     const { group, name: file } = splitPath(name);
@@ -223,7 +226,31 @@ function Preview({ name, thumb }: { name: string; thumb?: boolean }) {
       src={src}
       alt={name}
     />
-  ) : null;
+  ) : thumb ? null : <span role="status">{src===null ? "Загрузка…" : "Нет превью"}</span>;
+}
+function PictureViewer({name,pictures,select}:{name:string; pictures:string[];select:(v:string)=>void}) {
+  const box=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=box.current!;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[]);
+  const i=pictures.indexOf(name);
+  function step(n:number){select(pictures[(i+n+pictures.length)%pictures.length])}
+  return <dialog ref={box} className="dm-viewer" aria-label="Изображения диалога"
+    onCancel={()=>select("")} onClick={e=>{if(e.target===box.current) select("")}}
+    onKeyDown={e=>{if(e.key==="ArrowLeft")step(-1); if(e.key==="ArrowRight")step(1)}}>
+    <div className="line">
+      <b title={name}>{leafName(name)}</b>
+      <span aria-live="polite">{i+1} / {pictures.length}</span>
+      {pictures.length>1 && <>
+        <button aria-label="Предыдущий кадр" onClick={()=>step(-1)}><ChevronLeft/></button>
+        <button aria-label="Следующий кадр" onClick={()=>step(1)}><ChevronRight/></button>
+      </>}
+      <button title="Закрыть · Esc" aria-label="Закрыть изображение" onClick={()=>select("")}><X/></button>
+    </div>
+    <div className="dm-picture" onClick={e=>{if(e.target===e.currentTarget)select("")}}><Preview key={name} name={name}/></div>
+  </dialog>
 }
 type Row = {
   project: string;
@@ -290,6 +317,12 @@ export default function Dialog({
   connected: boolean;
   works: () => void;
 }) {
+  useEffect(()=>{
+    const compact=window.matchMedia("(max-width:1070px)")
+    const resize=()=>toggle(!compact.matches)
+    compact.addEventListener("change",resize)
+    return ()=>compact.removeEventListener("change",resize)
+  },[])
   const [list, set] = useState<Row[]>(),
     [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
@@ -356,7 +389,7 @@ export default function Dialog({
     change({ ...cur, files: cur.files.filter((f) => f !== target) });
   }
   async function attachPaths(paths: string[]) {
-    if (!paths.length || !editable || uploading) return;
+    if (!paths.length || !editable || uploading || busy) return;
     setUploading(true);
     fail("");
     try {
@@ -376,7 +409,7 @@ export default function Dialog({
   async function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((item) => item.type.startsWith("image/"));
-    if (!imgItem || !editable) return;
+    if (!imgItem || !editable || uploading || busy) return;
     const blob = imgItem.getAsFile();
     if (!blob) return;
     e.preventDefault();
@@ -410,7 +443,7 @@ export default function Dialog({
     }
   }
   function choose(key: string) {
-    if (busy) return;
+    if (busy||uploading) return;
     revision.current++;
     select(key);
     onSelect(key);
@@ -449,9 +482,8 @@ export default function Dialog({
         if (id && !all.some((x) => x.project === id)) {
           const fallback =
             (all.find((x) => x.state === "active") || all[0])?.project || "";
-          revision.current++;
-          select(fallback);
-          if (fallback) onSelect(fallback);
+          if (busy||uploading) return;
+          choose(fallback);
           load(undefined);
           return;
         }
@@ -474,11 +506,12 @@ export default function Dialog({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [id]);
+  }, [id,busy,uploading]);
   useEffect(() => {
     if (tab !== "Диалог" || !editable || !window.__TAURI__?.event) return;
     const listeners = ["enter", "leave", "drop"].map((ev) =>
       window.__TAURI__.event.listen("tauri://drag-" + ev, ({ payload }) => {
+        if (document.querySelector("dialog[open]")) return;
         if (ev === "enter") setDragging(true);
         else if (ev === "leave") setDragging(false);
         else if (ev === "drop") {
@@ -491,7 +524,7 @@ export default function Dialog({
       setDragging(false);
       listeners.forEach((p) => p.then((off) => off()));
     };
-  }, [tab, editable, id, uploading]);
+  }, [tab, editable, id, uploading,busy]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -574,7 +607,7 @@ export default function Dialog({
   function image(name: string) {
     return (
       <button key={name} className="dm-thumb" onClick={() => expand(name)}>
-        <Preview name={name} />
+        <Preview name={name} thumb />
         <span>{shortFile(leafName(name))}</span>
       </button>
     );
@@ -660,7 +693,7 @@ export default function Dialog({
                   className="dm-item"
                   key={r.project}
                   aria-current={r.project === id}
-                  disabled={busy}
+                  disabled={busy||uploading}
                   onClick={() => choose(r.project)}
                 >
                   <span>
@@ -710,7 +743,7 @@ export default function Dialog({
                 : run?.busy
                   ? "Редактор выполняет запрос"
                   : run
-                    ? "На связи · " +
+                    ? "Активность · " +
                       (run.seconds < 60
                         ? "только что"
                         : Math.floor(run.seconds / 60) + " мин назад")
@@ -750,10 +783,16 @@ export default function Dialog({
               >
                 <Icon />
                 {name}
+                {name==="Критик" && t?.critic && <span className="cr-badge">{t.critic.busy?"…":t.critic.open+t.critic.disputed}</span>}
               </button>
             );
           })}
         </div>
+        {t?.critic && (tab==="Диалог" || t.data.close_request) && (t.critic.open+t.critic.disputed>0 || t.critic.busy) && (
+          <button className="cr-notice" onClick={()=>view("Критик")}>
+            <Bot/>Критик {t.critic.busy && "· идёт проверка"} {t.critic.open>0 && "· открыто "+t.critic.open} {t.critic.disputed>0 && "· спорно "+t.critic.disputed} <ArrowRight/>
+          </button>
+        )}
         {t?.data.close_request && (
           <div
             className="line"
@@ -1112,7 +1151,7 @@ export default function Dialog({
                       </button>
                     )}
                     <div className="flex" />
-                    <span>
+                    <span className={body.length>2400?"dm-limit":""}>
                       {uploading
                         ? "Загрузка…"
                         : body.length > 2100
@@ -1123,7 +1162,7 @@ export default function Dialog({
                       className="dm-send"
                       title="Отправить"
                       aria-label="Отправить"
-                      disabled={!body || busy || uploading}
+                      disabled={!body || busy || uploading || body.length>2400}
                       onClick={send}
                     >
                       <ArrowUp />
@@ -1131,7 +1170,7 @@ export default function Dialog({
                   </div>
                 </div>
                 <p>
-                  {!connected
+                  {body.length>2400 ? "Сократите текст или список файлов на "+(body.length-2400)+" симв." : !connected
                     ? "Мост отключён. Сообщения останутся в очереди."
                     : kind === "pause" || kind === "stop"
                       ? "Это просьба агенту. Он увидит её при следующей проверке."
@@ -1152,6 +1191,8 @@ export default function Dialog({
             {tab === "Критик" ? (
               <Critic
                 id={id}
+                connected={connected}
+                project={()=>view("Проект")}
                 draft={(value) => {
                   if (!editable || draft.text.length + value.length > 2399) {
                     fail("Диалог закрыт или текст слишком длинный");
@@ -1271,16 +1312,10 @@ export default function Dialog({
           </div>
         )}
       </div>
-      {zoom && (
-        <button
-          className="dm-zoom"
-          aria-label="Закрыть изображение"
-          onClick={() => expand("")}
-        >
-          <X />
-          <Preview name={zoom} />
-        </button>
-      )}
+      {zoom && <PictureViewer name={zoom} select={expand} pictures={[...new Set([
+        ...messages.flatMap(m=>m.kind==="image"?[m.body]:parseBody(m.body).files.filter(isImage)),
+        ...files.filter(isImage),zoom
+      ])]}/>}
     </div>
   );
   function pickKind(v: string) {
