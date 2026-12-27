@@ -1,4 +1,6 @@
 """Local-only discovery and explicit switching. No project data is sent to MCP."""
+import hashlib
+import tempfile
 import json
 import os
 import sqlite3
@@ -136,6 +138,10 @@ def clone_history(root, destination):
                 if time.monotonic()>deadline:
                     raise ValueError("База занята. Закройте другие экземпляры Studio.")
             src.backup(dst,pages=256,progress=progress)
+            # Keep snapshots self-contained. Read-only discovery of a WAL database
+            # otherwise leaves sidecars that would block the next atomic replacement.
+            if dst.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+                raise ValueError("Не удалось завершить копирование истории")
     check_db(destination, True)
 
 
@@ -143,8 +149,18 @@ def snapshot(root):
     if not (root/DB).is_file() or not check_db(root)["count"]:
         return
     archive=local(root.parent/"StudioHistory")
-    destination=archive/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3))
-    clone_history(root,destination)
+    # One verified pre-update snapshot per workspace, even for sibling workspaces.
+    suffix=hashlib.sha256(os.fsencode(os.path.normcase(str(root.resolve())))).hexdigest()[:16]
+    destination=local(archive/("before-update-"+suffix))
+    destination.mkdir(parents=True, exist_ok=True)
+    target=local(destination/DB)
+    if any(Path(str(target)+ext).exists() for ext in ("-wal","-shm","-journal")):
+        raise ValueError("Закройте открытую резервную копию истории")
+    with tempfile.TemporaryDirectory(dir=archive) as folder:
+        staged=Path(folder)/"verified"
+        clone_history(root,staged)
+        # A failed copy or validation leaves the last working backup in place.
+        os.replace(staged/DB,target)
     return destination
 
 

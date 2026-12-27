@@ -23,6 +23,8 @@ class Portable(unittest.TestCase):
                         (d/name).write_text("old" if d==base else "new")
                 (base/"Workspace").mkdir()
                 (base/"Workspace/db").write_text("user")
+                (base/"workspace.path").write_text("D:/External")
+                (base/"portable.flag").touch()
                 if failure:(new/"README.md").unlink()
                 env=dict(os.environ,STUDIO_SWAP_TEST="1",STUDIO_ENGINE="9999991",STUDIO_PARENT="9999992",STUDIO_TARGET=prefix+str(new/"Bridge Studio.exe"),STUDIO_ROOT=prefix+str(base))
                 run=subprocess.run(["powershell","-NoProfile","-NonInteractive","-Command",services.SWAP],env=env,capture_output=True,timeout=15)
@@ -30,9 +32,11 @@ class Portable(unittest.TestCase):
                 self.assertEqual((base/"Workspace/db").read_text(),"user")
                 for name in ("binaries/test","Bridge Studio.exe","README.md"):
                     self.assertEqual((base/name).read_text(),"old" if failure else "new")
-                self.assertEqual(stage.exists(),failure)
-                if not failure:
-                    self.assertEqual((stale/"Workspace/projects.sqlite3").read_text(),"previous")
+                self.assertFalse(stage.exists())
+                self.assertEqual((base/"update-error.txt").exists(),failure)
+                self.assertEqual((base/"workspace.path").read_text(),"D:/External")
+                self.assertTrue((base/"portable.flag").exists())
+                self.assertEqual((stale/"Workspace/projects.sqlite3").read_text(),"previous")
 
     def test_sound(self):
         with tempfile.TemporaryDirectory() as tmp:

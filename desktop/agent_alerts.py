@@ -11,6 +11,9 @@ import wave
 from pathlib import Path
 
 TITLES = {
+    "critic_ok":"Критик принял результат",
+    "critic_fix":"У критика есть замечания",
+    "critic_error":"Проверка требует внимания",
     "quiet":"Агент давно не выходил на связь",
     "long":"Долгая операция в редакторе",
     "lost":"Мост неожиданно остановился",
@@ -32,7 +35,7 @@ TONES={
     "pulse":[(0,430),(.11,430),(.32,430),(.43,430)],
     "dew":[(0,1030),(.09,1390)],
 }
-DEFAULTS=dict(quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
+DEFAULTS=dict(critic_ok="rise",critic_fix="glass",critic_error="pulse",quiet="echo",long="pulse",lost="drop",back="dew",done="rise",blocked="pulse",reply="glass",image="dew",progress="glass",test="echo")
 
 def sound(kind, volume=100):
     tone = DEFAULTS.get(kind, kind)

@@ -57,6 +57,8 @@ type Review = {
   note: string;
   answer: string;
   frames: number;
+  model?: Model;
+  elapsedMs?: number;
   names: string[];
   views?:Record<string,string>;
   cost: number;
@@ -658,6 +660,9 @@ export function Critic({
         <h3>
           Замечания <span>{pending.length}</span>
         </h3>
+        {pending.some(r=>r.released && !r.delivered) && (
+          <p className="cr-summary">Агент ещё не получил все замечания. Он заберёт их при следующем обращении. Если чат завершился, продолжите задачу в новом чате.</p>
+        )}
         {latest?.summary && <p className="cr-summary">{latest.summary}</p>}
         {pending.map(issue)}
         {!pending.length && (
@@ -688,7 +693,9 @@ export function Critic({
             <details key={h.id}>
               <summary>
                 {new Date(h.created * 1000).toLocaleString("ru")} · {h.stage} ·{" "}
-                {labels[h.state]} · {h.frames} фото · {money(h.cost)}
+                {labels[h.state]}{h.model && models[h.model] && " · "+models[h.model].title}
+                {h.elapsedMs != null && " · "+(h.elapsedMs/1000).toFixed(1)+" с"}
+                {h.frames>0 && " · "+h.frames+" фото"} · {h.state==="error" && h.cost>0 && "резерв "}{money(h.cost)}
               </summary>
               <p>{h.summary || h.answer}</p>
               {h.note && <small>{h.note}</small>}

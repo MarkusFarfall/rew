@@ -102,6 +102,13 @@ def select_key(keys, model):
     return keys.for_model(model) if hasattr(keys, "for_model") else keys()
 
 
+def response_timeout(body, default):
+    # Multi-sheet reviews can take longer than text or single-image requests.
+    sheets = sum(1 for msg in body.get("messages", []) if isinstance(msg.get("content"), list)
+                 for part in msg["content"] if isinstance(part, dict) and part.get("type") == "image")
+    return min(150, default + 20 * max(0, sheets - 1))
+
+
 def request(key,body):
     if callable(key):
         return key(body)
@@ -109,7 +116,7 @@ def request(key,body):
         req=urllib.request.Request("https://api.nyxos.shop/v1/chat/completions",
             json.dumps(chat_payload(body)).encode(),
             {"Content-Type":"application/json","Authorization":"Bearer "+key})
-        with urllib.request.build_opener(Strict).open(req,timeout=60) as r:
+        with urllib.request.build_opener(Strict).open(req,timeout=response_timeout(body,60)) as r:
             data=json.loads(r.read(512000))
         usage=data.get("usage") or {}
         text=data["choices"][0]["message"]["content"]
@@ -120,7 +127,7 @@ def request(key,body):
                 "usage":{"input_tokens":usage.get("prompt_tokens"),"output_tokens":usage.get("completion_tokens")}}
     req=urllib.request.Request("https://api.nyxos.shop/v1/messages",json.dumps(body).encode(),
         {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"})
-    with urllib.request.build_opener(Strict).open(req,timeout=45) as r:
+    with urllib.request.build_opener(Strict).open(req,timeout=response_timeout(body,45)) as r:
         data=json.loads(r.read(512000))
         for block in data.get("content",[]):
             check_client(block.get("text",""))

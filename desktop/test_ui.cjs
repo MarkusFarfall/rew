@@ -66,6 +66,17 @@ async function check(browser) {
   const text = page.getByLabel("Задача",{exact:true});
   await page.goto("http://studio.test/");
   await nav("Новая задача");
+  const webSearch = page.getByLabel("Поиск референсов в сети");
+  assert.equal(await webSearch.isChecked(),true);
+  await page.locator("details").filter({has:webSearch}).locator("summary").click();
+  await webSearch.uncheck();
+  await page.reload();
+  await nav("Новая задача");
+  assert.equal(await webSearch.isChecked(),false);
+  const advanced = page.locator("details").filter({has:webSearch}).locator("summary");
+  await advanced.click();
+  await webSearch.check();
+  await advanced.click();
   await text.fill("Модель самолёта");
   await page.locator(".nt-clear").click();
   await click("Вернуть текст");

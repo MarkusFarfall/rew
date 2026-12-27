@@ -81,7 +81,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.4.1"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "5.4.2"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -147,7 +147,7 @@ export function Updates({
       {ready && confirm && !running && (
         <>
           <p>
-            Studio сохранит копию истории в StudioHistory рядом с Workspace и закроется для обновления.{" "}
+            Studio обновит резервную копию истории в StudioHistory рядом с Workspace и перезапустится.{" "}
             {info?.portable
               ? "Studio заменит файлы программы в текущей папке. Рабочие данные и ярлык останутся на месте."
               : "Откроется установщик Windows."}

@@ -16,7 +16,7 @@ import ssl
 import errno
 import http.client
 
-CURRENT = "5.4.1"
+CURRENT = "5.4.2"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2
@@ -204,6 +204,21 @@ class Updates:
                 self.set(**latest(self.portable), checked=int(time.time()))
                 return
             parent = self.home if self.portable else self.root.parent
+            if self.portable:
+                cache = self.home / "StudioCache" / "portable-update.zip"
+                if cache.resolve() != cache.absolute() or cache.is_symlink():
+                    raise ValueError("Папка обновлений содержит ссылку")
+                cache.parent.mkdir(exist_ok=True)
+                parent = cache.parent
+                if cache.is_file():
+                    try:
+                        check_package(cache, old)
+                    except ValueError:
+                        pass  # Replace a stale download only after verifying the new one.
+                    else:
+                        self.package = cache
+                        self.set(**dict(old, state="ready"))
+                        return
             if shutil.disk_usage(parent).free < old["size"] * 2:
                 raise ValueError("Недостаточно места для обновления")
             folder = Path(tempfile.mkdtemp(prefix=".studio-update-" if self.portable else "Studio-"+old["version"]+"-",dir=parent))
@@ -217,6 +232,10 @@ class Updates:
                         raise
                     (folder/old["name"]).unlink(missing_ok=True)
                     time.sleep(attempt)
+            if self.portable:
+                self.package.replace(cache)
+                self.package = cache
+                folder.rmdir()
             self.set(**dict(old, state="ready"))
             return
         except Exception as exc:
@@ -237,7 +256,19 @@ class Updates:
         if info["state"] != "ready" or not self.package:
             raise ValueError("Сначала скачайте обновление")
         try:
-            return prepare(self.package, info, self.home, self.root)
+            if not self.portable:
+                return prepare(self.package, info, self.home, self.root)
+            if not (self.home / "portable.flag").is_file():
+                raise ValueError("Не найден маркер Portable. Перезапустите Studio.")
+            # Only stage executable files when installation is actually requested.
+            stage = Path(tempfile.mkdtemp(prefix=".studio-update-", dir=self.home))
+            try:
+                pkg = self.package.replace(stage / info["name"])
+                return prepare(pkg, info, self.home, self.root)
+            except Exception:
+                # This new directory has never held a running app or user data.
+                shutil.rmtree(stage, ignore_errors=True)
+                raise
         except Exception as exc:
             message="Подготовка — "+describe(exc)+". Исходная папка осталась на месте."
             self.set(state="error",error=message)

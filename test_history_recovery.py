@@ -55,10 +55,30 @@ class HistoryTests(unittest.TestCase):
             db.commit()
             backup=history.snapshot(self.root)
         self.assertEqual(self.find()[0]["count"],2)
+        self.assertEqual(list(backup.iterdir()),[backup/history.DB])
+        self.assertEqual(history.snapshot(self.root),backup)
         reopened=Path(history.switch(self.root,self.root,self.config,backup))
         self.assertNotEqual(reopened,backup)
         self.assertEqual(history.check_db(reopened)["count"],2)
         self.assertTrue((backup/history.DB).is_file())
+
+    def test_snapshot_replaces_same_workspace_only_after_validation(self):
+        self.seed(self.root)
+        first = history.snapshot(self.root)
+        with closing(sqlite3.connect(self.root/history.DB)) as db:
+            db.execute("INSERT INTO revisions VALUES('new',1,4,'done','{}')")
+            db.commit()
+        with patch.object(history, "clone_history", side_effect=ValueError("failed")):
+            with self.assertRaises(ValueError):
+                history.snapshot(self.root)
+        self.assertEqual(history.check_db(first)["count"], 1)
+        self.assertEqual(history.snapshot(self.root), first)
+        self.assertEqual(list(first.parent.iterdir()), [first])
+        self.assertEqual(history.check_db(first)["count"], 2)
+        sibling = self.home / "Other"
+        self.seed(sibling)
+        self.assertNotEqual(history.snapshot(sibling), first)
+        self.assertEqual(history.check_db(first)["count"], 2)
 
     def test_previous_installer_backup(self):
         backup=self.base/"Studio-5.2"/"Workspace-backup"

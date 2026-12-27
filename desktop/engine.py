@@ -893,7 +893,7 @@ def main():
             refresh()
     if not legacy and not storage_error:
         import critic
-        threading.Thread(target=critic.monitor,args=(DB,ROOT,assistant.key),daemon=True).start()
+        threading.Thread(target=critic.monitor,args=(DB,ROOT,assistant.key,alerts.add),daemon=True).start()
         threading.Thread(target=assistant.monitor,daemon=True).start()
     try:
         for raw in sys.stdin.buffer:

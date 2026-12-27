@@ -248,6 +248,31 @@ class Checks(Base):
         with self.assertRaises(ValueError):
             self.prefs(mode="auto",model="unknown")
 
+    def test_review_notifications(self):
+        notify = Mock()
+        self.mark(self.renders(1))
+        self.check(notify=notify)
+        self.check(notify=notify)
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.args[:2], ("critic_ok", "room"))
+        self.panel(check=True)
+        self.check(Mock(side_effect=TimeoutError()), notify=notify)
+        self.assertEqual(notify.call_args.args[0], "critic_error")
+        self.assertIn("Списание", notify.call_args.args[2])
+        self.assertEqual(notify.call_count, 2)
+        history = self.panel()["history"]
+        self.assertEqual(history[0]["model"],critic.MODEL)
+        self.assertIsInstance(history[0]["elapsedMs"],int)
+        self.panel(check=True)
+        self.check(Mock(return_value=reply(new=[remark()])), notify=notify)
+        self.assertEqual(notify.call_args.args[0], "critic_fix")
+
+    def test_review_timeout_scales_with_sheets(self):
+        from companion import response_timeout
+        for n, expected in [(0,45),(1,45),(5,125),(9,150)]:
+            body = dict(messages=[dict(content=[dict(type="image")]*n)])
+            self.assertEqual(response_timeout(body,45), expected)
+
     def test_20_frames_one_check(self):
         names = self.renders(20)
         out = self.mark(names)

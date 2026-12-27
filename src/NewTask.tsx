@@ -67,7 +67,10 @@ const labels: Record<string, string> = {
 };
 export default function NewTask(p: Props) {
   const [task, write] = useState(""),
-    [o, set] = useState<Settings>(initial),
+    [o, set] = useState<Settings>(() => {
+      try { return {...initial, web:localStorage.getItem("studio.webSearch") !== "off"} }
+      catch { return initial }
+    }),
     [show, view] = useState(false),
     [busy, wait] = useState(false),
     [msg, notify] = useState(""),
@@ -105,6 +108,9 @@ export default function NewTask(p: Props) {
     else preview.current?.close()
   },[show]);
   function toggle(k: keyof Settings, v: unknown) {
+    if (k === "web") {
+      try { localStorage.setItem("studio.webSearch", v ? "on" : "off") } catch {}
+    }
     set((prev) => ({ ...prev, [k]: v }));
   }
   function buttons(

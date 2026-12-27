@@ -80,6 +80,7 @@ $exe = Join-Path $root 'Bridge Studio.exe'
 $names = @('binaries','README.md','Bridge Studio.exe')
 $installed=@()
 $backed=@()
+$exitCode=0
 if((Split-Path -LiteralPath $stage) -ne $root -or (Split-Path $stage -Leaf) -notlike '.studio-update-*'){exit 2}
 foreach($pidToWait in @($env:STUDIO_PARENT,$env:STUDIO_ENGINE)){
   $proc=Get-Process -Id ([int]$pidToWait) -ErrorAction SilentlyContinue
@@ -104,17 +105,21 @@ try {
     if($process.WaitForExit(3500)){throw "Startup failed"}
   }
 } catch {
-  $_.Exception.Message | Set-Content -LiteralPath (Join-Path $stage 'update-error.txt')
+  $failure=$_.Exception.Message
+  $exitCode=1
   foreach($n in $installed){Move-Item -LiteralPath (Join-Path $root $n) -Destination $source}
   foreach($n in $backed){Move-Item -LiteralPath (Join-Path $old $n) -Destination $root}
   if(!$env:STUDIO_SWAP_TEST){Start-Process -FilePath $exe -WorkingDirectory $root}
-  exit 1
+  # Reaching here means all original files are back. A failed rollback exits
+  # earlier under ErrorActionPreference=Stop, leaving previous/ for recovery.
+  $failure | Set-Content -LiteralPath (Join-Path $root 'update-error.txt') -ErrorAction SilentlyContinue
 }
 # Only remove this exact staging directory. Never sweep previous installations.
 if ((Test-Path -LiteralPath $stage) -and !(Get-Item -LiteralPath $stage -Force).LinkType) {
   $data = Get-ChildItem -LiteralPath $stage -Recurse -Force -ErrorAction Stop | Where-Object { $_.LinkType -or $_.Name -in @('Workspace','workspace.path','projects.sqlite3') } | Select-Object -First 1
   if (!$data) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
+exit $exitCode
 """
 def _plain(p):
     return re.sub(r"^\\\\\?\\", "", str(p))

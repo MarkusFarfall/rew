@@ -94,6 +94,27 @@ class Local(unittest.TestCase):
         self.assertEqual((self.root / "asset.png").read_bytes(), b"fixture")
         self.assertFalse((path.parent/"Workspace").exists())
 
+    def test_portable_restart_reuses_verified_package(self):
+        original = self.stage(True)
+        self.assertFalse(list(self.home.glob(".studio-update-*")))
+        again = updates.Updates(self.home,self.root)
+        with patch.object(updates,"fetch") as fetch:
+            again.worker("download",original.status())
+            fetch.assert_not_called()
+        self.assertEqual(again.status()["state"], "ready")
+        self.assertEqual(original.package,again.package)
+        target = again.install()
+        self.assertTrue(target.is_file())
+        self.assertFalse(original.package.exists())
+        self.assertEqual(len(list(self.home.glob(".studio-update-*"))),1)
+
+    def test_failed_portable_extraction_leaves_no_stage(self):
+        server=self.stage(True,True)
+        with self.assertRaises(ValueError):
+            server.install()
+        self.assertFalse(list(self.home.glob(".studio-update-*")))
+        self.assertEqual((self.root / "asset.png").read_bytes(), b"fixture")
+
     def test_changed_download(self):
         server = self.stage(False)
         server.package.write_bytes(b"changed")

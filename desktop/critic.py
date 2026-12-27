@@ -396,7 +396,27 @@ def _prompt(db, name, prefs, job, results, refs):
     return "\n".join(parts)
 
 
-def review(path, root, key, send=request, debounce=False):
+def notify_review(notify, name, state, count, note):
+    if not notify or (state == "skip" and note not in (
+        "Не хватает бюджета на проверку", "Нет сохранённого ключа Nyxos", "Подключите ключ группы в настройках API"
+    )):
+        return
+    event = {"pass":"critic_ok", "fix":"critic_fix"}.get(state,"critic_error")
+    hint = f"Кадров в проверке — {count}. Подробности в разделе «Диалог → Критик»."
+    if state == "skip":
+        hint = note
+    elif note.startswith("Модель не ответила вовремя"):
+        hint = "Истекло время ожидания. Списание возможно. Проверьте историю перед повтором."
+    elif state == "error":
+        hint = "Проверка прервана. Откройте «Диалог → Критик» для подробностей."
+    try:
+        notify(event, name, hint)
+    except Exception:
+        # A failed desktop notification must not change the committed result.
+        pass
+
+
+def review(path, root, key, send=request, debounce=False, notify=None):
     """Run the oldest ready check. One model call at most."""
     exch = Path(root).resolve() / "exchange"
     with connection(path) as db:
@@ -411,7 +431,10 @@ def review(path, root, key, send=request, debounce=False):
             return
         job_id, name, kind = job["id"], job["task"], job["trigger_kind"]
         prefs, _ = config(db, name)
-        db.execute("UPDATE critiques SET state='running' WHERE id=?", (job_id,))
+        started = time.monotonic()
+        model = prefs["model"]
+        db.execute("UPDATE critiques SET state='running',review_model=?,started_at=? WHERE id=?",
+                   (model, time.time(), job_id))
         results = frames_store.board(db, name) if kind == "manual" else frames_store.fresh(db, name)
         if kind == "manual":
             results.reverse()
@@ -428,12 +451,14 @@ def review(path, root, key, send=request, debounce=False):
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM critiques WHERE id=? AND state='running'", (job_id,)).fetchone():
                 return
+            if note.startswith("Модель не ответила вовремя"):
+                note += f". Кадров в запросе — {len(used)}"
             if state == "error" and cost:
-                note += ". Оплата не подтверждена, резерв сохранён. Повторите вручную."
+                note += ". Списание возможно. Резерв сохранён. Перед повтором проверьте расход в Nyxos."
             if skipped:
                 note = (note + " " if note else "") + "Не прочитаны: " + ", ".join(skipped)
             db.execute(
-                "UPDATE critiques SET state=?,answer=?,summary=?,note=?,cost=?,frames=? WHERE id=?",
+                "UPDATE critiques SET state=?,answer=?,summary=?,note=?,cost=?,frames=?,review_model=?,elapsed_ms=? WHERE id=?",
                 (
                     state,
                     answer,
@@ -441,6 +466,7 @@ def review(path, root, key, send=request, debounce=False):
                     note,
                     cost,
                     json.dumps([f["name"] for f in used], ensure_ascii=False),
+                    model, round((time.monotonic() - started) * 1000),
                     job_id,
                 ),
             )
@@ -461,6 +487,7 @@ def review(path, root, key, send=request, debounce=False):
                 release = current["auto_send"] and prefs["auto_send"] and current["mode"] != "off"
                 db.execute("UPDATE critiques SET sent=? WHERE id=?", (int(release), job_id))
                 journal.apply(db, name, job_id, kind, used, parsed, release)
+        notify_review(notify, name, state, len(used), note)
 
     try:
         if prefs["mode"] == "off":
@@ -504,6 +531,7 @@ def review(path, root, key, send=request, debounce=False):
             return finish("skip", "Не хватает бюджета на проверку")
         reserve = hold
         out = send(secret, body)
+        model = out.get("studio_model") or model
         answer = redact("\n".join(b["text"] for b in out["content"] if b.get("type") == "text")).strip()[:12000]
         usage = out.get("usage") or {}
         cost = reserve
@@ -541,7 +569,8 @@ def _status(db, name, prefs, key_error=""):
     if prefs["mode"] == "off":
         text = "Критик выключен"
     elif job and job["state"] == "running":
-        text = "Смотрит кадры…"
+        elapsed = max(0, int(time.time() - (job["started_at"] or job["created"])))
+        text = f"Ждём ответ Nyxos · {elapsed} с"
     elif job and job["trigger_kind"] == "image":
         text = f"Ждёт, пока агент закончит присылать превью ({QUIET} с тишины)"
     elif job:
@@ -653,6 +682,8 @@ def panel(path, q):
                     note=r["note"] or "",
                     cost=r["cost"] or 0,
                     created=r["created"],
+                    model=r["review_model"] or None,
+                    elapsedMs=r["elapsed_ms"],
                     frames=count,
                     names=names,
                     views=(parsed or {}).get("views", {}),
@@ -672,7 +703,7 @@ def panel(path, q):
         )
 
 
-def monitor(path, root, key):
+def monitor(path, root, key, notify=None):
     while True:
         time.sleep(1)
         try:
@@ -693,6 +724,8 @@ def monitor(path, root, key):
                     db.execute(
                         "UPDATE critic_frames SET checked=NULL WHERE task=? AND checked=?", (row["task"], row["id"])
                     )
-            review(path, root, key, debounce=True)
+            for row in stuck:
+                notify_review(notify, row["task"], "error", 0, "")
+            review(path, root, key, debounce=True, notify=notify)
         except Exception:
             time.sleep(4)
