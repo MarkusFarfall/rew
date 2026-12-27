@@ -10,8 +10,8 @@ from unittest.mock import Mock, patch
 import work, sessions, dialog
 
 sys.path.insert(0, str(Path(__file__).parent / "desktop"))
-from api_routes import Routes, GLM, GLM54, LUNA, HAIKU
-from companion import request
+from api_routes import Routes, GLM, HAIKU
+from companion import request, BeforeGeneration
 
 
 class Routing(unittest.TestCase):
@@ -21,7 +21,7 @@ class Routing(unittest.TestCase):
         self.path = Path(tmp.name)
         self.slots = {}
         self.send = Mock(return_value={"content":[]})
-        self.routes = Routes(self.path, self.vault, lambda k: {HAIKU, GLM if k.endswith("3") else GLM54}, self.send)
+        self.routes = Routes(self.path, self.vault, lambda k: {HAIKU, GLM if k.endswith("3") else "glm-5.3"}, self.send)
 
     def vault(self,q):
         g = q["slot"]
@@ -46,17 +46,59 @@ class Routing(unittest.TestCase):
 
     def test_isolation(self):
         self.connect()
-        for model,group in [(GLM,"v3"),(GLM54,"v2"),(HAIKU,"v2"),(LUNA,"v2")]:
+        for model,group in [(GLM,"v3"),(HAIKU,"v2")]:
             result=request(self.routes.for_model(model),dict(model=model))
             self.assertEqual(result["route"],group)
             self.assertEqual(self.send.call_args.args[0],self.slots[group])
-        self.routes.configure(dict(model=HAIKU,group="v3",backup=True))
+        with self.assertRaises(ValueError):
+            self.routes.configure(dict(model=HAIKU,group="v3",backup=True))
+        self.routes.configure(dict(backup=True))
         again=Routes(self.path,self.vault)
-        self.assertEqual(again.status()["routes"][HAIKU],["v3","v2"])
+        self.assertEqual(again.status()["routes"][HAIKU],["v2"])
         self.assertNotIn("mock-test",again.path.read_text("utf8"))
         pending=again.for_model(HAIKU)
         again.handle(dict(op="delete",slot="v2"))
-        with self.assertRaises(ValueError):pending(dict(model=HAIKU))
+        with self.assertRaises(BeforeGeneration):pending(dict(model=HAIKU))
+
+    def test_price_guard(self):
+        self.connect()
+        for model in ("glm-5.4","glm-5.3","gpt-6-luna"):
+            with self.assertRaises(ValueError):self.routes.for_model(model)
+        self.routes.configure(dict(backup=True))
+        self.routes.probe=lambda key:{HAIKU, GLM}
+        with self.assertRaises(BeforeGeneration):self.routes.for_model(HAIKU)(dict(model=HAIKU))
+        self.send.assert_not_called()
+        self.routes.handle(dict(op="delete",slot="v2"))
+        with self.assertRaises(ValueError):self.routes.for_model(HAIKU)
+        self.assertFalse(self.routes.status()["backup"])
+
+    def test_auto_slot(self):
+        self.assertEqual(self.routes.verify(dict(slot="auto",key="mock-test-key-v3"))["group"],"v3")
+        with self.assertRaises(ValueError):self.routes.verify(dict(slot="auto",key="mock-other-key-v3"))
+        self.assertEqual(self.slots["v3"],"mock-test-key-v3")
+        self.assertEqual(self.routes.verify(dict(slot="auto",key="mock-test-key-v2"))["group"],"v2")
+        self.routes.probe=lambda key:{HAIKU}
+        with self.assertRaises(ValueError):self.routes.for_model("glm-5.4")
+        with self.assertRaises(BeforeGeneration):self.routes.for_model(GLM)({"model":GLM})
+        self.send.assert_not_called()
+
+    def test_old_settings_cannot_enable_backup(self):
+        self.connect()
+        self.routes.path.write_text(json.dumps({HAIKU:"v3","backup":True}))
+        route=Routes(self.path,self.vault)
+        self.assertFalse(route.status()["backup"])
+        self.assertEqual(route.status()["routes"][HAIKU],["v2"])
+
+    def test_charge_uses_actual_model(self):
+        self.connect()
+        self.routes.configure(dict(backup=True))
+        self.send.side_effect=[urllib.error.HTTPError("",404,"",{},None),
+                               {"usage":dict(input_tokens=1000,output_tokens=200)}]
+        result=self.routes.for_model(HAIKU)(dict(model=HAIKU))
+        self.assertEqual(result["studio_cost"],250)
+        self.assertEqual(result["studio_model"],GLM)
+        self.assertEqual(self.send.call_args.args[1]["model"],GLM)
+        self.assertEqual(self.routes.status()["events"][0]["cost"],250)
 
     def test_reserve(self):
         self.connect()

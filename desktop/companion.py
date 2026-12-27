@@ -21,7 +21,13 @@ def redact(text):
 class Strict(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None
 
+class BeforeGeneration(Exception):
+    """No completion was submitted. Release any budget reserved for it."""
+
+
 def provider_error(exc):
+    if isinstance(exc, BeforeGeneration):
+        return str(exc)
     if isinstance(exc, UnsupportedClient):
         return "Nyxos не поддерживает клиент Studio на этом маршруте. Выберите другую модель. Списание возможно."
     code = getattr(exc,"code",None)
@@ -45,14 +51,12 @@ def provider_error(exc):
 
 
 GLM = "glm-5.3-flash"
-GLM54 = "glm-5.4"
-LUNA = "gpt-6-luna"
 
 HAIKU = "claude-haiku-5-5"
 
 def checked_model(model):
-    if model not in (HAIKU,GLM,GLM54,LUNA):
-        raise ValueError("Выберите доступную модель Nyxos")
+    if model not in (HAIKU,GLM):
+        raise ValueError("Выберите Haiku 5.5 или GLM 5.3 Flash")
     return model
 
 
@@ -61,10 +65,6 @@ def usage_cost(usage, model=HAIKU):
     def tokens(key):
         value = usage.get(key)
         return value if type(value) is int and value > 0 else 0
-    if model==GLM54:
-        return (1200*tokens("input_tokens")+4200*tokens("output_tokens")+999)//1000
-    if model==LUNA:
-        return (500*tokens("input_tokens")+2500*tokens("output_tokens")+999)//1000
     if model==GLM:
         return (150*tokens("input_tokens")+500*tokens("output_tokens")+999)//1000
     cache = usage.get("cache_creation")
@@ -105,7 +105,7 @@ def select_key(keys, model):
 def request(key,body):
     if callable(key):
         return key(body)
-    if checked_model(body["model"]) in (GLM,GLM54,LUNA):
+    if checked_model(body["model"]) == GLM:
         req=urllib.request.Request("https://api.nyxos.shop/v1/chat/completions",
             json.dumps(chat_payload(body)).encode(),
             {"Content-Type":"application/json","Authorization":"Bearer "+key})
@@ -176,6 +176,9 @@ class Companion:
             for table in ("companion","analyses"):
                 if "model" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN model TEXT NOT NULL DEFAULT '{HAIKU}'")
+            # Preserve historical costs and answers. Do not resume automation on another model.
+            db.execute("UPDATE companion SET auto=0,model=? WHERE model NOT IN (?,?)",
+                       (HAIKU,HAIKU,GLM))
         self.initialized=True
 
     def handle(self,q):
@@ -217,7 +220,7 @@ class Companion:
                     model=checked_model(prefs["model"])
                     body=dict(model=model,max_tokens=900,system=system,messages=[dict(role="user",content=blocks)])
                     # Conservative reservation in microdollars. No silent retries on uncertain billing.
-                    reserve=50+usage_cost(dict(input_tokens=len((text+system).encode())+(5000 if kind=="visual" else 0),output_tokens=body["max_tokens"]),model)
+                    reserve=50+usage_cost(dict(input_tokens=len((text+system).encode())+(5000 if kind=="visual" else 0),output_tokens=body["max_tokens"]),getattr(key,"reserve_model",model))
                     if db.execute("""UPDATE companion SET spent=spent+?,last_rev=CASE WHEN ? THEN ? ELSE last_rev END,last_at=? WHERE task=? AND spent+?<=budget""",
                         (reserve,kind=="summary",rev,time.time(),name,reserve)).rowcount!=1:
                         raise ValueError("Бюджет задачи исчерпан или недостаточен для резерва")
@@ -234,18 +237,19 @@ class Companion:
             result=self.send(key,body)
             answer=redact("\n".join(b["text"] for b in result["content"] if b.get("type")=="text")).strip()[:6000]
             if not answer:raise ValueError()
+            actual=result.get("studio_model",body["model"])
             u=result.get("usage") or {}
             cost=reserve
             if all(type(u.get(k)) is int and u[k]>=0 for k in ("input_tokens","output_tokens")):
-                cost=usage_cost(u,body["model"])
+                cost=usage_cost(u,actual)
             with connection(self.path) as db:
                 db.execute("UPDATE companion SET spent=spent+? WHERE task=?",(cost-reserve,name))
                 db.execute("INSERT INTO analyses(task,rev,kind,question,answer,cost,created,model) VALUES(?,?,?,?,?,?,?,?)",
-                    (name,rev,kind,redact(question),answer,cost,time.time(),body["model"]))
+                    (name,rev,kind,redact(question),answer,cost,time.time(),actual))
         except Exception as exc:
             with self.lock:
                 reason=provider_error(exc) or f"Нет ответа Nyxos ({getattr(exc,'code','сеть или формат')})."
-                rejected=getattr(exc,"code",None) in (401,402,403,404)
+                rejected=isinstance(exc,BeforeGeneration) or getattr(exc,"code",None) in (401,402,403,404)
                 self.errors[name]=reason+(" Резерв снят." if rejected else " Резерв сохранён.")+" Автосводки отключены."
             with connection(self.path) as db:
                 db.execute("UPDATE companion SET auto=0,spent=spent-? WHERE task=?",(reserve if rejected else 0,name))
@@ -255,6 +259,7 @@ class Companion:
     def tick(self):
         if not self.path.exists():return
         with self.lock:
+            self.init()
             with connection(self.path) as db:
                 if not db.execute("SELECT 1 FROM sqlite_master WHERE name='companion'").fetchone():return
                 rows=db.execute("""SELECT task FROM companion c WHERE auto=1 AND spent<budget AND last_at<?

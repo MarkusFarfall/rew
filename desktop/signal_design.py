@@ -3,7 +3,7 @@ import json
 import re
 import secrets
 import threading
-from companion import select_key, GLM54, checked_model, redact, request, provider_error
+from companion import select_key, GLM, checked_model, redact, request, provider_error
 
 WAVES = ("sine", "triangle", "square", "saw", "bell", "noise")
 
@@ -136,7 +136,7 @@ class Designer:
                 duration_ms = int(round(dur * 1000))
                 if len(self.items) >= 24:
                     raise ValueError("Удалите один из 24 сигналов")
-                model = checked_model(q.get("model", GLM54))
+                model = checked_model(q.get("model", GLM))
                 key = select_key(self.key, model)
                 if not key:
                     raise ValueError("Введите общий ключ Nyxos")
@@ -148,7 +148,7 @@ class Designer:
                 **self.status,
             )
 
-    def worker(self, prompt, key, duration_ms=1000, model=GLM54):
+    def worker(self, prompt, key, duration_ms=1000, model=GLM):
         try:
             seed = secrets.token_hex(4)
             body = dict(

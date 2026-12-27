@@ -399,7 +399,7 @@ export function Critic({
             ].map(([mode, name]) => (
               <button
                 key={mode}
-                disabled={busy}
+                disabled={busy || (!hasKey && mode!=="off")}
                 aria-pressed={p.mode === mode}
                 onClick={() => save({ mode })}
               >
@@ -420,13 +420,16 @@ export function Critic({
             <SlidersHorizontal />
           </button>
         </div>
-        {settings && (
-          <div className="cr-config">
+        <div className="cr-routing">
             <div className="model-field">
               Модель критика
               <ModelSwitch label="Модель критика" value={p.model || "claude-haiku-5-5"}
                 disabled={busy || status.busy} onChange={model => save({model})} />
             </div>
+          <ApiRoute model={p.model || "claude-haiku-5-5"}/>
+        </div>
+        {settings && (
+          <div className="cr-config">
             <label>
               Что оценивать
               <select
@@ -524,7 +527,6 @@ export function Critic({
             </span>
           </div>
         )}
-        {(settings || !off) && <ApiRoute model={p.model || "claude-haiku-5-5"}/>}
         {!off && exhausted && (
           <button onClick={() => adjust(true)}>
             Бюджет исчерпан · Настроить

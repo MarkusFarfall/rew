@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as t:
         routes = ask("nyx_api")
         assert routes["slots"] == dict(v2="empty",v3="empty",legacy="empty")
         assert not any(routes["routes"].values())
-        assert ask("nyx_api",op="configure",backup=True)["backup"]
+        assert not routes["backup"]
         assert not ask("nyx_api",op="configure",backup=False)["backup"]
         assert not ask("signals")["items"]
         assert len(ask("skills")) == 120

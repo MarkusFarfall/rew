@@ -14,7 +14,7 @@ from pathlib import Path
 
 import critic_frames as frames_store
 import critic_journal as journal
-from companion import select_key, GLM, GLM54, LUNA, HAIKU, usage_cost, connection, context, redact, request, provider_error
+from companion import select_key, GLM, BeforeGeneration, HAIKU, usage_cost, connection, context, redact, request, provider_error
 
 MODEL = HAIKU
 MODES = ("off", "manual", "auto")
@@ -75,6 +75,8 @@ def config(db, name):
     if prefs["mode"] in ("major", "all", "final"):
         # Settings of 5.2: whoever had switched photos off did not want automatic spending on them.
         prefs["mode"] = "manual" if stored.get("images") is False or stored.get("on_image") is False else "auto"
+    if prefs["model"] not in (MODEL,GLM):
+        prefs.update(model=MODEL, mode="off")
     if prefs["mode"] not in MODES:
         prefs["mode"] = "off"
     return prefs, row["spent"]
@@ -348,6 +350,8 @@ def parse(text, frame_count):
 
 def _failure(error):
     """(message for the user, whether Nyxos surely billed nothing)."""
+    if isinstance(error, BeforeGeneration):
+        return str(error), True
     if isinstance(error, urllib.error.HTTPError):
         code = error.code
         reason=provider_error(error)
@@ -485,7 +489,7 @@ def review(path, root, key, send=request, debounce=False):
         max_tokens = 1500 + 60 * len(used)
         body = dict(model=prefs["model"], max_tokens=max_tokens, system=SYSTEM, messages=[dict(role="user", content=blocks)])
         hold = 80 + usage_cost(dict(input_tokens=len((SYSTEM + text).encode()) + 5000*len(jpegs),
-                                     output_tokens=max_tokens),prefs["model"])
+                                     output_tokens=max_tokens),getattr(secret,"reserve_model",prefs["model"]))
         with connection(path) as db:
             db.execute("BEGIN IMMEDIATE")
             current, _ = config(db, name)
@@ -504,7 +508,7 @@ def review(path, root, key, send=request, debounce=False):
         usage = out.get("usage") or {}
         cost = reserve
         if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
-            cost = usage_cost(usage,prefs["model"])
+            cost = usage_cost(usage,out.get("studio_model",prefs["model"]))
         parsed = parse(answer, len(used))
         report = "" if parsed else "Ответ не по формату, агенту не передан."
         if parsed and len(used) > 1:
@@ -575,7 +579,7 @@ def panel(path, q):
             raw = q["prefs"]
             prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
             if (
-                prefs["model"] not in (MODEL,GLM,GLM54,LUNA)
+                prefs["model"] not in (MODEL,GLM)
                 or prefs["mode"] not in MODES
                 or prefs["role"] not in ROLES
                 or prefs["level"] not in LEVELS

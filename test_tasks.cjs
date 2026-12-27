@@ -168,7 +168,8 @@ async function testResponses() {
   let count = 0;
   const key = "test-secret-nyx-only";
   const run = (data) => {
-    global.fetch = async () => {
+    global.fetch = async (url) => {
+      if(url.endsWith("/models")) return Response.json({data:[{id:"claude-haiku-5-5"},{id:"glm-5.3"}]});
       count++;
       return new Response(JSON.stringify(data));
     };
@@ -210,6 +211,11 @@ async function testResponses() {
     run(msg(key)),
     (e) => !e.raw && !e.message.includes(key),
   );
+  global.fetch = async (url) => {
+    if(!url.endsWith("/models")) count++;
+    return Response.json({data:[{id:"claude-haiku-5-5"},{id:"glm-5.3-flash"}]});
+  };
+  await assert.rejects(ai.exports.analyze(s,"claude-haiku-5-5",key,new AbortController().signal),/AUTO-V2/);
   assert.equal(count, 9);
   console.log("9 Nyxos fixtures OK");
 }

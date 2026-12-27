@@ -6,6 +6,7 @@ import {
   sensitive,
   analyze,
   estimate,
+  groupFor,
   Model,
 } from "./nyx";
 import type { Spec } from "./tasks";
@@ -174,7 +175,7 @@ export function usePlanner(
             />
             {!!key && <button disabled={busy} onClick={()=>update("")}>Очистить</button>}
           </div>}
-          {!vault&&<p role="status">{notice || "Ключ только в памяти окна."}</p>}
+          {!vault&&<p role="status">{notice || "Нужен ключ AUTO-" + groupFor(choice).toUpperCase() + ". Хранится только в памяти окна."}</p>}
           <div className="nyx-key">
             <button
               className="nyx-run"

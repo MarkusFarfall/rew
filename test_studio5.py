@@ -23,12 +23,12 @@ class Studio5(unittest.TestCase):
             time.sleep(.02)
         self.fail("thread stalled")
     def test_model_and_rates(self):
-        from desktop.companion import HAIKU,GLM,GLM54,LUNA,chat_payload,check_client,UnsupportedClient
+        from desktop.companion import HAIKU,GLM,chat_payload,check_client,UnsupportedClient
         with self.assertRaises(UnsupportedClient):check_client("当前客户端不支持")
         self.assertEqual(self.query()["settings"]["model"],HAIKU)
         with self.assertRaises(ValueError):self.query(mode="model",model="unknown")
         expected=0
-        for model,cost in [(GLM,250),(GLM54,2040),(LUNA,1000),(HAIKU,200)]:
+        for model,cost in [(GLM,250),(HAIKU,200)]:
             self.query(mode="model",model=model)
             self.query(mode="ask",kind="ask",question="test")
             state=self.wait()
@@ -36,10 +36,19 @@ class Studio5(unittest.TestCase):
             self.assertEqual(state["settings"]["spent"],expected)
             self.assertEqual(state["history"][0]["model"],model)
             self.assertEqual(self.send.call_args.args[1]["model"],model)
-        data=chat_payload(dict(model=GLM54,system="s",messages=[dict(content="test")],max_tokens=10))
+        data=chat_payload(dict(model=GLM,system="s",messages=[dict(content="test")],max_tokens=10))
         self.assertEqual(data["messages"][1]["content"],[dict(type="text",text="test")])
-        self.assertEqual(data["model"],GLM54)
+        self.assertEqual(data["model"],GLM)
 
+    def test_obsolete_preference(self):
+        self.query()
+        with connection(self.path) as db:
+            db.execute("UPDATE companion SET model='glm-5.4',auto=1,spent=327")
+        self.ai=Companion(self.path,lambda:"fake",lambda:[],self.send)
+        self.ai.tick()
+        self.assertEqual(self.query()["settings"]["spent"],327)
+        self.assertFalse(self.query()["settings"]["auto"])
+        self.send.assert_not_called()
     def test_rejected_model_no_charge(self):
         from urllib.error import HTTPError
         self.send.side_effect=HTTPError("",404,"",{},None)

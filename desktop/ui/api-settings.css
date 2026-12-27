@@ -1,43 +1,72 @@
-.api-page {
-  display:grid;
-  gap:16px;
-  width:min(100%, 970px);
-  margin: 0 auto 36px;
-  line-height:1.5;
-  font-size:14px;
+.api-page{
+  display:grid;gap:16px;width:min(100%,960px);margin:8px auto 36px;
+  font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;
 }
-.api-page h2 {font-size:22px;margin:0 0 4px;letter-spacing:-.03em}
-.api-page p, .api-page small {margin:0;color:var(--muted);font-size:13px}
-.api-page .warn {color:var(--text)}
-.api-pair {display:grid;grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}
-.api-card {border:1px solid var(--border);border-radius:17px;padding:20px;background:var(--panel);min-width:0;display:flex;flex-direction:column;gap:12px}
-.api-card :is(header,footer,label),.api-model,.api-event,.api-route {
- display:flex;gap:9px;align-items:center;flex-wrap:wrap
+.api-page :is(h2,h3,p,small){margin:0}
+.api-page h2{font-size:24px;letter-spacing:-.035em;margin-bottom:4px}
+.api-page p,.api-page small{font-size:13px;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400}
+.api-page .warn{color:var(--text)}
+.api-heading,.api-top,.api-buttons,.api-form,.api-route,.cr-routing .model-field{
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px
 }
-.api-page .api-card header {
- position:static;min-height:0;height:auto;padding:0;background:none;border:0;justify-content:flex-start
+.api-heading,.api-top{justify-content:space-between}
+.api-heading>div{flex:1 1 400px}
+.api-connected,.api-group{padding:4px 9px;border-radius:7px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent);font-size:12px;font-weight:600}
+.api-page .api-card{
+  width:100%;margin:0;min-width:0;display:flex;flex-direction:column;
+  border:1px solid var(--border);background:var(--panel);gap:10px;
+  padding:20px 22px;border-radius:16px
 }
-.api-card header strong {font-size:16px}
-.api-card header svg,.api-card small[data-ready=true],.api-card label svg {color:var(--accent)}
-.api-card header small {margin-left:auto;border-radius:30px;padding:3px 10px;background:var(--bg);font-size:12px}
-.api-card form {display:grid;gap:14px;margin-top:auto}
-.api-card input[type=password]{width:100%;max-width:none;min-width:0}
-.api-card label {font-weight:550;cursor:pointer}
-.api-card label input {accent-color:var(--accent);margin:0}
-.api-card footer {margin-top:auto}
-.api-card button {min-height:34px;font-size:13px}
-.api-model,.api-event {border-top:1px solid var(--border);padding-top:12px;justify-content:space-between}
-.api-model small {display:block;margin-top:2px;font-size:12px}
-.api-model strong {font-size:13px;color:var(--muted)}
-.api-event span {margin-left:auto}
-.api-route {font-size:12px;color:var(--muted);font-weight:500;grid-column:1/-1}
-.api-route button,.newtask .api-route button {border:0;background:none;color:var(--accent);padding:3px 0;font-size:12px;min-height:24px}
-.api-route button:hover {text-decoration:underline}
+.api-pair{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.api-page .api-model{--tone:var(--accent);background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 5%,transparent),transparent 65%),var(--panel)}
+.api-model[data-slot=v3]{--tone:#8abafc}
+[data-theme=light] .api-model[data-slot=v3]{--tone:#2558ba}
+.api-page .api-model h3{font-size:21px;letter-spacing:-.025em;font-weight:650}
+.api-model .api-group{color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,transparent)}
+.api-top strong,.api-top small,.api-form label,.api-input,.api-rate{display:flex;align-items:center;gap:8px}
+.api-top strong{font-size:15px}
+.api-top strong svg,.api-top small[data-ready=true]{color:var(--accent)}
+.api-rate{justify-content:space-between;padding-top:10px;border-top:1px solid var(--border);font-size:13px}
+.api-rate b{color:var(--tone);font-size:15px}
+.api-card .api-buttons,.api-card .api-add{margin-top:auto}
+.api-model .api-buttons,.api-model .api-add{padding-top:6px}
+.api-buttons{gap:6px}
+.api-card .api-buttons button,.api-page button.api-add{min-height:34px;padding:7px 11px;font-size:13px}
+.api-buttons button[title="Удалить ключ"]{margin-left:auto;color:var(--muted)}
+.api-form label{font-size:13px;cursor:pointer}
+.api-form input[type=checkbox]{accent-color:var(--accent);margin:0}
+.api-input{flex:1 1 230px;position:relative}
+.api-input svg{position:absolute;left:12px;color:var(--muted)}
+.api-card .api-input input[type=password]{min-width:0;width:100%;max-width:none;padding:10px 12px 10px 37px;font-size:14px}
+.api-new .api-form{gap:16px}
+.api-new .api-form .api-buttons{margin:0}
+.api-reserve details{font-size:13px}
+.api-reserve summary{color:var(--accent);cursor:pointer}
+.api-reserve details p{margin-top:8px}
+.api-toggle{display:flex;cursor:pointer;position:relative}
+.api-page .api-toggle input[type=checkbox]{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer;z-index:1}
+.api-toggle span{display:block;padding:3px;width:41px;border-radius:20px;background:color-mix(in srgb,var(--muted) 38%,var(--panel))}
+.api-toggle span:before{content:"";display:block;width:17px;height:17px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003}
+.api-toggle input:checked+span{background:var(--accent)}
+.api-toggle input:checked+span:before{transform:translateX(18px);background:var(--bg)}
+.api-toggle input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+.api-toggle input:disabled+span{opacity:.45}
+.api-event{display:grid;grid-template-columns:72px 1.2fr 84px 1.4fr 108px;align-items:center;gap:8px;border-top:1px solid var(--border);padding-top:10px;font-size:13px}
+.api-event strong{text-align:right}
+.api-route{font-size:12px;color:var(--muted);font-weight:500;grid-column:1/-1}
+.api-route[data-connected=false] span{color:var(--text)}
+.api-route button,.newtask .api-route button{border:0;background:none;color:var(--accent);padding:3px 0;font-size:12px;min-height:24px}
+.api-route button:hover{text-decoration:underline}
+.cr-routing{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px}
 .pref-switch{flex-wrap:wrap}
-
-.api-page .api-card { width:100%;justify-self:stretch;margin:0 }
-.api-page .api-card header {width:100%;margin:0;justify-content:flex-start;gap:8px}
-.api-page .api-card small {text-transform:none;letter-spacing:normal;font-weight:500;font-size:12px;margin:0}
-.api-page .api-card header small {margin-left:auto}
-.api-page .api-card .api-model small {margin-top:3px}
-.api-card form input[type=password] {font-size:14px}
+@media(max-width:1050px){
+  .api-page .api-card{padding:16px}
+  .api-page .api-model h3{font-size:19px}
+  .api-page .api-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .api-card .api-buttons button{padding:6px 8px;font-size:12px}
+  .api-event{grid-template-columns:65px 1fr 75px 1fr 95px}
+}
+@media(max-width:780px){
+  .api-page .api-pair{grid-template-columns:1fr}
+  .api-event{display:flex;flex-wrap:wrap}
+}

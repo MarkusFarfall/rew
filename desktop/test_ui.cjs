@@ -50,8 +50,7 @@ async function check(browser) {
             : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт"}})}]}};
           if(q.op==="configure")window.configured=q;
           return {slots:{v2:"saved",v3:"session",legacy:"empty"},backup:!!window.configured?.backup,events:[],
-            routes:{"claude-haiku-5-5":["v2","v3"],"glm-5.3-flash":["v3"],"glm-5.4":["v2"],"gpt-6-luna":["v2","v3"]},
-            prefer:{"claude-haiku-5-5":"v2","glm-5.3-flash":"v3","glm-5.4":"v2","gpt-6-luna":"v2"}};
+            routes:{"claude-haiku-5-5":["v2"],"glm-5.3-flash":["v3"]}};
         }
         case "find_history": return [{path:"D:/Old/Workspace",count:2,title:"Восстановление",modified:1700000000000}];
         case "skills": return ["unity-ui","blender-camera-framing"];
@@ -88,6 +87,7 @@ async function check(browser) {
   assert.equal(requests.length,0);
   await click("Настроить API ↗",page.locator(".nt-planner"));
   await page.locator(".api-page").waitFor();
+  assert(!/GLM 5\.4|GPT-6 Luna|GLM 5\.3(?! Flash)/.test(await page.locator(".api-page").innerText()));
   await page.getByLabel("Умный резерв").check();
   await page.waitForFunction(()=>window.configured?.backup);
   await click("Заменить",page.locator(".api-pair section").first());

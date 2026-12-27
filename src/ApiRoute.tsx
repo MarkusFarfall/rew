@@ -1,13 +1,12 @@
 import { createContext, useContext } from "react";
-import type { Model } from "./nyx";
+import {altModel, groupFor, models, type Model} from "./nyx";
 
 export type Group = "v2" | "v3" | "legacy";
 export type ApiState = {
   slots: Record<Group, "empty" | "saved" | "session">;
   routes: Record<Model, Group[]>;
   backup: boolean;
-  prefer: Record<Model, Group>;
-  events: {model: Model; group: Group; state: string; retry: boolean; at: number}[];
+  events: {model: Model; group: Group; state: string; retry: boolean; at: number; cost?: number | null}[];
 };
 export const groupTitle = (g:Group) => g === "legacy" ? "Прежний ключ" : "AUTO-" + g.toUpperCase();
 export const ApiContext = createContext<{ state?:ApiState; open:()=>void } | null>(null);
@@ -19,9 +18,13 @@ export const useRoute = (model: Model | "local") => {
 export function ApiRoute({model}:{model:Model}) {
   const api=useContext(ApiContext);
   if(!api)return null;
-  const groups=api.state?.routes?.[model] || [];
-  return <div className="api-route">
-    <span>{groups.length ? groupTitle(groups[0]) + (api.state?.backup && groups.length>1 ? " · резерв "+groupTitle(groups[1]) : "") : "Подключите ключ или выберите другую модель"}</span>
+  const enabled=api.state?.routes?.[model]?.length;
+  const alternate=altModel(model);
+  const legacy=api.state?.slots?.legacy && api.state.slots.legacy!=="empty";
+  return <div className="api-route" data-connected={!!enabled}>
+    <span>{enabled
+      ? groupTitle(groupFor(model)) + (api.state?.backup && api.state.routes[alternate]?.length ? " · резерв "+models[alternate].title : " · ключ подключён")
+      : legacy ? "Сначала определите группу прежнего ключа" : "Для этой модели нужен ключ "+groupTitle(groupFor(model))}</span>
     <button type="button" onClick={api.open}>Настроить API ↗</button>
   </div>;
 }

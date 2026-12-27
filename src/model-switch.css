@@ -61,3 +61,6 @@ div.model-switch[role=group] button:focus-visible {
     font-size: 12px;
   }
 }
+
+.model-switch button[data-missing=true][aria-pressed=false] svg { visibility:visible; opacity:.7 }
+div.model-switch[role=group] button[data-missing=true][aria-pressed] { color:var(--muted) }

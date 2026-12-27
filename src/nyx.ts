@@ -4,10 +4,12 @@ import type { Spec } from "./tasks";
 export const models = {
   "claude-haiku-5-5": { title: "Haiku 5.5", input: 0.1, output: 0.5 },
   "glm-5.3-flash": { title: "GLM 5.3 Flash", input: 0.15, output: 0.5 },
-  "glm-5.4": { title: "GLM 5.4", input: 1.2, output: 4.2 },
-  "gpt-6-luna": { title: "GPT-6 Luna", input: 0.5, output: 2.5 },
 };
 export type Model = keyof typeof models;
+export const groupFor = (model: Model) => model === "glm-5.3-flash" ? "v3" : "v2";
+export const altModel = (model: Model): Model => model === "glm-5.3-flash" ? "claude-haiku-5-5" : "glm-5.3-flash";
+export const historyTitle = (id: string) => id === "glm-5.4" ? "GLM 5.4" : id === "gpt-6-luna" ? "GPT-6 Luna" : models[id as Model]?.title || "Ранняя версия";
+
 export function cost(model: Model, input: number, output: number) {
   return (input * models[model].input + output * models[model].output) / 1e6;
 }
@@ -220,10 +222,21 @@ export async function analyze(
     (!!key && s.task.includes(key))
   )
     throw Error("Уберите ключи и подключение из текста задания.");
+  if (!Object.prototype.hasOwnProperty.call(models,model)) throw Error("Выберите доступную модель.");
   let data;
   if (studio) {
     data = await studio(requestFor(s,model,context));
   } else {
+  // Web planner: Studio does its own group check in the private engine.
+  const catalog = await fetch("https://api.nyxos.shop/v1/models", {
+    headers: {Authorization:"Bearer "+key}, credentials:"omit", redirect:"error", referrerPolicy:"no-referrer", signal,
+  }).catch(()=>null);
+  if (!catalog?.ok) throw Error("Не удалось проверить группу ключа. Подбор не запущен.");
+  const list = (await catalog.json().catch(()=>null))?.data;
+  const ids = new Set(Array.isArray(list) ? list.map(item=>item.id) : []);
+  const v2 = ids.has("glm-5.3") || ids.has("glm-5.4"), v3 = ids.has("glm-5.3-flash");
+  if (!ids.has(model) || v2===v3 || (groupFor(model)==="v2")!==v2)
+    throw Error("Для "+models[model].title+" нужен ключ AUTO-"+groupFor(model).toUpperCase()+". Подбор не запущен.");
   let response: Response;
   try {
     const chat = model !== "claude-haiku-5-5";
@@ -296,12 +309,14 @@ export async function analyze(
   const usage = data.usage ?? {};
   const i = usage.input_tokens ?? usage.prompt_tokens,
     o = usage.output_tokens ?? usage.completion_tokens;
-  const bill =
+  const actual:Model = studio && data.studio_model===altModel(model) ? altModel(model) : model;
+  const bill = studio && Number.isSafeInteger(data.studio_cost) ? data.studio_cost / 1e6 :
     Number.isSafeInteger(i) && i >= 0 && Number.isSafeInteger(o) && o >= 0
-      ? cost(model, i, o)
+      ? cost(actual, i, o)
       : undefined;
   const warning = capped ? "Модель достигла лимита ответа. " : "";
   const notes: string[] = warning ? [warning] : [];
+  if(actual!==model) notes.push("Подбор выполнила резервная модель "+models[actual].title+".");
   if (sensitive(raw) || (!!key && raw.includes(key)))
     throw new PlannerError("Ответ скрыт из-за возможного секрета.");
   try {

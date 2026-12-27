@@ -36,18 +36,16 @@ export function Alerts({ model, feed, open }: Props) {
   const [soundModel, selectModel] = useState<Model>(() => {
     try {
       const id = localStorage.getItem("studio.signal.model");
-      if (id === "claude-haiku-5-5" || id === "glm-5.3-flash" || id === "gpt-6-luna") return id;
+      if (id === "claude-haiku-5-5" || id === "glm-5.3-flash") return id;
     } catch { /* storage may be unavailable */ }
-    return "glm-5.4";
+    return "glm-5.3-flash";
   });
   const hasKey=useRoute(soundModel);
-  const hasFlash=useRoute("glm-5.3-flash");
+  const hasHaiku=useRoute("claude-haiku-5-5");
   useEffect(()=>{
-    try{
-      if(!working && !hasKey && hasFlash && !localStorage.getItem("studio.signal.model"))
-        selectModel("glm-5.3-flash");
-    }catch{ /* session selection remains manual */ }
-  },[hasKey,hasFlash,working]);
+    if(!working && soundModel==="glm-5.3-flash" && !hasKey && hasHaiku)
+      selectModel("claude-haiku-5-5");
+  },[hasKey,hasHaiku,working,soundModel]);
   const words = prompt.trim().split(/\s+/).filter(Boolean).length;
   const parsedDuration = Number(duration.replace(",", "."));
   const validDuration =

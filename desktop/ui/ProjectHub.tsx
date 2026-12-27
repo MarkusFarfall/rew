@@ -1,6 +1,6 @@
 import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
-import { models, type Model } from "../../src/nyx";
+import { models, historyTitle, type Model } from "../../src/nyx";
 import {Resume} from "./Resume"
 import { useState, useEffect } from "react";
 import {
@@ -395,7 +395,7 @@ export function ProjectHub({
           {state?.history.map((x) => (
             <section className="hub-card" key={x.id}>
               <small>
-                {names[x.kind]} · {models[x.model || "claude-haiku-5-5"].title} · версия {x.rev} ·{" "}
+                {names[x.kind]} · {historyTitle(x.model)} · версия {x.rev} ·{" "}
                 {new Date(x.created * 1000).toLocaleString("ru")} ·{" "}
                 {money(x.cost)}
               </small>

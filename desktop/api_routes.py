@@ -6,12 +6,20 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from companion import HAIKU, GLM, GLM54, LUNA, Strict, request, provider_error
+from companion import HAIKU, GLM, usage_cost, BeforeGeneration, Strict, request, provider_error
 
 GROUPS = ("v2", "v3")
-DEFAULTS = {HAIKU: "v2", LUNA: "v2", GLM54: "v2", GLM: "v3"}
-MODELS = tuple(DEFAULTS)
-KNOWN = {"v2": (HAIKU, GLM54, LUNA), "v3": (HAIKU, GLM, LUNA)}
+ROUTE = {HAIKU: "v2", GLM: "v3"}
+MODELS = tuple(ROUTE)
+
+
+def identify(ids):
+    # Having Haiku in the catalog does not distinguish AUTO-V2 from AUTO-V3.
+    v2 = bool({"glm-5.3", "glm-5.4"} & ids)
+    v3 = GLM in ids
+    if v2 == v3 or (v2 and HAIKU not in ids):
+        raise ValueError("Не удалось однозначно определить группу по каталогу Nyxos. Ключ не изменён.")
+    return "v2" if v2 else "v3"
 
 
 def catalog(key):
@@ -46,12 +54,8 @@ class Routes:
                 prefs = {}
         except (OSError, ValueError):
             prefs = {}
-        self.backup = prefs.get("backup") is True
-        self.prefer = {m: g for m, g in DEFAULTS.items()}
-        for model in MODELS:
-            g = prefs.get(model)
-            if g in GROUPS and model in KNOWN[g]:
-                self.prefer[model] = g
+        # 5.4.0 consent was for the same model only. Cross-model fallback needs a new opt-in.
+        self.backup = prefs.get("economy_backup") is True
 
     def _slot(self, slot):
         return self.vault(dict(action="nyx_read", slot=slot))
@@ -62,95 +66,106 @@ class Routes:
     def _options(self, model):
         if model not in MODELS:
             raise ValueError("Неизвестная модель")
-        order = sorted(GROUPS, key=lambda g: g != self.prefer[model])
-        groups = [g for g in order if self._state(g) != "empty"]
-        if not groups and self._state("legacy") != "empty":
-            return ["legacy"]
-        return [g for g in groups if model in KNOWN[g]]
+        group = ROUTE[model]
+        return [group] if self._state(group) != "empty" else []
 
     def status(self):
         with self.lock:
             return dict(slots={g: self._state(g) for g in (*GROUPS, "legacy")},
-                        prefer=self.prefer.copy(), backup=self.backup,
+                        backup=self.backup,
                         routes={m: self._options(m) for m in MODELS}, events=list(self.events))
 
     def for_model(self, model):
         with self.lock:
-            opts = self._options(model)
-            if not opts:
+            if not self._options(model):
                 raise ValueError("Нет ключа для этой модели. Откройте «Настройки → API и модели».")
             gen = self.generation
-            opts = opts[:2 if self.backup else 1]
+            choices = [model]
+            other = GLM if model == HAIKU else HAIKU
+            if self.backup and self._options(other):
+                choices.append(other)
 
         def run(body):
             if body.get("model") != model:
-                raise ValueError("Модель изменилась")
-            for i, group in enumerate(opts):
+                raise BeforeGeneration("Модель изменилась")
+            for i, actual in enumerate(choices):
+                group = ROUTE[actual]
                 with self.lock:
                     if self.generation != gen:
-                        raise ValueError("Настройки API изменились")
+                        raise BeforeGeneration("Настройки API изменились")
                     token = self._slot(group)
-                    if not token:
-                        raise ValueError("Нет ключа для модели")
+                if not token:
+                    raise BeforeGeneration("Нет ключа для модели")
+                # Check account membership outside the IPC lock, including after a provider-side group change.
                 try:
-                    data = self.send(token, body)
+                    detected = identify(self.probe(token))
+                except Exception as exc:
+                    self.log(actual,group,"preflight",i)
+                    raise BeforeGeneration(provider_error(exc) or "Не удалось проверить группу Nyxos. Генерация не запущена.") from None
+                if detected != group:
+                    self.log(actual,group,"mismatch",i)
+                    raise BeforeGeneration("Ключ сменил группу. Проверьте ключи в настройках API.")
+                with self.lock:
+                    if self.generation != gen:
+                        raise BeforeGeneration("Настройки API изменились")
+                try:
+                    data = self.send(token, dict(body, model=actual))
                 except urllib.error.HTTPError as exc:
-                    if i + 1 >= len(opts) or not rejected(exc):
-                        self.log(model, group, str(exc.code), i)
+                    if i + 1 >= len(choices) or not rejected(exc):
+                        self.log(actual, group, str(exc.code), i)
                         raise
-                    self.log(model, group, "reserve", i)
+                    self.log(actual, group, "reserve", i)
                     continue
                 except Exception:
-                    self.log(model, group, "error", i)
+                    self.log(actual, group, "error", i)
                     raise
-                self.log(model, group, "ok", i)
-                data["route"] = group
-                return data
+                usage = data.get("usage") or {}
+                cost = None
+                if all(type(usage.get(k)) is int and usage[k]>=0 for k in ("input_tokens","output_tokens")):
+                    cost = usage_cost(usage,actual)
+                self.log(actual, group, "ok", i, cost)
+                return dict(data,route=group,studio_model=actual,studio_cost=cost)
+        run.reserve_model = GLM if GLM in choices else HAIKU
         return run
 
-    def log(self, model, group, state, retry):
+    def log(self, model, group, state, retry, cost=None):
         with self.lock:
-            self.events.insert(0, dict(model=model, group=group, state=state,
+            self.events.insert(0, dict(model=model, group=group, state=state, cost=cost,
                                       retry=bool(retry), at=time.time()))
-            del self.events[8:]
+            del self.events[12:]
 
     def configure(self, q):
         with self.lock:
-            pref = self.prefer.copy()
-            if "model" in q:
-                model, group = q["model"], q.get("group")
-                if group not in GROUPS or model not in KNOWN[group]:
-                    raise ValueError("Выберите доступную группу")
-                pref[model] = group
+            if "model" in q or "group" in q:
+                raise ValueError("Группа закреплена за каждой моделью.")
             backup = q.get("backup", self.backup) is True
+            if backup and not all(self._options(m) for m in MODELS):
+                raise ValueError("Сначала подключите обе группы")
             self.path.parent.mkdir(exist_ok=True, parents=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(dict(pref, backup=backup)), "utf8")
+            tmp.write_text(json.dumps(dict(economy_backup=backup)), "utf8")
             tmp.replace(self.path)
-            self.prefer, self.backup = pref, backup
+            self.backup = backup
             self.generation += 1
             return self.status()
 
     def verify(self, q):
         slot = q.get("slot")
         with self.lock:
-            if slot not in (*GROUPS, "legacy"):
+            if slot not in (*GROUPS, "legacy", "auto"):
                 raise ValueError("Укажите группу")
-            key = q.get("key", "").strip() or self._slot(slot)
+            key = q.get("key", "").strip() or (self._slot(slot) if slot!="auto" else "")
             if not re.fullmatch(r"[!-~]{12,512}", key) or "://" in key:
                 raise ValueError("Проверьте формат ключа")
             gen = self.generation
         ids = self.probe(key)
-        v2, v3 = GLM54 in ids, GLM in ids
-        if v2 == v3:
-            raise ValueError("Не удалось однозначно определить группу по каталогу Nyxos. Ключ не изменён.")
-        group = "v2" if v2 else "v3"
-        if group != slot and slot != "legacy":
+        group = identify(ids)
+        if group != slot and slot not in ("legacy","auto"):
             raise ValueError("Этот ключ относится к AUTO-" + group.upper() + ". Используйте соответствующую карточку.")
         with self.lock:
             if gen != self.generation:
                 raise ValueError("Настройки изменились. Проверьте группу снова.")
-            if slot == "legacy" and self._state(group) != "empty":
+            if slot in ("legacy","auto") and self._state(group) != "empty":
                 raise ValueError("Для этой группы уже есть ключ. Замена доступна в её карточке.")
             if any(self._slot(g) == key for g in GROUPS if g != group):
                 raise ValueError("Этот ключ уже используется в другой группе")
@@ -160,7 +175,7 @@ class Routes:
                 self.generation += 1
                 if slot == "legacy":
                     self.vault(dict(action="nyx_delete", slot=slot))
-            return dict(group=group, count=len(ids), models=[m for m in MODELS if m in ids])
+            return dict(group=group, count=len(ids), models=[m for m in MODELS if ROUTE[m]==group])
 
     def plan(self, body):
         model = body.get("model")
@@ -175,7 +190,7 @@ class Routes:
                     if token and token in payload:
                         raise ValueError("Уберите ключ из текста задания")
         result = self.for_model(model)(body)
-        return {k: result.get(k) for k in ("content", "usage", "route", "stop_reason")}
+        return {k: result.get(k) for k in ("content", "usage", "route", "stop_reason", "studio_model", "studio_cost")}
 
     def handle(self, q):
         op = q.get("op", "status")
@@ -187,6 +202,8 @@ class Routes:
             if op == "delete":
                 if q.get("slot") not in (*GROUPS, "legacy"):
                     raise ValueError("Укажите группу")
+                if self.backup and q["slot"] in GROUPS:
+                    self.configure({"backup":False})
                 self.vault(dict(action="nyx_delete", slot=q["slot"]))
                 self.generation += 1
                 return self.status()
