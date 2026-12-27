@@ -5,8 +5,8 @@ import secrets
 import threading
 import time
 import urllib.error
-import urllib.request
-from companion import HAIKU, GLM, usage_cost, BeforeGeneration, Strict, request, provider_error
+import nyx_network
+from companion import HAIKU, GLM, usage_cost, BeforeGeneration, request, provider_error
 
 GROUPS = ("v2", "v3")
 ROUTE = {HAIKU: "v2", GLM: "v3"}
@@ -23,10 +23,7 @@ def identify(ids):
 
 
 def catalog(key):
-    req = urllib.request.Request("https://api.nyxos.shop/v1/models",
-                                 headers={"Authorization": "Bearer " + key})
-    with urllib.request.build_opener(Strict).open(req, timeout=12) as r:
-        return {item["id"] for item in json.loads(r.read(1000000))["data"]}
+    return nyx_network.models(key)
 
 
 def rejected(error):
@@ -58,7 +55,11 @@ class Routes:
         self.backup = prefs.get("economy_backup") is True
 
     def _slot(self, slot):
-        return self.vault(dict(action="nyx_read", slot=slot))
+        try:
+            return self.vault(dict(action="nyx_read", slot=slot))
+        except (OSError, ValueError):
+            name = "из прошлой версии" if slot=="legacy" else "AUTO-"+slot.upper()
+            raise BeforeGeneration(f"Windows не смогла прочитать ключ {name}. Замените его на этом ПК или удалите неиспользуемый ключ в настройках.") from None
 
     def _state(self, slot):
         return self.vault(dict(action="nyx_status", slot=slot))
@@ -167,7 +168,7 @@ class Routes:
                 raise ValueError("Настройки изменились. Проверьте группу снова.")
             if slot in ("legacy","auto") and self._state(group) != "empty":
                 raise ValueError("Для этой группы уже есть ключ. Замена доступна в её карточке.")
-            if any(self._slot(g) == key for g in GROUPS if g != group):
+            if any(self._state(g)!="empty" and self._slot(g) == key for g in GROUPS if g != group):
                 raise ValueError("Этот ключ уже используется в другой группе")
             if slot == "legacy" or q.get("key") or q.get("persist"):
                 save = self._state(slot) == "saved" if slot == "legacy" else q.get("save", True)
@@ -214,7 +215,7 @@ class Routes:
                 if job.get("busy"):
                     return dict(busy=True)
                 return self.jobs.pop(q["ticket"])
-            if op not in ("verify", "plan"):
+            if op not in ("verify", "plan","diagnose"):
                 raise ValueError("Неизвестное действие")
             now = time.monotonic()
             self.jobs = {k: v for k, v in self.jobs.items() if now-v["at"] < 180}
@@ -224,13 +225,20 @@ class Routes:
             self.jobs[ticket] = dict(at=now, busy=True, op=op)
         def worker():
             try:
-                data = self.verify(q) if op == "verify" else self.plan(q["body"])
+                if op == "diagnose":
+                    data = nyx_network.diagnose()
+                else:
+                    data = self.verify(q) if op == "verify" else self.plan(q["body"])
                 result = dict(data=data)
             except Exception as exc:
                 reason = provider_error(exc) or ("Проверьте подключение к Nyxos." if op == "verify"
                     else "Не удалось получить план. Списание возможно. Проверьте историю API.")
                 if type(exc) is ValueError and str(exc).startswith(("Этот ключ","Для этой","Не удалось однозначно","Настройки изменились","Проверьте формат","Нет ключа","Уберите ключ")):
                     reason = str(exc)
+                if op=="verify" and isinstance(exc,OSError) and not isinstance(exc,urllib.error.URLError):
+                    reason="Windows не смогла прочитать или сохранить ключ. Проверьте права на папку Studio или отключите «Запомнить в Windows»."
+                if type(exc) is ValueError and str(exc)=="Windows не смогла обработать ключ Nyxos":
+                    reason="Windows не расшифровала старый ключ. Замените его на этом ПК или введите на время сеанса."
                 result = dict(error=reason)
             with self.lock:
                 self.jobs[ticket] = dict(at=now, **result)

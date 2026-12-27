@@ -24,13 +24,17 @@ export function useAccounts(active:boolean){
     try {
       let res=await call("nyx_api",{op,...fields});
       if(res.ticket){
-        const ticket=res.ticket, end=Date.now()+25000;
+        const ticket=res.ticket, end=Date.now()+60000;
         do{
           await new Promise(r=>setTimeout(r,350));
           res=await call("nyx_api",{op:"poll",ticket});
           if(Date.now()>end)throw Error("Проверка заняла слишком долго. Обновите страницу настроек.");
         }while(res.busy);
         if(res.error)throw res.error;
+        if(op==="diagnose"){
+          note(old=>({...old,diagnose:res.data.report}));
+          return true;
+        }
         const {group}=res.data;
         note(old=>({...old,[group]:"Группа подтверждена"}));
       }
@@ -124,6 +128,10 @@ export function ApiSettings({api}:{api:Accounts}){
         {forget&&<button onClick={()=>confirm(false)}>Отмена</button>}</div>
     </section>}
     {error&&<p role="alert" className="warn">{error}</p>}
+    <div className="api-buttons">
+      <button disabled={!!busy} onClick={()=>act("diagnose")}><RefreshCw size={14}/>{busy==="diagnose"?"Проверяю сеть…":"Проверить сеть без ключа"}</button>
+      <small role="status">{api.notes.diagnose||"Без генерации и списаний"}</small>
+    </div>
     {count<2&&<section className="api-card api-new">
       <strong>{count?"Подключить вторую группу":"Подключение API"}</strong>
       <p>Studio определит группу без платной генерации. Достаточно одного ключа.</p>

@@ -44,6 +44,8 @@ async function check(browser) {
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
         case "updates": return {portable:true,state:"current"};
         case "nyx_api": {
+          if(q.op==="diagnose")return {ticket:"probe"};
+          if(q.op==="poll"&&q.ticket==="probe")return {data:{report:"Windows — Доступен (401 без ключа)"}};
           if(q.op==="plan"){window.plan=q.body;return {ticket:"ticket"}}
           if(q.op==="poll")return window.plan.model==="claude-haiku-5-5"
             ? {error:"Nyxos не может направить запрос к модели (HTTP 403)."}
@@ -107,6 +109,8 @@ async function check(browser) {
   assert(!/GLM 5\.4|GPT-6 Luna|GLM 5\.3(?! Flash)/.test(await page.locator(".api-page").innerText()));
   await page.getByLabel("Умный резерв").check();
   await page.waitForFunction(()=>window.configured?.backup);
+  await click("Проверить сеть без ключа");
+  await page.getByText("Windows — Доступен (401 без ключа)").waitFor();
   await click("Заменить",page.locator(".api-pair section").first());
   await page.getByLabel("Ключ AUTO-V2",{exact:true}).fill("placeholder-test-only");
   await click("Отмена",page.locator(".api-pair section").first());
