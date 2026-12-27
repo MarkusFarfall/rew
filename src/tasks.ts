@@ -173,8 +173,8 @@ export function brief(
           : "Проверь результат в редакторе по задаче. Для визуальной работы осмотри нужные ракурсы, для интерактива проверь поведение в разрешённом режиме, после переноса сверь масштаб и ссылки. Исправь подтверждённые дефекты и проверь повторно. Успешного вызова команды недостаточно.",
       ].join("\n");
   const bootstrap = en
-    ? "Use attached mcp-agent-v12.2.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
-    : "Возьми приложенный mcp-agent-v12.2.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
+    ? "Use attached mcp-agent-v12.3.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
+    : "Возьми приложенный mcp-agent-v12.3.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
   const session = en ? "Before edits run" : "До правок выполни";
   const note = history
     ? en

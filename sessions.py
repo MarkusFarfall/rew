@@ -125,6 +125,9 @@ def handoff(db,name):
         import critic
         import task_review
         memory["continuity"]=task_review.inspect(db,name,json.loads(latest(db,name)["body"]))
+        saved=json.loads(latest(db,name)["body"])
+        if saved.get("visual_set"):
+            memory["previous_coverage"]=critic.coverage(db,name,saved)
         remarks=critic.memory(db,name)
         if remarks:memory["critic"]=remarks
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
@@ -206,6 +209,13 @@ def dispatch(db, name, q):
         require(data["state"] != "done", "completed task: create a follow-up instead")
         db.execute("INSERT INTO runs VALUES(?,?,?)", (run, name, time.time_ns()))
         data["state"] = "active"
+        data.pop("visual_set",None)
+        data.pop("finish_reason",None)
+        data["visual_boundary"]=row["rev"]+1
+        if STUDIO_APPROVAL and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+            import critic
+            critic.journal.ensure(db)
+            db.execute("UPDATE critiques SET state='skip',note='Сессия сменилась' WHERE task=? AND state='pending' AND trigger_kind!='manual'",(name,))
     else:
         current = db.execute(
             "SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1", (name,)
@@ -266,6 +276,12 @@ def dispatch(db, name, q):
             require(isinstance(plan,list) and len(plan)<=50 and all(isinstance(item,dict) and
                 isinstance(item.get("text"),str) and item["text"].strip() and item.get("state") in ("todo","doing","done","blocked")
                 for item in plan),"plan must be a list of {text,state:todo|doing|done|blocked}")
+        if op in ("finish","block"):
+            reason=update.get("finish_reason") or (update["next"] if op=="block" else update["verified"])
+            require(isinstance(reason,str),"finish_reason must be text")
+            data["finish_reason"]=reason[:600]
+        else:
+            data.pop("finish_reason",None)
         data["last_update"] = q.get("update")
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
         if STUDIO_APPROVAL and op in ("finish","block"):
@@ -276,7 +292,14 @@ def dispatch(db, name, q):
     if STUDIO_APPROVAL and op in ("mark","finish"):
         import critic
         data.pop("review_frames", None)
-        if isinstance(update.get("review_frames"),list):data["review_frames"]=update["review_frames"][:60]
+        if isinstance(update.get("review_frames"),list):
+            data["review_frames"]=update["review_frames"][:60]
+            total=update.get("review_total")
+            if type(total)==int and 0<total<=10000:
+                data["review_total"]=total
+        if update.get("critic_disputes"):
+            critic.journal.ensure(db)
+            critic.journal.object_to(db,name,update["critic_disputes"])
         review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
     body = json.dumps(data)
     require(len(body) < 200000, "shorten progress")
@@ -287,6 +310,9 @@ def dispatch(db, name, q):
     result=overview(db, name, run if op in ("begin", "resume") else None)
     if STUDIO_APPROVAL and op in ("mark","finish","block"):
         import task_review
+        if data.get("visual_set"):
+            import critic
+            result["coverage"]=critic.coverage(db,name,data)
         guidance=task_review.advice(task_review.inspect(db,name,data),op!="mark")
         if guidance:
             result["checklist_review"]=guidance
@@ -430,7 +456,12 @@ def cli(args, path, send, read):
     if q["op"] in ("mark","finish","block"):
         data = response["data"]
         guidance = response.get("checklist_review")
+        scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if scope:
+            response["coverage_at_checkpoint"]=scope
+            if scope["matching"]<scope["expected"]:
+                response["review_gap"]="Incomplete current frame set. Submit missing authorized final frames or explain omissions. Never claim full review."
         if guidance:
             response["checklist_review"]=guidance
         if response["state"] == "active":

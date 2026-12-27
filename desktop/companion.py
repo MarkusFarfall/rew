@@ -143,7 +143,7 @@ def request(key,body):
                 raise ModelResponseError("Провайдер отфильтровал ответ модели")
             raise ModelResponseError("Nyxos вернул пустой ответ модели")
         check_client(text)
-        return {"content":[{"type":"text","text":text}],
+        return {"content":[{"type":"text","text":text}],"stop_reason":choice.get("finish_reason"),
                 "usage":{"input_tokens":usage.get("prompt_tokens"),"output_tokens":usage.get("completion_tokens")}}
     req=urllib.request.Request("https://api.nyxos.shop/v1/messages",json.dumps(body).encode(),
         {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"})

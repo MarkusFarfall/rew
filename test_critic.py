@@ -588,6 +588,95 @@ class LargeReviews(Base):
         self.assertNotIn("close_request",data)
         self.assertTrue(data["continued_after_finish"])
 
+    def test_stage_scoped_auto_and_explicit_manual(self):
+        old=self.renders(3,"old")
+        self.mark(old,review_stage="v5")
+        self.check()
+        for n in old:self.png(n)
+        self.mark()
+        self.check().assert_not_called()
+        fresh=self.renders(2,"fresh")
+        self.mark(fresh,review_stage="v6",review_total=17)
+        out=reply()
+        out["content"][0]["text"]=json.dumps(dict(verdict="pass",views=[dict(frame=i,seen="ok") for i in (1,2)]))
+        sent=self.check(Mock(return_value=out))
+        self.assertNotIn("old00",self.sent_text(sent))
+        info=self.panel()
+        self.assertEqual(info["coverage"]["described"],2)
+        self.assertEqual(info["coverage"]["missing"],15)
+        self.panel(check=True,current=True)
+        self.assertNotIn("old00",self.sent_text(self.check()))
+        self.mark()
+        self.check().assert_not_called()
+
+    def test_queued_immutable_and_late_results(self):
+        names=self.renders(2)
+        self.mark(names,review_stage="first")
+        self.png(names[0])
+        self.check().assert_not_called()
+        self.mark(self.renders(1,"second"))
+        def late(*args):
+            self.mark(self.renders(1,"third"))
+            return reply(new=[remark()])
+        self.check(late)
+        self.assertFalse(self.open_remarks())
+        self.assertIn("third",self.sent_text(self.check()))
+
+    def test_dispute_is_visible_and_reversible(self):
+        import dialog
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply(new=[remark()])))
+        rid=self.open_remarks()[0]["id"]
+        obj=dict(id=rid,reason="Нет зазора",evidence="Замер на кадре снизу")
+        self.mark(critic_disputes=[obj])
+        self.assertEqual(len(self.open_remarks()),1)
+        self.inbox()
+        self.mark(critic_disputes=[obj])
+        info=dialog.studio(self.db,dict(id="room"))
+        self.assertIn("Замер",info["critic"]["disputes"][0]["reason"])
+        self.panel(remark=rid,do="reopen")
+        self.assertEqual(len(self.open_remarks()),1)
+        self.assertIn("Ножка",str(self.inbox()))
+
+    def test_duplicate_across_disputed(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply(new=[remark("Носовой датчик ПВД слишком длинный на фото")])))
+        rid=self.open_remarks()[0]["id"]
+        self.inbox()
+        self.mark(self.renders(1,"next"),critic_disputes=[dict(id=rid,reason="Проверено",evidence="Сверка по схеме")])
+        self.check(Mock(return_value=reply(new=[remark("Длина ПВД непропорционально длинная"),dict(remark("Повтор"),duplicate_of=rid),remark("Стойка слишком короткая")])))
+        self.assertEqual([r["text"] for r in self.open_remarks()],["Стойка слишком короткая"])
+
+    def test_render_scoping_and_expiry(self):
+        import dialog, render_jobs, os
+        self.start("different","b"*32)
+        for tag,run in (("a",self.run_id),("b","b"*32)):
+            label="job-"+tag*16
+            sessions.track_render(self.journal,run,label)
+            path=self.root/"exchange"/"renders"/(label+".json")
+            path.write_text(json.dumps(dict(id=label,total=1,state="done",files=["renders/"+label+"-01.png"])))
+            os.utime(path,(time.time()-30,)*2)
+        self.assertEqual(render_jobs.recent(self.root/"exchange",overview=True),[])
+        for name,tag in (("room","a"),("different","b")):
+            jobs=dialog.studio(self.db,dict(id=name))["renders"]
+            self.assertEqual([j["id"] for j in jobs],["job-"+tag*16])
+
+    def test_short_answer_not_accepted(self):
+        for i,reason in enumerate(["length",None]):
+            self.mark(self.renders(2,str(i)))
+            self.check(Mock(return_value=dict(stop_reason=reason,content=[dict(type="text",text='{"views":[{"frame":1')])))
+            h=self.panel()["history"][0]
+            self.assertEqual(h["state"],"error")
+            self.assertEqual(len(h["retryNames"]),2)
+            self.assertIn("лимит" if reason else "оборвался",h["note"])
+            self.assertEqual(self.panel()["coverage"]["described"],0)
+
+    def test_keep_stage_context_when_waiting_on_finish(self):
+        stage=self.mark(self.renders(2),review_stage="preview")
+        self.mark(op="finish")
+        self.check()
+        self.assertEqual(self.panel()["history"][0]["rev"],stage["rev"])
+
     def test_cancel_auto_queue(self):
         self.mark(self.renders(3))
         self.prefs(mode="manual")

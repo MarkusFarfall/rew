@@ -323,6 +323,7 @@ class Monitor:
                     continue
                 kind="long" if r["busy"] else "quiet"
                 r["warning"]=kind
+                r["warned_at"]=now
                 hint=(f"Операция идёт {minutes} мин. Проверьте редактор." if r["busy"] else
                       f"Нет запросов {minutes} мин. Агент может писать код или чат прервался.")
                 self.add(kind,task,hint,now)
@@ -336,7 +337,7 @@ class Monitor:
         with self.lock:
             now=time.monotonic()
             return dict(events=self.events,error=self.error or self.window_error,sound=self.last_sound,target=self.target,muted=max(0,int(self.muted-now)),
-                runs=[dict(task=k,seconds=int(now-r["last"]),busy=bool(r["busy"]),warning=r["warning"])
+                runs=[dict(task=k,seconds=int(now-r["last"]),busy=bool(r["busy"]),warning=r["warning"],warningAge=int(now-r.get("warned_at",now)))
                       for k,r in self.runs.items()])
 
     def eligible(self,event,ts):

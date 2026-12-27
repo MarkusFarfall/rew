@@ -1,6 +1,7 @@
 """Critic storage: settings, check history and the remarks journal. No network, no images."""
 
 import time
+import re
 
 MAX_OPEN = 8
 MAX_NEW = 5
@@ -25,6 +26,8 @@ EXTRA = dict(
         "progress TEXT DEFAULT ''",
         "remaining TEXT",
         "hashes TEXT",
+        "scope TEXT",
+        "source_rev INTEGER",
         "elapsed_ms INTEGER",
         "notified INTEGER DEFAULT 1",
         "summary TEXT DEFAULT ''",
@@ -62,6 +65,8 @@ def ensure(db):
         state TEXT DEFAULT 'open', fails INTEGER DEFAULT 0, released REAL, told INTEGER DEFAULT 0,
         check_id INTEGER, created REAL)"""
     )
+    if "objection" not in _columns(db, "critic_remarks"):
+        db.execute("ALTER TABLE critic_remarks ADD COLUMN objection TEXT DEFAULT ''")
     if "delivered" not in _columns(db, "critic_remarks"):
         db.execute("ALTER TABLE critic_remarks ADD COLUMN delivered REAL")
     db.execute(
@@ -69,6 +74,33 @@ def ensure(db):
         task TEXT, name TEXT, role TEXT, sha TEXT, stamp TEXT, added REAL,
         excluded INTEGER DEFAULT 0, checked INTEGER, PRIMARY KEY(task,name,role))"""
     )
+
+
+def signature(text):
+    # Conservative fallback for paraphrases. Preserve side, numbers and opposite directions.
+    tokens = re.findall(r"[a-zа-я0-9]+", text.lower().replace("ё","е"))
+    aliases = {"пвд":"пвд","питот":"пвд","длин":"длин","вытянут":"длин","удлин":"длин",
+               "корот":"корот","зазор":"щел","щел":"щел","просвет":"щел","пересеч":"пересеч",
+               "лев":"лев","прав":"прав","верх":"верх","ниж":"ниж","перед":"перед","задн":"задн"}
+    aliases.update({k:k for k in ("носо","антенн","ручк","ножк","кабел","провод","крыл","двер","шланг","стойк","трубк")})
+    terms = {next((v for k,v in aliases.items() if word.startswith(k)),word[:6])
+             for word in tokens if (len(word)>3 or word in ("пвд","не") or word.isdigit())}
+    return terms
+
+
+def duplicate(a,b):
+    directions = {"лев","прав","верх","ниж","перед","задн","длин","корот","не"}
+    # A named component and the same dimensional complaint can recur with new measurements.
+    features={"пвд","антенн","ручк","ножк","кабел","ремень","провод","крыл","двер","окно","шланг","стойк","трубк"}
+    if (a & b & features and a & b & {"длин","корот"}
+            and (a & directions)==(b & directions)) :
+        return True
+    if (a & directions)!=(b & directions):
+        return False
+    if {w for w in a if w.isdigit()}!={w for w in b if w.isdigit()}:
+        return False
+    shared = a & b
+    return len(shared)>=3 and len(shared)/max(len(a),len(b))>=0.8
 
 
 def apply(db, task, check_id, trigger, frames, parsed, auto_send):
@@ -111,11 +143,17 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
     existing = {norm(row[0]) for row in db.execute(
         "SELECT text FROM critic_remarks WHERE task=? AND state!='fixed'", (task,)
     )}
+    signatures = [signature(t) for t in existing]
+    known = {row[0] for row in db.execute("SELECT id FROM critic_remarks WHERE task=? AND state!='fixed'",(task,))}
     available = min(MAX_NEW, MAX_OPEN - opened)
     for item in parsed["new"]:
         key = norm(item["text"])
         if not key or key in existing or available <= 0:
             continue
+        terms = signature(key)
+        if item.get("duplicate_of") in known or any(duplicate(terms,prior) for prior in signatures):
+            continue
+        signatures.append(terms)
         existing.add(key)
         available -= 1
         number = item["frame"]
@@ -135,10 +173,24 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
         )
 
 
+def object_to(db,task,items):
+    if not isinstance(items,list) or len(items)>8:
+        raise ValueError("critic_disputes must be a list of up to eight objections")
+    for item in items:
+        if not isinstance(item,dict) or type(item.get("id"))!=int:
+            raise ValueError("Expected remark id")
+        reason, evidence = item.get("reason"),item.get("evidence")
+        if not all(isinstance(s,str) and 5<=len(s.strip())<=400 for s in (reason,evidence)):
+            raise ValueError("Explain why and give concrete evidence, 5–400 characters each")
+        db.execute("""UPDATE critic_remarks SET state='disputed',objection=?
+                  WHERE task=? AND id=? AND state='open' AND delivered IS NOT NULL""",
+                   (reason.strip()+" · "+evidence.strip(),task,item["id"]))
+
+
 def act(db, task, remark_id, do):
     changes = dict(
         dismiss=("state='dismissed'", ()),
-        reopen=("state='open',fails=0,told=0,delivered=NULL", ()),
+        reopen=("state='open',fails=0,told=0,delivered=NULL,objection=''", ()),
         release=("released=coalesce(released,?),told=0", (time.time(),)),
     )
     if do not in changes:
@@ -191,6 +243,7 @@ def listing(db, task):
         dict(
             id=r["id"],
             text=r["text"],
+            objection=r["objection"] or "",
             check=r["how"],
             frame=r["frame"],
             state=r["state"],

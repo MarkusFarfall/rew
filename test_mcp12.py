@@ -84,6 +84,11 @@ class Bridge12(unittest.TestCase):
                     self.assertEqual(json.loads(cli.call_args.args[0][1])["review_frames"],outputs)
                     cli.reset_mock()
                     progress=json.dumps(dict(verified="ready",next="inspect"))
+                    prepared=json.loads(run("review","prepare",str(dest/"review"),*outputs,"--submit",progress))
+                    self.assertEqual(prepared["review_frames"],outputs)
+                    self.assertTrue(Path(prepared["sheets"][0]["path"]).exists())
+                    self.assertEqual(json.loads(cli.call_args.args[0][1])["review_total"],2)
+                    cli.reset_mock()
                     args=["proof",str(dest/"qa"),"--job",job,"--wait","0","--submit",progress]
                     report=json.loads(run("blender",*args))
                     self.assertTrue(Path(report["sheets"][0]["path"]).is_file())

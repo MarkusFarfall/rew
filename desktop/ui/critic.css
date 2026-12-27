@@ -399,3 +399,16 @@
 .cr-tile .cr-phase { display:block; padding:0 8px 7px; text-align:left; color:var(--muted); font-size:11px }
 .cr-tile .cr-phase:is([data-phase="stale"],[data-phase="error"]) {color:#ffba76}
 .cr-tile .cr-phase:is([data-phase="new"],[data-phase="running"]) {color:var(--accent)}
+
+.studio-facts {max-height:min(26vh,220px);overflow:auto;flex-shrink:0;overflow-wrap:anywhere;font-size:13px}
+.studio-facts:empty{display:none}
+.studio-facts details,.studio-render {padding:9px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.studio-facts summary{cursor:pointer;color:var(--accent)}
+.studio-facts p{margin:8px 0;white-space:pre-wrap}
+.studio-render,.cr-coverage .cr-line {display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+.studio-render progress {min-width:55px;flex:1;height:6px;accent-color:var(--accent)}
+.cr-coverage,.cr-objection{border-radius:12px;padding:14px;background:var(--tint);overflow-wrap:anywhere}
+.cr-coverage {display:grid;gap:10px}
+.cr-coverage progress {width:100%;height:7px;accent-color:var(--accent)}
+.cr-coverage button{justify-self:start;white-space:normal}
+.cr-objection {margin:8px 0!important}

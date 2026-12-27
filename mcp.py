@@ -22,12 +22,13 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   work submit ID editor.tool @args | jobs | result ID | wait ID
   doctor | checkpoint ID --backend blender | views ID --backend blender
   scan OUTPUT [BASELINE] --backend blender|unity
+  review prepare LOCAL_DIR FILE... [--submit @progress.json]  verified sheets for 1-24 named frames
   file review OUT.jpg renders/a.jpg [renders/b.png ...]  compare up to 12 images on PC
   deliver exports/filename.ext  copy a finished single-file export into the task folder
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.2, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.3, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -231,7 +232,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.2"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.3"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -599,6 +600,20 @@ def run(cmd: str, args: list[str]) -> None:
             folder=work.request(base,token,dict(op="folder"),NoRedirect)
             result=dict(mode="auto",exchange=folder,project=ntpath.join(ntpath.dirname(folder),"Projects",task),note="Older bridge, default mode")
         return print(json.dumps(result,ensure_ascii=False))
+    if cmd=="review" and args[:1]==["prepare"]:
+        import render_jobs,exchange
+        if len(args)<3:raise BridgeError("review prepare LOCAL_DIR FILE... [--submit @progress.json]")
+        selected=args[2:]
+        submit=option(selected,"--submit")
+        pages=render_jobs.sheets(Path(args[1]),selected,lambda a: exchange.resilient_transfer(base,token,a,NoRedirect))
+        print(json.dumps(dict(sheets=pages,review_frames=selected),ensure_ascii=False),flush=True)
+        if submit:
+            if not run_id:raise BridgeError("No active session")
+            progress=read_arguments(submit)
+            progress["review_frames"]=selected
+            progress.setdefault("review_total",len(selected))
+            run("session",["mark",json.dumps(progress)])
+        return
     if cmd=="review" and args[:1]==["submit"]:
         if not run_id or not 3<=len(args)<=26:
             raise ValueError("review submit @progress.json FILE... (1-24 authorized exchange frames)")
@@ -738,6 +753,8 @@ def run(cmd: str, args: list[str]) -> None:
         print(json.dumps(result,ensure_ascii=False),flush=True)
         if submit and result["state"]=="done":
             progress["review_frames"]=result["files"]
+            progress.setdefault("review_stage",label)
+            progress.setdefault("review_total",result["total"])
             run("session",["mark",json.dumps(progress)])
         return
     if (full and scope!="unity") or (cmd=="blender" and args and args[0] in ("render","render-batch","background","jobs","checkpoint","recover")):

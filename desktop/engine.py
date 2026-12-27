@@ -745,7 +745,7 @@ def command(q):
             state.update(editors={}, checking=False, address="")
         return dict(
             **state,
-            monitor=dict(alerts.status(),renders=render_jobs.recent(b.EXCHANGE)),
+            monitor=dict(alerts.status(),renders=render_jobs.recent(b.EXCHANGE,overview=True)),
             active=active(),
             legacy=legacy,
             options=options(),

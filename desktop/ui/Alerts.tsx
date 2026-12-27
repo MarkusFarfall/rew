@@ -14,7 +14,7 @@ export type Feed = {
   sound?:string;
   target?: {id:number;task:string;kind:string};
   muted: number;
-  runs: { task: string; seconds: number; busy: boolean; warning: string }[];
+  runs: { task: string; seconds: number; busy: boolean; warning: string; warningAge?:number }[];
   events: {
     id: number;
     kind: string;
@@ -324,7 +324,7 @@ export function AgentStatus({
 }) {
   const [seen, mark] = useState(0);
   if (!feed) return null;
-  const recent = feed.events.find(e=>!["quiet","long","test","progress","image"].includes(e.kind));
+  const recent = feed.events.find(e=>Date.now()-e.at*1000 < 30000 && !["quiet","long","test","progress","image"].includes(e.kind));
   return (
     <>
       {feed.renders?.filter(j=>!compact || !["done","error"].includes(j.state)).map(j=>(
@@ -333,7 +333,9 @@ export function AgentStatus({
           <progress aria-label={"Кадры "+j.id} max={j.total} value={j.done} style={{width:100,accentColor:"var(--accent)"}}/>
         </div>
       ))}
-      {feed.runs.filter(r=>!compact || r.warning).map((r) => (
+      {feed.runs.filter(r=>r.warning ? (r.warningAge??r.seconds)<90 : !compact && (r.busy || r.seconds<45))
+        .sort((a,b)=>Number(!!b.warning)-Number(!!a.warning)||Number(b.busy)-Number(a.busy)||a.seconds-b.seconds)
+        .slice(0,2).map((r) => (
         <div
           key={r.task}
           className={"agent-line " + (r.warning ? "attention" : "")}

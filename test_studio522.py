@@ -20,7 +20,7 @@ def load_engine(tmp: Path):
     config_dir.mkdir(parents=True, exist_ok=True)
 
     os.environ["STUDIO_DATA"] = str(data_dir)
-    os.environ["STUDIO_AGENT"] = str(agent_dir / "mcp-agent-v12.2.zip")
+    os.environ["STUDIO_AGENT"] = str(agent_dir / "mcp-agent-v12.3.zip")
     os.environ["STUDIO_CONFIG"] = str(config_dir)
     os.environ["STUDIO_ISOLATED"] = "1"
 

@@ -30,7 +30,7 @@ async function check(browser) {
           active:true,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
-          monitor:{events:[],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet"}]:[]}
+          monitor:{events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
         };
         case "alerts": window.alarm=q;return true;
         case "tone_preview":window.preview=q.tone;return true;
@@ -39,14 +39,17 @@ async function check(browser) {
         case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
           if(q.check)window.retryRequest=q;
+          if(q.do==="reopen")window.reopened=q.remark;
           const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
           return {prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true},active:true,
-            selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
+            coverage:{stage:"v6",rev:24,expected:17,submitted:8,matching:8,described:8,missing:9},selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
             status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
             history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
         }
         case "dialog": return {
           id:project, data:{state:"active",task:"Тест",spec:{history:true}},
+          critic:{open:0,disputed:window.reopened?0:1,busy:false,disputes:window.reopened?[]:[{id:7,text:"Щель в столе",reason:"Проверено снизу"}]},
+          renders:[{state:"running",age:2,camera:"Стол",done:2,total:5,id:"job-123456789abcdef0"}],
           continuity:{total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
               unanswered:[],uncertain:[],verified:"Модель готова",next:"Проверить открывание двери",unlinked:[{id:"r2",text:"Проверить окно"}]},
           timeline:[],pending:[],messages:[1,2].map(seq=>({
@@ -116,6 +119,11 @@ async function check(browser) {
   assert.equal(await render.getAttribute("value"),"8");
   assert.equal(await render.getAttribute("max"),"17");
   await page.evaluate(()=>window.render=false);
+  await nav("Обзор");
+  await render.waitFor({state:"detached"});
+  assert.equal(await page.getByText("Истёкшее сообщение").count(),0);
+  assert.equal(await page.getByText(/Последний запрос.*113/).count(),0);
+  await nav("Новая задача");
   await click("Настроить API ↗",page.locator(".nt-planner"));
   await page.locator(".api-page").waitFor();
   assert(!/GLM 5\.4|GPT-6 Luna|GLM 5\.3(?! Flash)/.test(await page.locator(".api-page").innerText()));
@@ -137,15 +145,20 @@ async function check(browser) {
   await page.getByText(/Для переключения остановите мост/).waitFor();
   await page.evaluate(()=>window.quiet=true);
   await nav("Диалог");
-  await page.getByText("Пауза · продолжение готово",{exact:true}).waitFor();
+  await page.getByText("Пауза · проверьте состояние агента",{exact:true}).waitFor();
+  await page.getByText("2/5 Стол").waitFor();
+  await page.getByText(/Возражение агента · #7/).click();
+  await click("Вернуть в работу");
+  await page.waitForFunction(()=>window.reopened===7);
   const visible=await page.locator(".continuity-actions").evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom);
   assert(visible,"Continuation buttons clipped");
   await click("Файлы", page.locator(".dm-tabs"));
   await page.locator(".saved-progress summary").click();
   await page.getByText("D:\\Work\\scene.blend",{exact:true}).waitFor();
   await page.locator(".saved-progress").getByText("scene.blend",{exact:true}).waitFor();
-  await click("Критик",page.locator(".dm-tabs"));
+  await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();
   await page.locator('.cr-state[data-failed="true"]').waitFor();
+  await page.getByText("Описано 8 из 17").waitFor();
   await click("Повторить оставшиеся · 16 · платно");
   assert.equal(await page.evaluate(()=>window.retryRequest?.retry),123);
   await click("Диалог",page.locator(".dm-tabs"));

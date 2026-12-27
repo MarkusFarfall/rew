@@ -6,13 +6,13 @@ import { BLENDER, blenderRules, TOOLS, PREPARE, RECOVERY, Lang, Section, outputS
 
 export function executionStart(en:boolean) {
   return en
-    ? "First inspect the actual tools. If a shell or code runner is available, make one harmless probe (working directory and Python version). A missing python alias, curl, archive, editor or a 502 is not evidence that there is no shell. Try python3 or python, or an available equivalent. If execution is unavailable, state the specific limitation and complete independent work. Never expose credentials in a probe."
-    : "Сначала проверь доступные инструменты. Если есть оболочка или запуск кода, сделай одну безопасную пробу — рабочая папка и версия Python. Отсутствие команды python, curl, архива, редактора или ответ 502 не означают, что нет терминала. Попробуй python3, python или доступный аналог. Если выполнения кода действительно нет, назови конкретное ограничение и выполни независимую часть. Не раскрывай ключи при проверке.";
+    ? "First inspect the actual tools. If a shell or code runner is available, make one harmless probe (working directory and Python version). A missing python alias, curl, archive, editor or a 502 is not evidence that there is no shell. Try python3 or python, or an available equivalent. If execution is unavailable, state the specific limitation and complete independent work. Never expose credentials in a probe. Deliver the requested editor changes first. Only create websites, galleries, extra services or deployments when requested or necessary for the target. Keep QA temporary and outside published files. Before finishing compare every requirement with evidence, cover the current final views and explain any missing checks."
+    : "Сначала проверь доступные инструменты. Если есть оболочка или запуск кода, сделай одну безопасную пробу — рабочая папка и версия Python. Отсутствие команды python, curl, архива, редактора или ответ 502 не означают, что нет терминала. Попробуй python3, python или доступный аналог. Если выполнения кода действительно нет, назови конкретное ограничение и выполни независимую часть. Не раскрывай ключи при проверке. Сначала выполни запрошенную работу в редакторе. Сайты, галереи, дополнительные сервисы и публикации делай только по запросу или при необходимости для самой задачи. Временные проверки храни отдельно от публикуемых файлов. Перед завершением сверь требования с фактами, проверь актуальные финальные ракурсы и объясни пропущенные проверки.";
 }
 
-export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.8.0/mcp-agent-v12.2.zip";
+export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v5.9.0/mcp-agent-v12.3.zip";
 
-export const KIT_SHA256 = "2a660b78d01109a2b37a3852194e88b2a5f8ef9c72d225f26d8bd714061d9084";
+export const KIT_SHA256 = "08d24df5617e7ec20ec6683550d13f085b1537e53286fcac9065a47831cfb1b6";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")
@@ -87,8 +87,8 @@ export function getSections({ profile, options }: Pick<BuildInput, "profile" | "
         : { ru: "На мосте 7.x / 8.x / 9.x / 10.x / 11.x без разрешения на запись не создавай журнал проекта, фоновые задания, снимки или копии. При явном запросе продолжения можно прочитать work load ID и сверить сцену.",
             en: "On bridge 7.x / 8.x / 9.x / 10.x / 11.x without write permission do not create project records, background jobs, snapshots or copies. When explicitly resuming, read work load ID and verify the live scene." };
       list[index] = s(title.ru, title.en,
-        "Скачай через curl -fL или Python urllib при отсутствии вложения. До распаковки любого mcp-agent-v12.2.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
-        "If not attached use curl -fL or Python urllib. Before extraction verify SHA-256 of mcp-agent-v12.2.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
+        "Скачай через curl -fL или Python urllib при отсутствии вложения. До распаковки любого mcp-agent-v12.3.zip сверь SHA-256. При несовпадении не открывай файл. Ожидается " + KIT_SHA256 + "\n" + body.ru + "\n" + memory.ru,
+        "If not attached use curl -fL or Python urllib. Before extraction verify SHA-256 of mcp-agent-v12.3.zip before extraction. Do not open a mismatched file. Expected " + KIT_SHA256 + "\n" + body.en + "\n" + memory.en);
     }
   }
   const dir = (options.outDir.trim() || "~/Downloads").replace(/\\/g, "/");

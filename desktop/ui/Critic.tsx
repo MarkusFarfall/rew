@@ -49,10 +49,12 @@ type Issue = {
   released: boolean;
   delivered: boolean;
   fails: number;
+  objection?:string;
 };
 type Review = {
   id: number;
   stage: string;
+  rev?:number;
   created: number;
   state: string;
   summary: string;
@@ -68,6 +70,7 @@ type Review = {
 };
 type Data = {
   prefs: Pref;
+  coverage?:{rev:number;stage:string;expected:number;submitted:number;matching:number;described:number;missing:number};
   spent: number;
   selected: number;
   references: number;
@@ -353,6 +356,7 @@ export function Critic({
             {r.fails > 0 && <span>Без изменений · {r.fails}</span>}
           </div>
           <p>{r.text}</p>
+          {r.objection && <p className="cr-objection"><b>Возражение агента</b> · {r.objection}</p>}
           {r.check && <small>Как проверить — {r.check}</small>}
           <div className="cr-actions">
             {open && !r.released && (
@@ -559,6 +563,14 @@ export function Critic({
           </button>
         )}
       </section>
+      {state.coverage && !off && <section className="cr-coverage">
+        <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
+        <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
+        <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
+        <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>
+        {state.coverage.matching>0 && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
+          onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
+      </section>}
       <section className="cr-board">
         <header className="cr-line">
           {[
@@ -608,7 +620,7 @@ export function Critic({
             onClick={() => act({ check: true })}
           >
             <ScanEye />
-            {status.busy ? "Проверяю…" : "Проверить · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
+            {status.busy ? "Проверяю…" : "Проверить выбор · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
           </button>
         </header>
         {!!drops.length && (
@@ -713,7 +725,7 @@ export function Critic({
           {history.map((h) => (
             <details key={h.id}>
               <summary>
-                {new Date(h.created * 1000).toLocaleString("ru")} · {h.stage} ·{" "}
+                {new Date(h.created * 1000).toLocaleString("ru")} · {h.stage}{h.rev ? " · версия "+h.rev : ""} ·{" "}
                 {labels[h.state]}{h.model && models[h.model] && " · "+models[h.model].title}
                 {h.elapsedMs != null && " · "+(h.elapsedMs/1000).toFixed(1)+" с"}
                 {h.frames>0 && " · "+h.frames+" фото"} · {h.state==="error" && h.cost>0 && "резерв "}{money(h.cost)}

@@ -60,6 +60,10 @@ def studio(path,q):
         if q.get("kind"):
             check(info["data"].get("spec") and info["data"]["state"] in ("prepared","active"))
             insert(db,name,q)
+        import render_jobs
+        from pathlib import Path
+        labels = [r[0] for r in db.execute("SELECT label FROM task_renders WHERE task=? ORDER BY created DESC LIMIT 12",(name,))]
+        info["renders"]=render_jobs.recent(Path(path).resolve().parent/"exchange",labels) if labels else []
         info["messages"]=[dict(r) for r in db.execute("SELECT * FROM messages WHERE task=? ORDER BY seq DESC LIMIT 150",(name,))][::-1]
         info["pending"]=[r["seq"] for r in rows(db,name)]
         import task_review
@@ -67,4 +71,10 @@ def studio(path,q):
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
             import critic
             info["critic"]=critic.badge(db,name)
+            if info["critic"]:
+                info["critic"]["disputes"]=[dict(id=r[0],text=r[1],reason=r[2]) for r in db.execute(
+                    "SELECT id,text,objection FROM critic_remarks WHERE task=? AND state='disputed' AND objection!='' ORDER BY id DESC LIMIT 8",(name,))]
+                if info["data"].get("visual_set"):
+                    critic.frames_store.refresh(db,critic.exchange_root(db),name)
+                info["coverage"]=critic.coverage(db,name,info["data"])
         return info

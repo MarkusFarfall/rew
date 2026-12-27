@@ -50,7 +50,9 @@ SYSTEM = (
     "new — до пяти самых важных подтверждённых дефектов в порядке приоритета. Опиши место на кадре, "
     "не повторяй открытые и запрещённые замечания. "
     "old — статус каждого открытого замечания; если нужное место не видно на этих кадрах, not_visible. "
-    "Пиши по-русски и коротко."
+    "Сопоставляй замечания по объекту, стороне и сути, даже когда изменены слова. "
+    "Для повтора в new укажи duplicate_of с существующим номером. Для нового дефекта пропусти это поле. "
+    "Аргументы агента проверяй по кадрам. Противоречия референсов вынеси в сводку. Пиши по-русски и коротко."
 )
 
 
@@ -110,8 +112,8 @@ def _job(db, name, *states):
 def _add_job(db, name, rev, stage, trigger):
     count = db.execute("SELECT count(*) FROM critiques WHERE task=?", (name,)).fetchone()[0]
     db.execute(
-        "INSERT INTO critiques(task,rev,stage,round,state,answer,cost,created,trigger_kind) VALUES(?,?,?,?,?,?,?,?,?)",
-        (name, rev, stage, count + 1, "pending", "", 0, time.time(), trigger),
+        "INSERT INTO critiques(task,rev,stage,round,state,answer,cost,created,trigger_kind,source_rev) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (name, rev, stage, count + 1, "pending", "", 0, time.time(), trigger,rev),
     )
 
 
@@ -124,28 +126,85 @@ def _reminder(db, name):
     return dict(state="open", remarks=remarks, advice=ADVICE) if remarks else None
 
 
+def scoped(db, name, names):
+    selected = set(names)
+    return {r["name"]:r["sha"] for r in db.execute(
+        "SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND excluded=0 ORDER BY added,rowid",(name,))
+        if r["name"] in selected}
+
+
+def eligible(db, name, scope):
+    return [f for f in frames_store.fresh(db,name,limit=10000)
+            if scope.get(f["name"])==f["sha"]][:frames_store.LIMIT]
+
+
+def coverage(db, name, data):
+    """Only credit described views of the current bytes. Detection never adds upload candidates."""
+    batch = data.get("visual_set") or {}
+    selected = batch.get("hashes") or {}
+    if not batch or not _ready(db):
+        return None
+    total = batch["total"]
+    # Infer a larger set only for an unambiguous version directory of this task.
+    versions = {Path(n).parent.name for n in selected}
+    if len(versions)==1 and re.fullmatch(r"v[0-9]+",next(iter(versions)),re.I):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='file_observations'").fetchone():
+            observed = [Path(r[0]) for r in db.execute("SELECT path FROM file_observations WHERE task=?",(name,))]
+            total=max(total,sum(p.parent.name in versions and p.parent.parent.name.lower()=="renders"
+                       and p.suffix.lower() in frames_store.IMAGE_EXTS for p in observed))
+    active = scoped(db,name,selected)
+    root = exchange_root(db)
+    matching = {k:v for k,v in active.items() if selected[k]==v and frames_store.valid(root,k)}
+    seen = set()
+    for row in db.execute("SELECT answer,frames,hashes FROM critiques WHERE task=? AND state IN ('pass','fix','unknown','error') AND answer!='' ORDER BY id DESC LIMIT 64",(name,)):
+        hashes = json.loads(row["hashes"] or "{}")
+        if not any(hashes.get(k)==v for k,v in matching.items()):
+            continue
+        names = json.loads(row["frames"])
+        report = parse(row["answer"],len(names)) or {}
+        for i,n in enumerate(names,1):
+            if n in matching and matching[n]==hashes.get(n) and (str(i) in report.get("views",{}) or
+                    (len(names)==1 and report.get("verdict") in ("pass","fix"))):
+                seen.add(n)
+    return dict(rev=batch["rev"],stage=batch["stage"],expected=total,submitted=len(selected),
+                matching=len(matching),described=len(seen),missing=max(0,total-len(seen)))
+
+
 def preview(db, name, rev, data, image):
-    """The agent posted an image in the dialog."""
     journal.ensure(db)
-    frames_store.register(db, exchange_root(db), name, [image], "result")
-    queue(db, name, rev, data, "image", None)
+    accepted = frames_store.register(db, exchange_root(db), name, [image], "result")
+    queue(db, name, rev, data, "image", None, scoped(db,name,accepted))
 
 
 def checkpoint(db, name, rev, data, op, stage):
-    """session mark or finish. Returns what goes into the answer to the agent, or None."""
+    """Only an explicit submission, an existing queued preview or same-set overflow can start a charge."""
     if not _ready(db):
         if not data.get("review_frames"):
             return None
         journal.ensure(db)
     frames_store.refresh(db, exchange_root(db), name)
-    frames_store.register(db, exchange_root(db), name, data.get("review_frames"), "result")
-    review = queue(db, name, rev, data, op, stage)
-    if review and review["state"] == "pending" and len(frames_store.fresh(db,name)) > 8:
+    requested = data.get("review_frames")
+    scope = {}
+    if requested is not None:
+        accepted = frames_store.register(db, exchange_root(db), name, requested, "result")
+        scope = scoped(db,name,accepted)
+        data["visual_set"] = dict(rev=rev,stage=redact(str(stage or ("Финал" if op=="finish" else "Этап")))[:90],
+                                  total=max(len(requested),data.pop("review_total",0)),hashes=scope)
+    elif not stage:
+        previous = data.get("visual_set") or {}
+        if len(previous.get("hashes",{}))>frames_store.LIMIT:
+            scope = previous["hashes"]
+    if stage and not requested and data.get("visual_set",{}).get("stage")!=stage:
+        data.pop("visual_set",None)
+        data["visual_boundary"]=rev
+    review = queue(db, name, rev, data, op, stage, scope)
+    if review and review["state"] == "pending" and len(eligible(db,name,scope)) > 8:
         review["wait"] = 22
     return review
 
 
-def queue(db, name, rev, data, trigger, stage):
+def queue(db, name, rev, data, trigger, stage, scope=None):
+    scope = scope or {}
     prefs, spent = config(db, name)
     mode = prefs["mode"]
     if mode == "off" or (trigger == "image" and mode != "auto"):
@@ -163,36 +222,32 @@ def queue(db, name, rev, data, trigger, stage):
             raise ValueError("Бюджет критика исчерпан")
         if pending:
             db.execute(
-                "UPDATE critiques SET trigger_kind='manual',stage=?,created=? WHERE id=?",
-                (stage, time.time(), pending["id"]),
+                "UPDATE critiques SET trigger_kind='manual',stage=?,created=?,source_rev=?,rev=? WHERE id=?",
+                (stage, time.time(), rev,rev,pending["id"]),
             )
         else:
             _add_job(db, name, rev, stage, trigger)
         return _pending(stage)
 
-    if trigger == "image":
-        if pending:
-            # Restart the quiet period: a series of previews becomes one check.
-            if pending["trigger_kind"] == "image":
-                db.execute("UPDATE critiques SET created=? WHERE id=?", (time.time(), pending["id"]))
-        elif frames_store.fresh(db, name) and not broke:
-            _add_job(db, name, rev, stage, trigger)
-        return None
-
     if mode == "manual":
         return _reminder(db, name)
-    if pending:
-        kind = "manual" if pending["trigger_kind"] == "manual" else trigger
-        db.execute(
-            "UPDATE critiques SET rev=?,trigger_kind=?,stage=?,created=? WHERE id=?",
-            (rev, kind, stage, time.time(), pending["id"]),
-        )
-        return _pending(stage)
-    new = frames_store.fresh(db, name)
+    if pending and pending["trigger_kind"]=="manual":
+        return _pending(pending["stage"])
+    if pending and trigger=="image" and pending["trigger_kind"]=="image":
+        scope = {**json.loads(pending["scope"] or "{}"),**scope}
+    if pending and not scope and "review_frames" not in data and trigger!="image" and stage in ("Отметка","Финал",pending["stage"]):
+        db.execute("UPDATE critiques SET rev=?,trigger_kind=? WHERE id=?", (rev,trigger,pending["id"]))
+        return _pending(pending["stage"])
+    if pending and trigger!="image":
+        db.execute("UPDATE critiques SET state='skip',note='Заменено новым этапом' WHERE id=?",(pending["id"],))
+    new = eligible(db,name,scope)
     running = _job(db, name, "running")
-    if running and not new:
+    if running and not new and trigger!="image" and data.get("visual_boundary")!=rev and (not scope or json.loads(running["scope"] or "{}")==scope):
         db.execute("UPDATE critiques SET rev=? WHERE id=?", (rev, running["id"]))
         return _pending(stage)
+    if trigger=="image" and pending and pending["trigger_kind"]=="image":
+        db.execute("UPDATE critiques SET created=?,scope=? WHERE id=?",(time.time(),json.dumps(scope),pending["id"]))
+        return None
     if new:
         if broke:
             return dict(
@@ -201,9 +256,14 @@ def queue(db, name, rev, data, trigger, stage):
                 remarks=journal.for_agent(db, name),
             )
         _add_job(db, name, rev, stage, trigger)
+        db.execute("UPDATE critiques SET scope=? WHERE id=last_insert_rowid()", (json.dumps(scope),))
         return _pending(stage)
+    if trigger=="image":
+        return None
     if trigger == "finish":
         previous = db.execute("SELECT rev,state FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1", (name,)).fetchone()
+        if previous and previous["rev"]<data.get("visual_boundary",0):
+            return _reminder(db,name) or dict(state="no_frames",answer=NO_FRAMES)
         if previous and previous["state"] in ("pass","fix","unknown","error"):
             final = result(db, name, previous["rev"])
             final["reviewed_rev"] = previous["rev"]
@@ -292,7 +352,7 @@ def memory(db, name):
     remarks = journal.for_agent(db, name)
     if remarks:
         out.update(open=remarks, advice=ADVICE)
-    dismissed = journal.texts(db, name, "dismissed")
+    dismissed = journal.texts(db, name, "dismissed","disputed")
     if dismissed:
         out["do_not_raise"] = dismissed
     last = db.execute(
@@ -354,6 +414,7 @@ def parse(text, frame_count):
                         frame=number if number and 0 < number <= frame_count else None,
                         text=_line(item.get("text"), 300),
                         check=_line(item.get("check"), 200),
+                        **({"duplicate_of":_number(item["duplicate_of"])} if "duplicate_of" in item else {}),
                     )
                 )
         for item in data.get("old") if isinstance(data.get("old"), list) else []:
@@ -412,6 +473,11 @@ def _failure(error):
 
 def _prompt(db, name, prefs, job, results, refs):
     _, info = context(db, name)
+    revision = db.execute("SELECT body FROM revisions WHERE project=? AND rev=?", (name,job["source_rev"] or job["rev"])).fetchone()
+    if revision:
+        frozen=json.loads(revision[0])
+        for field in ("verified","next","requirements","scene"):
+            info[field]=frozen.get(field)
     keep = ("task", "requirements", "verified", "next", "scene", "priority", "conversation")
     text = redact(json.dumps({k: str(info[k])[:1200] for k in keep if info.get(k)}, ensure_ascii=False))
     parts = [
@@ -429,7 +495,8 @@ def _prompt(db, name, prefs, job, results, refs):
         parts.append(
             "Открытые замечания: " + "; ".join(f"#{r['id']} {r['text']} (проверка: {r['how']})" for r in opened)
         )
-    closed = journal.texts(db, name, "dismissed", "disputed")
+    closed = [f"#{r[0]} {r[1]} {r[2] or ''}" for r in db.execute(
+        "SELECT id,text,objection FROM critic_remarks WHERE task=? AND state IN ('dismissed','disputed') ORDER BY id DESC LIMIT 12",(name,))]
     if closed:
         parts.append("Не поднимай снова: " + "; ".join(closed))
     free = max(0, min(journal.MAX_NEW, journal.MAX_OPEN - len(opened)))
@@ -503,15 +570,20 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         db.execute("UPDATE critiques SET state='running',review_model=?,started_at=? WHERE id=?",
                    (model, time.time(), job_id))
         frames_store.refresh(db, exch, name)
-        results = frames_store.board(db, name) if kind == "manual" else frames_store.fresh(db, name)
+        results = frames_store.board(db, name) if kind == "manual" else eligible(db, name, json.loads(job["scope"] or "{}"))
         if kind == "manual":
             requested = json.loads(job["frames"] or "[]")
             if requested:
                 original = json.loads(job["hashes"] or "{}")
-                by_name = {f["name"]: f for f in results if f["name"] not in original or original[f["name"]]==f["sha"]}
+                by_name = {f["name"]: f for f in frames_store.board(db,name,limit=10000) if f["name"] not in original or original[f["name"]]==f["sha"]}
                 results = [by_name[n] for n in requested] if all(n in by_name for n in requested) else []
             else:
                 results.reverse()
+        if kind!="manual" and job["scope"]:
+            original=json.loads(job["scope"])
+            changed = original != scoped(db,name,original)
+            if changed:
+                results=[]
         # Claim the frames now, so a mark arriving meanwhile does not count them as new.
         for f in results:
             db.execute(
@@ -526,10 +598,17 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM critiques WHERE id=? AND state='running'", (job_id,)).fetchone():
                 return
+            if parsed and kind!="manual":
+                latest_data = _latest(db,name)[1]
+                latest_set = latest_data.get("visual_set") or {}
+                if latest_data.get("visual_boundary",0)>job["rev"] or (
+                    latest_set.get("rev",0)>job["rev"] and latest_set.get("hashes")!=json.loads(job["scope"] or "{}")):
+                    state, parsed, answer = "unknown", None, ""
+                    note = "Уже поступил новый этап. Старые выводы не переданы."
             if parsed:
                 frames_store.refresh(db, exch, name)
                 current_hashes = {r[0]:r[1] for r in db.execute("SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND excluded=0",(name,))}
-                if any(current_hashes.get(f["name"]) != f["sha"] for f in used):
+                if any(current_hashes.get(f["name"]) != f["sha"] or not frames_store.valid(exch,f["name"]) for f in used):
                     state, parsed, answer = "unknown", None, ""
                     note = "Кадры изменились во время проверки. Выводы не переданы. Проверьте свежие кадры."
             if state=="error":
@@ -581,7 +660,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         if time.time() - job["created"] > STALE:
             return finish("skip", "Проверка устарела")
         if not results:
-            return finish("skip", "Новых кадров нет")
+            return finish("skip", "Набор изменился или уже проверен. Отправьте актуальные кадры.")
         try:
             secret = select_key(key,prefs["model"])
         except ValueError:
@@ -597,6 +676,13 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         traces = []
         fallback_used = False
         for index, group in enumerate(batches,1):
+            if kind!="manual":
+                with connection(path) as db:
+                    latest_data=_latest(db,name)[1]
+                    latest_set=latest_data.get("visual_set") or {}
+                    if latest_data.get("visual_boundary",0)>job["rev"] or (
+                        latest_set.get("rev",0)>job["rev"] and latest_set.get("hashes")!=json.loads(job["scope"] or "{}")):
+                        return finish("skip","Новый этап уже начался. Дальнейшие запросы отменены.",cost=reserve)
             phase = "Подготовка кадров"
             jpegs, part, guides, missing = frames_store.sheets(exch, group, refs)
             skipped.extend(missing)
@@ -607,7 +693,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             blocks = [dict(type="text", text=text)] + [
                 dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=j)) for j in jpegs
             ]
-            max_tokens = 1500 + 60 * len(part)
+            max_tokens = 2400 + 220 * len(part)
             model = prefs["model"]
             while True:
                 phase = "Запрос к Nyxos"
@@ -647,7 +733,11 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                             db.execute("UPDATE critiques SET cost=cost+? WHERE id=?", (cost-hold,job_id))
                         reserve += cost-hold
                     phase = "Разбор замечаний"
+                    if out.get("stop_reason") in ("max_tokens","length"):
+                        raise ModelResponseError("Достигнут лимит ответа модели. Проверьте меньшую группу кадров")
                     parsed = parse(answer,len(part))
+                    if not parsed and "{" in answer and not answer.rstrip().rstrip("`").strip().endswith("}"):
+                        raise ModelResponseError("Ответ модели оборвался внутри JSON. Группа не проверена")
                     break
                 except Exception as exc:
                     message, free = _failure(exc)
@@ -791,6 +881,17 @@ def panel(path, q):
                 "UPDATE critic_frames SET excluded=? WHERE task=? AND name=? AND role=?",
                 (1 if q.get("off") else 0, name, q["exclude"], q.get("role", "result")),
             )
+        # Explicit user edits may narrow or extend an automatic set while it is still queued.
+        if ("add" in q or "exclude" in q) and q.get("role","result")=="result":
+            pending=_job(db,name,"pending")
+            if pending and pending["trigger_kind"]!="manual" and pending["scope"]:
+                selection=json.loads(pending["scope"])
+                names=q.get("add") or [q.get("exclude")]
+                for raw in names:
+                    if isinstance(raw,str):
+                        selection.pop(raw,None)
+                selection.update(scoped(db,name,[n for n in names if isinstance(n,str)]))
+                db.execute("UPDATE critiques SET scope=? WHERE id=?",(json.dumps(selection),pending["id"]))
         if "remark" in q:
             journal.act(db, name, int(q["remark"]), q.get("do"))
         prefs, spent = config(db, name)
@@ -808,6 +909,15 @@ def panel(path, q):
                 if not names or any(n not in available or (n in hashes and hashes[n]!=available[n]) for n in names):
                     raise ValueError("Подборка изменилась. Выберите кадры вручную.")
             queue(db, name, rev, data, "manual", None)
+            if retry is None:
+                chosen = frames_store.board(db,name)
+                if q.get("current"):
+                    scope = data.get("visual_set",{}).get("hashes",{})
+                    chosen = [f for f in frames_store.board(db,name,limit=10000) if scope.get(f["name"])==f["sha"]][-24:]
+                    if not chosen:
+                        raise ValueError("Кадры этапа изменились. Отправьте свежий набор.")
+                db.execute("UPDATE critiques SET frames=?,hashes=? WHERE id=?",
+                           (json.dumps([f["name"] for f in chosen]),json.dumps({f["name"]:f["sha"] for f in chosen}),_job(db,name,"pending")["id"]))
             if retry is not None:
                 db.execute("UPDATE critiques SET frames=?,hashes=? WHERE id=?", (json.dumps(names),last["hashes"], _job(db, name, "pending")["id"]))
         refs = frames_store.references(db, exch, name, data)
@@ -856,7 +966,7 @@ def panel(path, q):
             history.append(
                 dict(
                     id=r["id"],
-                    stage=r["stage"],
+                    stage=r["stage"],rev=r["source_rev"] or r["rev"],
                     state=r["state"],
                     summary=r["summary"] or "",
                     answer=(r["answer"] or "") if not r["summary"] else "",
@@ -872,6 +982,7 @@ def panel(path, q):
                 )
             )
         return dict(
+            coverage=coverage(db,name,data),
             prefs=prefs,
             spent=spent,
             status=_status(db, name, prefs),

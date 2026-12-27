@@ -56,12 +56,15 @@ type Message = {
 };
 type Thread = {
   continuity?: ContinuityReport;
-  critic?: {open:number;disputed:number;busy:boolean} | null;
+  critic?: {open:number;disputed:number;busy:boolean;disputes?:{id:number;text:string;reason:string}[]} | null;
+  coverage?:{expected:number;described:number;missing:number};
+  renders?:{id:string;state:string;total:number;done:number;camera:string;age:number}[];
   rev: number;
   id: string;
   data: {
     close_request?: string;
     continued_after_finish?: boolean;
+    finish_reason?:string;
     late_images?: number;
     last_image_at?: number;
     state: string;
@@ -90,6 +93,7 @@ type Thread = {
     ts: number;
     close_request?: string;
     continued_after_finish?: boolean;
+    finish_reason?:string;
     late_images?: number;
     last_image_at?: number;
     state: string;
@@ -803,6 +807,36 @@ export default function Dialog({
             <Bot/>Критик {t.critic.busy && "· идёт проверка"} {t.critic.open>0 && "· открыто "+t.critic.open} {t.critic.disputed>0 && "· спорно "+t.critic.disputed} <ArrowRight/>
           </button>
         )}
+        {t && tab==="Диалог" && <div className="studio-facts">
+          {t.renders?.filter(job=>job.age<(job.state==="done"?15:job.state==="error"?120:720)).slice(0,2).map(job=>
+            <div key={job.id} className="studio-render" title={job.id}>
+              <b>Blender · {({queued:"Запуск",running:"Рендер",done:"Готово",error:"Ошибка",stale:"Нет новых кадров"} as Record<string,string>)[job.state]}</b>
+              <progress max={job.total} value={job.done} aria-label="Кадры этой задачи"/>
+              <span>{job.done}/{job.total} {job.camera}</span>
+            </div>)}
+          {t.critic?.disputes?.map(r=><details key={r.id}>
+            <summary>Возражение агента · #{r.id} · {r.text.slice(0,64)}</summary>
+            <p>{r.text}</p><p><b>Аргументы агента</b> · {r.reason}</p>
+            <button disabled={busy} onClick={async()=>{
+              const stamp=++revision.current;
+              wait(true);
+              try {
+                await call("critic",{id,remark:r.id,do:"reopen"});
+                const updated=await call<Thread>("dialog",{id});
+                if(stamp===revision.current)load(updated);
+              }catch(e){fail(String(e))}finally{wait(false)}
+            }}>Вернуть в работу</button>
+          </details>)}
+          {t.data.close_request && <details>
+            <summary>Отчёт агента{t.coverage ? " · проверено кадров "+t.coverage.described+" из "+t.coverage.expected : ""}
+              {!!t.continuity && " · открыто пунктов "+(t.continuity.open.length+t.continuity.blocked.length)}
+            </summary>
+            <p>{t.data.finish_reason || t.data.verified}</p>
+            <p><b>Дальше</b> · {t.data.next}</p>
+            {t.continuity && [...t.continuity.open,...t.continuity.blocked,...(t.continuity.unlinked||[]).map(x=>x.text)].map((item,i)=><p key={i}>• {item}</p>)}
+            {!!t.coverage?.missing && <p>Без подтверждения критика · {t.coverage.missing}. Откройте вкладку «Критик» для сверки.</p>}
+          </details>}
+        </div>}
         {t?.continuity && tab==="Диалог" && (
           <Continuity key={id} report={t.continuity} pendingReport={!!t.data.close_request}
             idle={run?.warning==="quiet" && !run.busy && t.data.state==="active"}

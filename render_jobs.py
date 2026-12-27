@@ -94,13 +94,15 @@ def command(base,label,cameras,render):
     return f"exec({LAUNCH!r},{values!r})"
 
 
-def recent(root):
+def recent(root, labels=None, *, overview=False):
     folder = Path(root)/"renders"
     jobs=[]
     try:
         if folder.resolve()!=folder.absolute():return []
-        paths=[p for p in folder.glob("job-*.json") if JOB.fullmatch(p.stem) and not p.is_symlink() and p.is_file()]
-        for path in sorted(paths,key=lambda p:p.stat().st_mtime,reverse=True)[:5]:
+        candidates = folder.glob("job-*.json") if labels is None else (
+            folder/(label+".json") for label in labels if isinstance(label,str) and JOB.fullmatch(label))
+        paths=[p for p in candidates if JOB.fullmatch(p.stem) and not p.is_symlink() and p.is_file()]
+        for path in sorted(paths,key=lambda p:p.stat().st_mtime,reverse=True)[:60]:
             try:
                 if path.stat().st_nlink!=1 or path.stat().st_size>65536:continue
                 job=json.loads(path.read_text("utf8"))
@@ -108,14 +110,47 @@ def recent(root):
                 state=job.get("state")
                 if state not in ("running","queued","done","error"):continue
                 age=int(time.time()-path.stat().st_mtime)
-                if age>3600 and state in ("done","error"):continue
+                if not overview and labels is None and age>3600 and state in ("done","error"):continue
+                if overview and ((state=="done" and age>=15) or (state=="error" and age>=120)
+                        or (state in ("queued","running") and age>=720)):
+                    continue
                 if state in ("queued","running") and age>600:state="stale"
                 total=job.get("total")
                 if type(total)!=int or not 1<=total<=24 or not isinstance(job.get("files"),list):continue
-                jobs.append(dict(id=path.stem,state=state,total=total,done=min(total,len(job["files"])),camera=str(job.get("current") or "")[:80]))
+                files=job["files"]
+                if len(files)>total or (state=="done" and len(files)!=total) or (labels is not None and files!=[f"renders/{path.stem}-{n:02d}.png" for n in range(1,len(files)+1)]):
+                    continue
+                jobs.append(dict(id=path.stem,state=state,total=total,done=len(files),age=max(0,age),
+                                 camera=str(job.get("current") or "")[:80]))
             except (OSError,ValueError):continue
     except OSError:pass
-    return jobs
+    if overview:
+        jobs.sort(key=lambda j: j["state"]=="done")
+        return jobs[:3]
+    return jobs if labels is not None else jobs[:5]
+
+
+def sheets(dest, files, transfer, prefix="review"):
+    """Make contact sheets directly in the viewing directory. Always use the returned local path."""
+    import contextlib, io, hashlib
+    if not 1<=len(files)<=24 or len(set(files))!=len(files):
+        raise ValueError("Choose 1-24 distinct exchange images")
+    if any(Path(f).suffix.lower() not in (".png",".jpg",".jpeg",".webp") for f in files):
+        raise ValueError("Expected image names")
+    pages=[]
+    for start in range(0,len(files),4):
+        group=files[start:start+4]
+        path=Path(dest)/f"{prefix}-{start+1:02d}-{start+len(group):02d}.jpg"
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            transfer(["review",str(path),*group])
+        result=json.loads(buf.getvalue())
+        if [row.get("name") for row in result["frames"]]!=group:
+            raise ValueError("Sheet does not match requested frames")
+        actual=Path(result["sheet"])
+        if result.get("sha256") and hashlib.sha256(actual.read_bytes()).hexdigest()!=result["sha256"]:
+            raise ValueError("Local sheet changed")
+        pages.append(dict(path=str(actual),first=start+1,last=start+len(group)))
+    return pages
 
 
 def collect(label, dest, transfer, wait=45, originals=False):
@@ -154,12 +189,6 @@ def collect(label, dest, transfer, wait=45, originals=False):
         result["action"]="Inspect blender jobs ID and the job log. Resume with --job ID. Do not relaunch or submit a partial set."
     if originals and files:
         transfer(["sync",str(dest),*files])
-    for start in range(0,len(files),4):
-        group=files[start:start+4]
-        path=dest / f"{label}-{start+1:02d}-{start+len(group):02d}.jpg"
-        sheet=read(["review",str(path),*group])
-        rows=sheet["frames"]
-        if [r.get("name") for r in rows]!=group:
-            raise ValueError("Sheet does not match requested frames")
-        result["sheets"].append(dict(path=sheet["sheet"],first=start+1,last=start+len(group)))
+    if files:
+        result["sheets"]=sheets(dest,files,transfer,label)
     return result

@@ -27,7 +27,7 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
   if(!detailed && (!idle && !pendingReport && !r.repeated || hidden===signature))return null;
   return <section className={"continuity"+(detailed?" detailed":"")} aria-label="Сверка задачи">
     <div className="continuity-title"><ClipboardCheck size={17}/>
-      <b>{idle?"Пауза · продолжение готово":heading}</b>
+      <b>{idle?"Пауза · проверьте состояние агента":heading}</b>
       {r.total>0 && <small>По отчёту {r.done} из {r.total}</small>}
       {!detailed && <button aria-label="Скрыть сводку" onClick={()=>hide(signature)}><X size={15}/></button>}
     </div>
