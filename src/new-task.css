@@ -297,3 +297,16 @@
 .newtask .nt-row>div{flex-wrap:wrap}
 @media(max-height:540px){.newtask .nt-end{position:static}}
 @media(max-height:680px){.newtask{margin-bottom:6px}}
+
+.guide-shelf {border:1px solid var(--edge);border-radius:15px;padding:15px 18px;margin:12px 0;background:var(--card,transparent)}
+.guide-shelf summary {cursor:pointer;font-weight:600;line-height:1.55}
+.guide-shelf small {color:var(--sub);margin-left:8px;white-space:nowrap}
+.guide-shelf p {font-size:13px;line-height:1.6;color:var(--muted);margin:10px 0}
+.guide-tools {display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.guide-tools :is(button,select,input) {color:inherit;background:var(--bg);padding:8px 10px;border:1px solid var(--edge);border-radius:9px;font-size:13px;min-width:0;max-width:100%}
+.guide-tools input {flex:1 1 145px}
+.guide-tools button[aria-pressed=true],.guide-tools button:hover {color:var(--sub);border-color:currentColor}
+.guide-list {max-height:min(42vh,390px);overflow:auto;overscroll-behavior:contain}
+.guide-list>div {display:flex;gap:12px;align-items:flex-start;padding:11px 4px;border-top:1px solid var(--edge);font-size:14px}
+.guide-list input {accent-color:var(--sub);margin-top:3px;width:17px;height:17px;flex-shrink:0}
+.guide-list details {flex:1;min-width:0}

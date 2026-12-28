@@ -1,3 +1,4 @@
+import {availableFor,engines,library} from "./library";
 import { useState, useRef, useEffect } from "react";
 import {
   Copy,
@@ -82,11 +83,18 @@ export default function NewTask(p: Props) {
   const preview=useRef<HTMLDialogElement>(null)
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const [manual, chooseGuides] = useState<string[]>();
+  const [query, searchGuides] = useState("");
+  const [topic, filterGuides] = useState("");
+  const pool = availableFor(o.engine);
+  const visibleGuides = pool.filter(g=>(!topic || g.engine===topic) &&
+    (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
   const spec = specification(
     task,
     { ...o, history: o.history && p.canRemember },
     p.source,
     refs,
+    manual,
   );
   const ai = usePlanner(spec, p.vault);
   const h = ai.hints;
@@ -99,7 +107,7 @@ export default function NewTask(p: Props) {
             r.skills.some((k) => h.skills.includes(k)),
           ),
         }
-      : route(task, o),
+      : route(task, {...o,engine:spec.engine}),
     audit = o.mode === "audit";
   const signature = JSON.stringify(spec);
   useEffect(() => {
@@ -114,6 +122,7 @@ export default function NewTask(p: Props) {
     if (k === "web") {
       try { localStorage.setItem("studio.webSearch", v ? "on" : "off") } catch {}
     }
+    if(k==="engine"){chooseGuides(undefined);filterGuides("");searchGuides("")}
     set((prev) => ({ ...prev, [k]: v }));
   }
   function buttons(
@@ -259,7 +268,7 @@ export default function NewTask(p: Props) {
             <button
               className="nt-clear"
               title="Очистить задачу"
-              onClick={() => {restore(task);write("");textarea.current?.focus()}}
+              onClick={() => {restore(task);write("");chooseGuides(undefined);textarea.current?.focus()}}
             >
               <X />
             </button>
@@ -304,11 +313,11 @@ export default function NewTask(p: Props) {
           both: p.desktop?"Blender + Unity":"Оба",
           babylon:"Babylon.js",
         })}
-        {o.engine.startsWith("babylon") && <div className="hub-card">
+        {spec.engine.startsWith("babylon") && <div className="hub-card">
           <b>Основная сцена · Babylon.js</b>
           <div className="nt-flags">{["blender","unity"].map(k=><label key={k}>
-            <input type="checkbox" checked={o.engine.includes(k)} onChange={()=>{
-              const others=["blender","unity"].filter(v=>v===k?!o.engine.includes(v):o.engine.includes(v));
+            <input type="checkbox" checked={spec.engine.includes(k)} onChange={()=>{
+              const others=["blender","unity"].filter(v=>v===k?!spec.engine.includes(v):spec.engine.includes(v));
               toggle("engine",["babylon",...others].join("-"))
             }}/>{k==="blender"?"Модели из Blender":"Также Unity"}</label>)}</div>
           <p>{!p.desktop?"Для подключения используйте Bridge Studio 6.1 или новее.":p.babylonMode==="edit"?"Редактирование разрешено настройками моста.":p.babylonMode==="read"?"Мост разрешает только просмотр.":"Включите Babylon.js в настройках подключения и перезапустите мост."}</p>
@@ -367,6 +376,32 @@ export default function NewTask(p: Props) {
           <button onClick={p.archive} title={p.desktop?"Показать архив в Проводнике":"Скачать архив агента"}><Package/>ZIP агента</button>
         </div>}
         <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
+      <details className="guide-shelf">
+        <summary>Библиотека промтов <small>{manual?"Вручную":"Авто"} · {spec.guides.length} из {pool.length}</small></summary>
+        <p>Выберите до пяти инструкций. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
+        <div className="guide-tools">
+          <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>
+          <button type="button" onClick={()=>chooseGuides([])}>Без шаблонов</button>
+          <select aria-label="Редактор шаблона" value={topic} onChange={e=>filterGuides(e.target.value)}>
+            <option value="">Все доступные</option>
+            {Object.entries(engines).filter(([id])=>pool.some(g=>g.engine===id)).map(([id,t])=><option key={id} value={id}>{t}</option>)}
+          </select>
+          <input type="search" value={query} aria-label="Поиск промтов" placeholder="Например, локти" onChange={e=>searchGuides(e.target.value)}/>
+        </div>
+        <div className="guide-tools">{library.filter(g=>spec.guides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>chooseGuides(spec.guides.filter(id=>id!==g.id))}>{g.title} ×</button>)}</div>
+        <div className="guide-list">
+          {!visibleGuides.length && <p>Ничего не найдено. Измените запрос или редактор.</p>}
+          {visibleGuides.map(g=>{
+            const on=spec.guides.includes(g.id);
+            return <div key={g.id}>
+              <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&spec.guides.length>=5}
+                onChange={()=>chooseGuides(on?spec.guides.filter(id=>id!==g.id):[...spec.guides,g.id])}/>
+              <details><summary>{g.title} <small>{engines[g.engine]}</small></summary>
+              {!audit && <p>{g.work}</p>}<p><b>Проверка</b> · {g.check}</p></details>
+            </div>
+          })}
+        </div>
+      </details>
       </div>
       </div>
       {show&&<dialog ref={preview} className="nt-preview" aria-label="Готовое задание" onClose={()=>view(false)} onClick={e=>{if(e.target===preview.current)view(false)}}>

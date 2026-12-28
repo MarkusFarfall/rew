@@ -193,3 +193,21 @@ for(const engine of ["both","unity","blender","auto"]){
   assert(!brief(s,"t-check","",true).includes("--backend babylon"))
 }
 console.log("Babylon routing, AI response validation and isolation OK")
+
+const library=require("./src/library.json")
+assert.equal(new Set(library.map(x=>x.id)).size,36)
+for(const engine of ["blender","unity","babylon"]){
+  assert.equal(library.filter(g=>g.engine===engine).length,12)
+  for(const g of library.filter(g=>g.engine===engine)){
+    const s=specification("test",{...initial,engine},undefined,[],[g.id])
+    assert(brief(s,"t","").includes(g.work)&&brief(s,"t","").includes(g.check))
+    const audit=specification("test",{...initial,engine,mode:"audit"},undefined,[],[g.id])
+    assert(!brief(audit,"t","").includes(g.work))
+    assert(!JSON.stringify(requestFor(audit,"claude-haiku-5-5")).includes(g.work))
+  }
+}
+assert.deepEqual(specification("исправь риг локтя в Blender",initial).guides,["repair"])
+assert.deepEqual(specification("BMW без интерьера",{...initial,engine:"blender"}).guides,["car"])
+assert.deepEqual(specification("меню Unity",initial,undefined,[],[]).guides,[])
+assert.equal(specification("test",initial,undefined,[],["hinge","car"]).engine,"babylon-blender")
+console.log("36 guides, isolation, manual override and read-only mode OK")

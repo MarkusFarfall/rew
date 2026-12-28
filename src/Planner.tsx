@@ -63,6 +63,7 @@ export function usePlanner(
   const controller = useRef<AbortController | null>(null);
   const signature = JSON.stringify([
     spec.task,
+    spec.guides,
     spec.engine,
     spec.mode,
     spec.quality,

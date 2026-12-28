@@ -1,3 +1,4 @@
+import {selectGuides,guideText} from "./library";
 import routes from "./routes.json";
 import { DEFAULT_KIT_URL, KIT_SHA256, executionStart } from "./prompts/build";
 export type TaskSource = { id: string; rev: number; title: string };
@@ -46,7 +47,7 @@ export function route(task: string, o: Settings) {
     /модел|реалист|фильм|самол[её]т|сцен[ауые]|рендер|кино|airplane|model|render|film/.test(
       text,
     );
-  const engine =
+  const engine: Settings["engine"] =
     o.engine !== "auto"
       ? o.engine
       : /babylon|бабилон|вавилон\.js/.test(text)
@@ -86,12 +87,19 @@ export function specification(
   o: Settings,
   source?: TaskSource,
   refs: string[] = [],
+  manual?: string[],
 ) {
-  const plan = route(task, o);
+  const targets = new Set(selectGuides(task,o.engine,manual).map(g=>g.engine));
+  const preferred: Settings["engine"] = targets.has("babylon")
+    ? targets.has("blender") ? targets.has("unity") ? "babylon-blender-unity" : "babylon-blender" : targets.has("unity") ? "babylon-unity" : "babylon"
+    : targets.has("unity") ? targets.has("blender") ? "both" : "unity" : targets.has("blender") ? "blender" : "auto";
+  const locked = o.engine==="auto" && !!manual?.length && targets.size>0;
+  const plan = route(task, locked ? {...o,engine:preferred} : o);
   const audit = o.mode === "audit";
   return {
     ...o,
-    engine: plan.engine.startsWith("babylon") ? plan.engine : o.engine,
+    engine: locked || plan.engine.startsWith("babylon") ? plan.engine : o.engine,
+    guides: selectGuides(task, o.engine==="auto" && manual ? "auto" : plan.engine, manual).map(p=>p.id),
     task: task.trim(),
     history: o.history && !audit,
     save: o.save && !audit,
@@ -201,6 +209,7 @@ export function brief(
     instruction,
     approach,
     executionStart(en),
+    guideText(spec.guides,spec.engine,audit),
     spec.engine.startsWith("babylon") ? [
       "Use attached mcp-agent-v12.5.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
       "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",

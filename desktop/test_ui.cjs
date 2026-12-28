@@ -98,6 +98,13 @@ async function check(browser) {
   await advanced.click();
   await webSearch.check();
   await advanced.click();
+  await page.locator(".guide-shelf > summary").click();
+  await page.getByLabel("Поиск промтов").fill("локти");
+
+  await page.getByLabel("Ремонт деформаций").check();
+  await page.locator(".guide-tools").getByText("Авто",{exact:true}).click();
+  await page.getByLabel("Поиск промтов").fill("");
+  await page.locator(".guide-shelf > summary").click();
   await text.fill("Модель самолёта");
   await page.locator(".nt-clear").click();
   await click("Вернуть текст");
@@ -107,7 +114,7 @@ async function check(browser) {
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes("Модель самолёта"));
   await click("Babylon.js");
-  await page.getByLabel("Модели из Blender").check();
+  await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
   assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.5.zip"));

@@ -1,3 +1,4 @@
+import {guideText} from "./library";
 import routes from "./routes.json";
 import type { Spec } from "./tasks";
 
@@ -33,6 +34,7 @@ export function requestFor(s: Spec, model: Model, context = "") {
         role: "user",
         content: JSON.stringify({
           task: s.task,
+          optionalGuidance: guideText(s.guides,s.engine,s.mode==="audit") || undefined,
           editor: s.engine,
           mode: s.mode,
           quality: s.quality,
