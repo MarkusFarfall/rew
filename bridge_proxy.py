@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "12.5"
+BRIDGE_VERSION = "12.6"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -285,10 +285,10 @@ class StdioMCPServer:
         if fut is None:
             return None
         try:
-            return {**fut.result(timeout=180), "id": orig_id}
+            return {**fut.result(timeout=getattr(self,"response_timeout",180)), "id": orig_id}
         except FutureTimeout:
             self.pending.pop(out["id"], None)
-            raise RuntimeError("Blender MCP did not answer within 180 s")
+            raise RuntimeError("MCP response timeout. Inspect editor before retrying.")
 
 
 def ensure_backends(cfg: dict) -> None:

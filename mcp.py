@@ -5,6 +5,8 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   blender proof LOCAL_DIR CAMERA... | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
   babylon overview | babylon preview | tools --backend babylon | skill babylon-editor
+  babylon import SOURCE.glb --project ROOT [--folder SUBDIR] | babylon capture [--size 960x540]
+  babylon jobs | babylon result ID [--wait 60] | babylon sheet OUT.jpg ID1 ID2
   project overview | project verify [--backend blender|unity]
   session recover | session finalize @progress.json [--backend blender|unity]
   unity diagnose | unity playtest [NAME...] | blender preview OUT_DIR CAMERA...
@@ -33,7 +35,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.5, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.6, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -226,7 +228,7 @@ class MCPClient:
             query["ref"] = upload
         headers, text = http_get(f"{self.base}/rpc?{urllib.parse.urlencode(query)}", self.token, {
             "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": PROTO_VERSION,
-            **({"X-Bridge-Run":self.run_id} if self.run_id else {})})
+            **({"X-Bridge-Run":self.run_id} if self.run_id else {})},timeout=getattr(self,"rpc_timeout",200))
         sid = headers.get("Mcp-Session-Id")
         if sid and sid != self.session_id:
             self._save_session(sid)
@@ -238,7 +240,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.5"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.6"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -743,6 +745,14 @@ def run(cmd: str, args: list[str]) -> None:
             return exchange.resilient_transfer(base, token, args, NoRedirect)
         except (ValueError, OSError) as exc:
             raise BridgeError(str(exc)) from None
+    if scope=="babylon" and cmd in ("babylon","call"):
+        import babylon_ops
+        auto=cmd=="call" and args and args[0].removeprefix("babylon.") in babylon_ops.SLOW
+        if run_id and (auto or (cmd=="babylon" and args!=["overview"])):
+            if auto and "." not in args[0]:args[0]="babylon."+args[0]
+            return babylon_ops.cli(base,token,run_id,cmd,args,NoRedirect,read_arguments,show,option)
+        if not run_id and cmd=="babylon" and args[:1] not in (["overview"],["preview"]):
+            raise BridgeError("Durable Babylon operations need session begin/resume. For one-shot use babylon preview or call babylon.TOOL.")
     ws = Workspace(base, token, scope)
     if run_id:
         for client in ws.clients.values():client.run_id=run_id

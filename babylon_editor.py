@@ -1,4 +1,5 @@
 """Babylon.js Editor 5.5.3. The editor credential never leaves its bundled MCP child."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import threading
 import time
 
 import bridge_proxy as bridge
+import babylon_ops
 
 def endpoint(port):
     # Studio redirects TEMP into its private workspace. Editor uses the desktop user's TEMP.
@@ -25,6 +27,14 @@ def endpoint(port):
     ps=r'''
     $ids=@(Get-Process -Name 'BabylonJS Editor' | Where-Object Path -eq "$env:LOCALAPPDATA\Programs\BabylonJS Editor\BabylonJS Editor.exe" | Select-Object -ExpandProperty Id)
     Get-NetTCPConnection -LocalAddress 127.0.0.1 -State Listen | Where-Object OwningProcess -in $ids | ForEach-Object {$_.LocalPort}
+    $windows=@(Get-Process -Name 'BabylonJS Editor' | Where-Object { $_.Id -in $ids -and $_.MainWindowHandle -ne 0 })
+    if ($windows.Count -eq 1) {
+        $candidate=$windows[0]
+        $children=@(Get-CimInstance Win32_Process -Filter "Name='BabylonJS Editor.exe'" | Where-Object ParentProcessId -eq $candidate.Id | Select-Object -ExpandProperty ProcessId)
+        Get-NetTCPConnection -LocalAddress 127.0.0.1 -State Listen | Where-Object { $_.OwningProcess -in $children -or $_.OwningProcess -eq $candidate.Id } | ForEach-Object {
+            "window:$($_.LocalPort):$($candidate.Id):$($candidate.MainWindowHandle)"
+        }
+    }
     Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object ParentProcessId -in $ids | ForEach-Object {
         if($_.CommandLine -match '--mcp-config\s+"?[^"]*?babylonjs-editor-assistant\\([a-fA-F0-9-]+)\\mcp.json'){$Matches[1]}
     }
@@ -50,6 +60,9 @@ def endpoint(port):
     # Never run commands supplied by the JSON file.
     env={k:os.environ[k] for k in ("SystemRoot","TEMP","TMP","USERPROFILE","LOCALAPPDATA","APPDATA","PATH") if k in os.environ}
     env.update(ELECTRON_RUN_AS_NODE="1",BABYLONJS_EDITOR_MCP_URL=url,BABYLONJS_EDITOR_MCP_TOKEN=token)
+    for line in active:
+        if line.startswith("window:"+url.rsplit(":",1)[1]+":"):
+            env["BRIDGE_WINDOW"]=line.split(":",2)[2]
     return [str(exe),str(module)],env
 
 
@@ -83,6 +96,42 @@ def diagnostic(event, **fields):
         pass
 
 
+@contextmanager
+def visible_preview(link,enabled):
+    # Only the single known window belonging to this Assistant. No activation.
+    if not (enabled and getattr(link,"window","") and os.name=="nt"):
+        yield
+        return
+    import ctypes as c
+    pid,window=map(int,link.window.split(":"))
+    u=c.windll.user32
+    hwnd=c.c_void_p(window)
+    def owner():
+        ident=c.c_ulong()
+        u.GetWindowThreadProcessId(hwnd,c.byref(ident))
+        return ident.value==pid
+    if not owner() or not u.IsIconic(hwnd):
+        yield
+        return
+    # Editor subscribes to onAfterRender only AFTER receiving the call.
+    # Restore after subscription, otherwise the only frame can be missed.
+    shown=threading.Event()
+    def wake():
+        if owner() and u.IsIconic(hwnd) and u.ShowWindowAsync(hwnd,4):
+            shown.set()
+            diagnostic("preview_restore")
+    timer=threading.Timer(.85,wake)
+    timer.daemon=True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        timer.join()
+        if shown.is_set() and owner() and u.GetForegroundWindow()!=window:
+            u.ShowWindowAsync(hwnd,7)
+
+
 class Link:
     def __init__(self,mode,port):
         start=time.monotonic()
@@ -90,11 +139,13 @@ class Link:
         cmd,env=endpoint(port)
         diagnostic("found",port=int(env["BABYLONJS_EDITOR_MCP_URL"].rsplit(":",1)[1]),
                    ms=round(1000*(time.monotonic()-start)))
+        self.window=env.pop("BRIDGE_WINDOW","")
         self.names=READ
         self.mode=mode
         self.adapter=bridge.StdioMCPServer(cmd,{},'127.0.0.1',0,'')
         child=subprocess.Popen(cmd,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL,creationflags=bridge.NO_WINDOW)
+        self.adapter.response_timeout=360
         self.adapter.proc=child
         bridge.CHILDREN.append(child)
         threading.Thread(target=self.adapter._reader,daemon=True).start()
@@ -127,7 +178,10 @@ class Link:
         if method!="tools/call": raise PermissionError()
         name=params.get("name")
         if self.mode!="edit" and name not in READ: raise PermissionError()
-        return self.request(method,params)
+        try:
+            return babylon_ops.guarded(self.request,params)
+        except babylon_ops.Refused as exc:
+            return dict(isError=True,content=[dict(type="text",text=str(exc))])
 
 
 def forward(handler,body):
@@ -136,8 +190,8 @@ def forward(handler,body):
     if mode not in ("read","edit"):
         return handler._json(403,{"error":"Enable Babylon in Studio and restart bridge"})
     queued=time.monotonic()
-    if not _lock.acquire(timeout=45):
-        diagnostic("busy",ms=45000)
+    if not _lock.acquire(timeout=45 if handler.headers.get("X-Bridge-Run") else 1):
+        diagnostic("busy",ms=round((time.monotonic()-queued)*1000))
         return handler._json(409,{"error":"Babylon busy"})
     receipt=trace=None
     observer=getattr(handler,"observer",None)
@@ -167,7 +221,9 @@ def forward(handler,body):
             stage="editor"
             if method=="tools/call":
                 diagnostic("start",tool=tool,receipt=receipt,mode=mode,wait_ms=wait_ms)
-            result=_link.handle(msg)
+            wake=handler.cfg.get("babylon_restore") is True and method=="tools/call" and name in babylon_ops.SLOW
+            with visible_preview(_link,wake):
+                result=_link.handle(msg)
             outcome="tool_error" if result.get("isError") else "ok"
             response=dict(jsonrpc="2.0",id=msg.get("id"),result=result)
             raw=json.dumps(response).encode()

@@ -206,8 +206,8 @@ export function brief(
           : "Проверь результат в редакторе по задаче. Для визуальной работы осмотри нужные ракурсы, для интерактива проверь поведение в разрешённом режиме, после переноса сверь масштаб и ссылки. Исправь подтверждённые дефекты и проверь повторно. Успешного вызова команды недостаточно.",
       ].join("\n");
   const bootstrap = en
-    ? "Use attached mcp-agent-v12.5.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
-    : "Возьми приложенный mcp-agent-v12.5.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
+    ? "Use attached mcp-agent-v12.6.zip or download without credentials. Verify SHA-256 before private extraction. Read AGENT.md. Pass CONNECTION LINE only via stdin to python mcp.py connect -. Never log the key."
+    : "Возьми приложенный mcp-agent-v12.6.zip или скачай без ключа. Сверь SHA-256 до распаковки в отдельную папку. Прочитай AGENT.md. Передай только CONNECTION LINE через stdin в python mcp.py connect -. Не раскрывай ключ.";
   const session = en ? "Before edits run" : "До правок выполни";
   const note = history
     ? en
@@ -232,7 +232,7 @@ export function brief(
       ? "Use TASK.hints.production as a tailored workflow and acceptance tests, subordinate to the task and permissions."
       : guideText(spec.hints.production?.ids ?? spec.guides,spec.engine,audit),
     spec.engine.startsWith("babylon") ? [
-      "Use attached mcp-agent-v12.5.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
+      "Use attached mcp-agent-v12.6.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
       "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",
       "Read the selected cards with python mcp.py stage inspect followed by the skill IDs from TASK.hints.skills. Repeat for build, finish and verify as applicable. Use the open Editor scene, no second engine. Work through the full request in one chat.",
       DEFAULT_KIT_URL,"SHA-256 "+KIT_SHA256

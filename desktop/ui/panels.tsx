@@ -851,6 +851,8 @@ export function Preferences({
           {o.babylon_mode && o.babylon_mode!=="off" && <>
             <p>Откройте проект и AI Assistant с Claude Code. Оставьте окно видимым для быстрых снимков. Сохраните настройки и перезапустите мост.</p>
             {o.babylon_mode==="edit" && <p className="warn">Все владельцы подключения смогут изменять проект и запускать код на ПК. Только для доверенного агента.</p>}
+            <label><input type="checkbox" checked={!!o.babylon_restore} onChange={e=>change({...o,babylon_restore:e.target.checked})}/> Временно показывать свёрнутый Babylon.js для снимков и долгих операций</label>
+            <p>Только при одном окне редактора. Мост не забирает фокус и снова сворачивает окно, если вы в него не переключились.</p>
             <label>Порт Assistant при нескольких окнах
               <input type="number" placeholder="Автоматически" value={o.babylon_port||""} onChange={e=>change({...o,babylon_port:Number(e.target.value)})}/>
             </label>

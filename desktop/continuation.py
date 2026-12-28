@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 import sqlite3
+import coordination
 import dialog
 import sessions
 import task_review
@@ -33,5 +34,6 @@ def snapshot(path, project):
             if mode and mode!="off":
                 reviews=[dict(r) for r in db.execute("""SELECT id,text,how FROM critic_remarks
                     WHERE task=? AND state='open' AND released IS NOT NULL ORDER BY id DESC LIMIT 16""",(project,))]
-        return dict(rev=row["rev"],data=data,review=status,calls=calls,remarks=reviews,
+        observed=coordination.babylon_memory(db,project,checkpoint) if "babylon_events" in tables else None
+        return dict(babylon=observed,rev=row["rev"],data=data,review=status,calls=calls,remarks=reviews,
                     pending=[dict(seq=m["seq"],body=m["body"]) for m in dialog.rows(db,project)])

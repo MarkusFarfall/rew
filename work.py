@@ -10,6 +10,7 @@ import urllib.request
 from contextlib import closing
 
 MAX = 256 * 1024
+_babylon_lane = threading.Lock()
 
 
 def check(ok, reason="invalid request"):
@@ -95,6 +96,13 @@ class Journal:
                 check(row["fingerprint"] == signature, "ID in use for another command")
                 return dict(id=name, status=row["status"])
             backend = tool.split(".")[0]
+            if backend=="babylon" and task:
+                previous=db.execute("""SELECT j.id,j.status FROM jobs j JOIN job_tasks t ON t.id=j.id
+                    WHERE t.task=? AND j.fingerprint=? AND j.status!='failed' ORDER BY j.ts DESC LIMIT 1""",(task,signature)).fetchone()
+                if previous and (previous["status"] in ("accepted","running") or
+                    (not q.get("fresh") and tool!="babylon.get_screenshot" and
+                     (previous["status"]=="unknown" or tool in ("babylon.import_asset","babylon.instantiate_mesh_asset","babylon.delete_node","babylon.create_script","babylon.attach_script")))):
+                    return dict(id=previous["id"],status=previous["status"],existing=True)
             if task:
                 check(db.execute("SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1",(task,)).fetchone()[0]==q["run"],"Inactive session")
             check(db.execute("SELECT count(*) FROM jobs WHERE status IN ('accepted','running')").fetchone()[0]<16,"Queue full")
@@ -109,7 +117,14 @@ class Journal:
         try:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("UPDATE jobs SET status='running' WHERE id=?",(name,))
-            result = execute(tool,args)
+            if tool.startswith("babylon."):
+                with _babylon_lane:
+                    result=execute(tool,args)
+                if tool=="babylon.get_screenshot":
+                    import babylon_ops
+                    result=babylon_ops.save_image(self.path.parent/"exchange",result)
+            else:
+                result = execute(tool,args)
             payload = result.get("structuredContent")
             failed = result.get("isError") or isinstance(payload,dict) and payload.get("success") is False
             status = "failed" if failed else "returned"
@@ -133,6 +148,7 @@ def serve(handler, journal):
         backend, action = tool.split(".",1)
         client = mcp.MCPClient(f"http://127.0.0.1:{port}", token, backend)
         client.run_id=q.get("run")
+        if backend=="babylon":client.rpc_timeout=420
         client.ready = False
         client._save_session = lambda sid: setattr(client,"session_id",sid)
         result = client.rpc("tools/call", {"name":action,"arguments":args})

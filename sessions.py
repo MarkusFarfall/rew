@@ -365,6 +365,18 @@ def record(journal, run, backend, body):
             (run, backend + "." + tool, time.time_ns(), "running"),
         ).lastrowid
         db.execute("INSERT INTO diagnostics(receipt,request_bytes) VALUES(?,?)",(receipt,len(body)))
+        if backend=="babylon" and (tool not in {"get_active_scene","get_console_logs","get_scene_hierarchy","get_node","get_mesh_bounding_info"}):
+            args=msg.get("params",{}).get("arguments") or {}
+            subject=""
+            if isinstance(args,dict):
+                for k in ("nodeId","nodeName","name","sourcePath","assetPath","scriptPath","path"):
+                    value=args.get(k)
+                    if isinstance(value,str):
+                        leaf=value.replace(chr(92),"/").split("/")[-1]
+                        if re.fullmatch(r"[\w .()-]{1,120}",leaf) and not re.search("sk-|token|password|bearer|secret|api.key",leaf,re.I):
+                            subject=leaf
+                            break
+            db.execute("INSERT INTO babylon_events VALUES (?,?)",(receipt,subject))
         return receipt
 
 

@@ -3,6 +3,7 @@ import {sensitive} from "../../src/nyx";
 type Item={text:string;state:string;evidence?:string};
 type Snapshot={
  rev:number;
+ babylon?:{events:{id:number;tool:string;subject:string;status:string}[];save_returned:boolean};
  data:{plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
  review?:{unlinked?:{id:string;text:string}[];removed?:string[]};
  calls?:{tool:string;status:string;n:number}[];
@@ -32,6 +33,10 @@ export function continuation(s:Snapshot,report?:string){
  const pending=plan.filter(p=>["doing","todo"].includes(p.state));
  section("Проверить в первую очередь",s.pending?.map(m=>"#"+m.seq+" "+m.body),6);
  section("После последней отметки · вызовы не доказывают успех",s.calls?.map(c=>c.tool+" · "+c.status+" × "+c.n),12);
+ if(s.babylon?.events.length){
+  section("Babylon · последние операции, сначала новые",s.babylon.events.map(e=>"#"+e.id+" "+e.tool+" "+e.subject+" · "+e.status),16);
+  if(!s.babylon.save_returned)lines.push("После отметки нет подтверждения save_scene. Сверь сцену на диске и в редакторе.");
+ }
  section("Следующий шаг по последнему отчёту",[d.next],1,600);
  section("В работе и в очереди",pending.map(p=>(p.state==="doing"?"Начато · ":"Далее · ")+p.text),16);
  section("Блокеры",plan.filter(p=>p.state==="blocked").map(p=>p.text));

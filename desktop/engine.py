@@ -279,7 +279,7 @@ def options():
         "port": 8787,
         "tunnel": "cloudflared",
         "auto": True,
-        "babylon_mode":"off", "babylon_port":0,
+        "babylon_mode":"off", "babylon_port":0,"babylon_restore":False,
         "blender": 8000,
         "unity": 8080,
         **b.read_json(settings),
@@ -302,6 +302,7 @@ def start():
         tunnel=opts["tunnel"],
         auto_start_backends=opts["auto"],
         babylon_mode=opts["babylon_mode"], babylon_port=opts["babylon_port"],
+        babylon_restore=opts.get("babylon_restore") is True,
     )
     for editor in ("unity","blender"):
         cfg[editor + "_url"] = "http://127.0.0.1:" + str(opts[editor])
@@ -556,6 +557,8 @@ def delete_project(project_id):
         if not exists:
             raise ValueError("Работа не найдена")
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if {"babylon_events","receipts","runs"}<=tables:
+            db.execute("DELETE FROM babylon_events WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",(project_id,))
         if "diagnostics" in tables and "receipts" in tables and "runs" in tables:
             db.execute(
                 "DELETE FROM diagnostics WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",

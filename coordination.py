@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS job_tasks(id TEXT PRIMARY KEY, task TEXT NOT NULL, accepted INTEGER, ended INTEGER);
+CREATE TABLE IF NOT EXISTS babylon_events(receipt INTEGER PRIMARY KEY, subject TEXT);
 CREATE INDEX IF NOT EXISTS jobs_by_task ON job_tasks(task,accepted);
 CREATE TABLE IF NOT EXISTS editor_bindings(task TEXT, backend TEXT, port INTEGER, target TEXT,
  PRIMARY KEY(task,backend), UNIQUE(backend,port));
@@ -111,5 +112,18 @@ def evidence(db, task, checkpoint):
             FROM job_tasks t JOIN jobs j ON j.id=t.id WHERE t.task=? AND
             (coalesce(t.ended,t.accepted)>? OR j.status IN ('running','accepted','unknown'))
             ORDER BY j.status IN ('running','accepted') DESC,t.accepted DESC LIMIT 20""",(task,checkpoint))]
+    if "babylon_events" in tables:
+        result["babylon"]=babylon_memory(db,task,checkpoint)
     result["verify_before_retry"] = bool(counts.get("unknown") or counts.get("running") or result["files"] or result["jobs"])
     return result
+
+
+def babylon_memory(db,task,checkpoint):
+    # Tool results describe attempts. Never mark requirements as complete from these.
+    rows=db.execute('''SELECT r.id,r.tool,r.status,e.subject,r.started FROM receipts r
+        JOIN runs s ON r.run=s.id JOIN babylon_events e ON e.receipt=r.id
+        WHERE s.task=? AND (r.started>? OR r.ended>? OR r.status='running')
+        ORDER BY r.id DESC LIMIT 40''',(task,checkpoint,checkpoint))
+    events=[dict(r) for r in rows]
+    return dict(events=events,save_returned=any(e["tool"]=="babylon.save_scene" and e["status"]=="returned" for e in events),
+                note="Observed calls only. Check editor state, saved files and pending jobs before repeating work.")

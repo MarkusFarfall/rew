@@ -351,7 +351,7 @@ export default function NewTask(p: Props) {
             }}/>{k==="blender"?"Модели из Blender":"Также Unity"}</label>)}</div>
           <p>{!p.desktop?"Для подключения используйте Bridge Studio 6.1 или новее.":p.babylonMode==="edit"?"Редактирование разрешено настройками моста.":p.babylonMode==="read"?"Мост разрешает только просмотр.":"Включите Babylon.js в настройках подключения и перезапустите мост."}</p>
           <button type="button" onClick={p.archive}>{p.desktop?"Открыть папку агента":"Скачать ZIP агента"}</button>
-          <p>Если агент не может скачать архив, приложите mcp-agent-v12.5.zip к сообщению.</p>
+          <p>Если агент не может скачать архив, приложите mcp-agent-v12.6.zip к сообщению.</p>
         </div>}
         {buttons("quality", "Проработка", {
           quick: "Быстро",

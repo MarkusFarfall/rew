@@ -38,7 +38,7 @@ export type Status = {
   uv: boolean;
   babylonMode?:string;
   options: {
-    babylon_mode?:"off"|"read"|"edit"; babylon_port?:number;
+    babylon_mode?:"off"|"read"|"edit"; babylon_port?:number; babylon_restore?:boolean;
     port: number;
     auto: boolean;
     tunnel: string;
