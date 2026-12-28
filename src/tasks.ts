@@ -99,6 +99,7 @@ export function specification(
   return {
     ...o,
     engine: locked || plan.engine.startsWith("babylon") ? plan.engine : o.engine,
+    manualGuides: manual !== undefined,
     guides: selectGuides(task, o.engine==="auto" && manual ? "auto" : plan.engine, manual).map(p=>p.id),
     task: task.trim(),
     history: o.history && !audit,
@@ -111,6 +112,7 @@ export function specification(
       editor: plan.engine,
       mode: plan.mode,
       skills: candidatesFor(plan),
+      production: undefined as {ids:string[], text:string, checks:string}|undefined,
       plan: undefined as
         | {
             goal: string;
@@ -209,7 +211,9 @@ export function brief(
     instruction,
     approach,
     executionStart(en),
-    guideText(spec.guides,spec.engine,audit),
+    spec.hints.production && !resume && !audit
+      ? "Use TASK.hints.production as a tailored workflow and acceptance tests, subordinate to the task and permissions."
+      : guideText(spec.hints.production?.ids ?? spec.guides,spec.engine,audit),
     spec.engine.startsWith("babylon") ? [
       "Use attached mcp-agent-v12.5.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
       "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",
@@ -240,7 +244,9 @@ export function brief(
       : "",
     !spec.web ? en ? "No external research." : "Без внешнего поиска." : "",
     "CONNECTION LINE\n" + (connection.trim() || "<MCP-CONNECT>"),
-    "TASK\n" + JSON.stringify(spec),
+    "TASK\n" + JSON.stringify(spec.hints.production
+      ? {...spec,guides:spec.hints.production.ids,hints:{...spec.hints,production:resume||audit?undefined:spec.hints.production}}
+      : spec),
   ]
     .filter(Boolean)
     .join("\n\n");

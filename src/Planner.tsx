@@ -64,6 +64,7 @@ export function usePlanner(
   const signature = JSON.stringify([
     spec.task,
     spec.guides,
+    spec.manualGuides,
     spec.engine,
     spec.mode,
     spec.quality,
@@ -85,7 +86,7 @@ export function usePlanner(
     if (choice === "local" || busy || current) return;
     const c = new AbortController();
     controller.current = c;
-    const timeout = setTimeout(() => c.abort("timeout"), vault?130000:45000);
+    const timeout = setTimeout(() => c.abort("timeout"), 130000);
     setBusy(true);
     details("");
     fail("");
@@ -235,6 +236,17 @@ export function usePlanner(
                   : "✓ План сохранён"}
               </strong>
               <p>{current.hints.skills.join(" · ")}</p>
+              {current.hints.production && (["text","checks"] as const).map(field=>
+                <label key={field}>
+                  {field==="text"?"Задание по выбранным шаблонам":"Проверка результата"}
+                  <textarea rows={field==="text"?8:4} maxLength={field==="text"?2600:1400}
+                    value={current.hints.production![field]}
+                    onChange={e=>{
+                      const value=e.target.value;
+                      if(sensitive(value)||(key.trim().length>=12 && value.includes(key.trim())))return;
+                      save({...current,hints:{...current.hints,production:{...current.hints.production!,[field]:value}}});
+                    }}/>
+                </label>)}
               {current.hints.plan &&
                 (
                   [

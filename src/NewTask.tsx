@@ -99,6 +99,7 @@ export default function NewTask(p: Props) {
   const ai = usePlanner(spec, p.vault);
   const h = ai.hints;
   if (h) spec.hints = h;
+  const activeGuides=h?.production?.ids ?? spec.guides;
   const plan = h
       ? {
           engine: h.editor,
@@ -377,8 +378,8 @@ export default function NewTask(p: Props) {
         </div>}
         <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
       <details className="guide-shelf">
-        <summary>Библиотека промтов <small>{manual?"Вручную":"Авто"} · {spec.guides.length} из {pool.length}</small></summary>
-        <p>Выберите до пяти инструкций. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
+        <summary>Библиотека промтов <small>{manual?"Вручную":h?.production?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small></summary>
+        <p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
         <div className="guide-tools">
           <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>
           <button type="button" onClick={()=>chooseGuides([])}>Без шаблонов</button>
@@ -388,16 +389,16 @@ export default function NewTask(p: Props) {
           </select>
           <input type="search" value={query} aria-label="Поиск промтов" placeholder="Например, локти" onChange={e=>searchGuides(e.target.value)}/>
         </div>
-        <div className="guide-tools">{library.filter(g=>spec.guides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>chooseGuides(spec.guides.filter(id=>id!==g.id))}>{g.title} ×</button>)}</div>
+        <div className="guide-tools">{library.filter(g=>activeGuides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>chooseGuides(activeGuides.filter(id=>id!==g.id))}>{g.title} ×</button>)}</div>
         <div className="guide-list">
           {!visibleGuides.length && <p>Ничего не найдено. Измените запрос или редактор.</p>}
           {visibleGuides.map(g=>{
-            const on=spec.guides.includes(g.id);
+            const on=activeGuides.includes(g.id);
             return <div key={g.id}>
-              <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&spec.guides.length>=5}
-                onChange={()=>chooseGuides(on?spec.guides.filter(id=>id!==g.id):[...spec.guides,g.id])}/>
+              <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&activeGuides.length>=5}
+                onChange={()=>chooseGuides(on?activeGuides.filter(id=>id!==g.id):[...activeGuides,g.id])}/>
               <details><summary>{g.title} <small>{engines[g.engine]}</small></summary>
-              {!audit && <p>{g.work}</p>}<p><b>Проверка</b> · {g.check}</p></details>
+              {g.example && <p><i>{g.example}</i></p>}{!audit && <p>{g.work}</p>}<p><b>Проверка</b> · {g.check}</p></details>
             </div>
           })}
         </div>

@@ -195,9 +195,9 @@ for(const engine of ["both","unity","blender","auto"]){
 console.log("Babylon routing, AI response validation and isolation OK")
 
 const library=require("./src/library.json")
-assert.equal(new Set(library.map(x=>x.id)).size,36)
+assert.equal(new Set(library.map(x=>x.id)).size,68)
 for(const engine of ["blender","unity","babylon"]){
-  assert.equal(library.filter(g=>g.engine===engine).length,12)
+  assert.equal(library.filter(g=>g.engine===engine).length,engine==="blender"?28:20)
   for(const g of library.filter(g=>g.engine===engine)){
     const s=specification("test",{...initial,engine},undefined,[],[g.id])
     assert(brief(s,"t","").includes(g.work)&&brief(s,"t","").includes(g.check))
@@ -210,4 +210,25 @@ assert.deepEqual(specification("исправь риг локтя в Blender",ini
 assert.deepEqual(specification("BMW без интерьера",{...initial,engine:"blender"}).guides,["car"])
 assert.deepEqual(specification("меню Unity",initial,undefined,[],[]).guides,[])
 assert.equal(specification("test",initial,undefined,[],["hinge","car"]).engine,"babylon-blender")
-console.log("36 guides, isolation, manual override and read-only mode OK")
+console.log("68 guides, isolation, manual override and read-only mode OK")
+
+const custom=specification("Unity кооперативная мастерская",{...initial,engine:"unity"})
+const production={ids:["coop","craft"],text:"Согласуй единый источник состояния станка с сервером. Сначала резервируй материалы для двух клиентов, затем заверши только один заказ.",checks:"Проверь отмену при одновременном использовании двумя игроками."}
+const adapt=(s,p)=>parseHints(JSON.stringify({editor:"unity",skills:["unity-inventory"],production:p}),s)
+const tailored=adapt(custom,production)
+const combined=brief({...custom,hints:tailored},"t","")
+assert(combined.includes(production.text)&&combined.includes(production.checks))
+assert(!combined.includes(library.find(g=>g.id==="coop").work))
+const manual=specification("Unity кооперативная мастерская",initial,undefined,[],["coop"])
+assert(!adapt(manual,production).production)
+assert(!adapt(custom,{...production,ids:["train"]}).production)
+assert(!adapt(custom,{...production,checks:""}).production)
+assert(!adapt(custom,{...production,text:production.text+" MCP-CONNECT"}).production)
+assert(!adapt({...custom,mode:"audit"},production).production)
+for(const model of ["glm-5.3-flash","claude-haiku-5-5"]){
+  const body=requestFor(manual,model)
+  assert.deepEqual(JSON.parse(body.messages[0].content).library.map(x=>x[0]),["coop"])
+  const autoBody=requestFor(specification("собери игру",initial),model)
+  assert(Buffer.byteLength(JSON.stringify(autoBody))<80000)
+}
+console.log("AI selection, rewrite, manual limits and fallback OK")
