@@ -141,7 +141,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.7.zip"));
+  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.8.zip"));
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender-unity"'));
@@ -240,7 +240,7 @@ async function check(browser) {
   await page.locator(".cr-priorities textarea").fill("Сравнить арки");
   await click("Сохранить критерии");
   await page.waitForFunction(()=>window.focusNote==="Сравнить арки");
-  await page.getByText(/Оригинал не приложен/).waitFor();
+  await page.getByText(/Оригинала нет|Ждём фото от агента/).waitFor();
   await click("Этапы и финал",page.locator(".cr-switch").last());
   await page.waitForFunction(()=>window.reviewPrefs?.cadence==="balanced");
   await page.getByText(/Проверка новых кадров именованных/).waitFor();

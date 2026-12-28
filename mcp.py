@@ -36,7 +36,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.7, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.8, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -241,7 +241,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.7"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.8"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -547,6 +547,34 @@ def read_arguments(value: str):
     return json.loads(value)
 
 
+def attach_references(progress, allowed, upload):
+    """Only explicitly selected local originals can cross the bridge."""
+    import exchange
+    refs = progress.pop("reference_files", None)
+    if not refs:
+        return
+    if not isinstance(refs,dict) or len(refs)>6:
+        raise ValueError("reference_files maps up to 6 result names or 1-based indices to local photos")
+    if not allowed():
+        print("Studio: agent references disabled. No photos uploaded. Fidelity unverified.",file=sys.stderr)
+        return
+    frames=progress.get("review_frames",[])
+    checked={}
+    for key, path in refs.items():
+        frame=frames[int(key)-1] if key.isdecimal() and 0<int(key)<=len(frames) else key
+        file=Path(path)
+        if (frame not in frames or file.is_symlink() or not file.is_file()
+            or file.suffix.lower() not in (".png",".jpg",".jpeg",".webp")
+            or not 0 < file.stat().st_size <= 32*1024**2):
+            raise ValueError("Use an existing result and a local PNG/JPEG/WebP up to 32 MiB")
+        checked[frame]=file
+    pairs=progress.setdefault("checkpoints",{}).setdefault("review",{}).setdefault("pairs",{})
+    for frame,file in checked.items():
+        remote=exchange.digest(file)+file.suffix
+        upload(file)
+        pairs[frame]=remote
+
+
 def run(cmd: str, args: list[str]) -> None:
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
     if scope and scope not in SUPPORTED:
@@ -714,6 +742,18 @@ def run(cmd: str, args: list[str]) -> None:
                             if selected:raise
                             print("Source update unavailable, marking progress only:",str(exc)[:160],file=sys.stderr)
                 args=[args[0],json.dumps(progress)]
+            if args[0] in ("mark","finish"):
+                progress=read_arguments(args[1])
+                if isinstance(progress,dict) and "reference_files" in progress:
+                    def allowed():
+                        local=load_json(RUN_PATH,{})
+                        return work.request(base,token,dict(op="summary",id=local["id"],run=run_id,
+                            reference_permission=True),NoRedirect).get("allowed") is True
+                    def upload(file):
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            exchange.resilient_transfer(base,token,["put",str(file)],NoRedirect)
+                    attach_references(progress,allowed,upload)
+                args=[args[0],json.dumps(progress)]
         return sessions.cli(args,RUN_PATH,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
     if cmd == "work" and run_id and args[:1]==['save']:
         raise BridgeError('Use session mark, finish or block while bound')
@@ -768,6 +808,10 @@ def run(cmd: str, args: list[str]) -> None:
                 raise BridgeError("Keep editor preview visible and check Assistant")
             return
         raise BridgeError("babylon overview | babylon preview | tools --backend babylon")
+    if cmd=="blender" and args[:1]==["audit"] and len(args)==2:
+        import technical
+        if scope=="unity": raise ValueError("Choose Blender")
+        return technical.verify(ws,"blender",show,read_arguments(args[1]))
     if (cmd,args) in (("blender",["audit"]),("unity",["diagnose"]),("project",["verify"])):
         import technical
         return technical.verify(ws,scope if cmd=="project" else cmd,show)

@@ -66,7 +66,7 @@ def ensure(db):
         state TEXT DEFAULT 'open', fails INTEGER DEFAULT 0, released REAL, told INTEGER DEFAULT 0,
         check_id INTEGER, created REAL)"""
     )
-    for field,default in (("severity","major"),("phase","")):
+    for field,default in (("severity","major"),("phase",""),("proof",""),("proof_sha","")):
         if field not in _columns(db,"critic_remarks"):
             db.execute(f"ALTER TABLE critic_remarks ADD COLUMN {field} TEXT DEFAULT '{default}'")
     db.execute("UPDATE critic_remarks SET state='dismissed' WHERE state='open' AND severity='suggestion'")
@@ -122,6 +122,10 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
             continue
         idx=item.get("frame")
         evidence=frames if not idx else frames[idx-1:idx]
+        if row["proof_sha"]:
+            evidence = [f for f in evidence if f["name"]==row["proof"] and f["sha"]==row["proof_sha"]]
+            if not evidence:
+                continue
         changed = any(f["sha"] != row["sha"] and f["added"] > row["created"] for f in evidence)
         if item["status"] == "fixed" and changed:
             db.execute("UPDATE critic_remarks SET state='fixed' WHERE id=?", (row["id"],))
@@ -183,14 +187,26 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
         )
 
 
-def progress(db, task, items):
+def progress(db, task, items, root=None):
     if not isinstance(items,list) or len(items)>MAX_OPEN:
         raise ValueError("Expected critic_progress list")
     for item in items:
-        if not isinstance(item,dict) or type(item.get("id"))!=int or item.get("state") not in ("doing","verify"):
-            raise ValueError("Use critic_progress [{id,state:doing|verify}]")
-        db.execute("""UPDATE critic_remarks SET phase=? WHERE task=? AND id=?
-                      AND state='open' AND delivered IS NOT NULL""",(item["state"],task,item["id"]))
+        if not isinstance(item,dict) or type(item.get("id"))!=int or item.get("state") not in ("doing","verify","corrected"):
+            raise ValueError("Use critic_progress [{id,state:doing|verify|corrected,frame}]")
+        proof = item.get("frame","")
+        digest = ""
+        if proof:
+            import critic_frames, hashlib
+            if not root or critic_frames.valid(root,proof)!=proof:
+                raise ValueError("Missing or invalid proof image in exchange")
+            digest = hashlib.sha256((root/proof).read_bytes()).hexdigest()
+            if db.execute("SELECT 1 FROM critic_frames WHERE task=? AND sha=? AND (excluded=1 OR role='reference')",(task,digest)).fetchone():
+                raise ValueError("Cannot use an excluded image or reference as proof")
+        changed = db.execute("""UPDATE critic_remarks SET phase=?,proof=?,proof_sha=? WHERE task=? AND id=?
+                      AND state='open' AND delivered IS NOT NULL AND (?='' OR sha!=?)""",
+                      (item["state"],proof,digest,task,item["id"],digest,digest))
+        if proof and not changed.rowcount:
+            raise ValueError("Use new evidence for an open delivered remark")
 
 
 def object_to(db,task,items):
@@ -202,7 +218,7 @@ def object_to(db,task,items):
         reason, evidence = item.get("reason"),item.get("evidence")
         if not all(isinstance(s,str) and 5<=len(s.strip())<=400 for s in (reason,evidence)):
             raise ValueError("Explain why and give concrete evidence, 5–400 characters each")
-        db.execute("""UPDATE critic_remarks SET state='disputed',objection=?
+        db.execute("""UPDATE critic_remarks SET state='disputed',phase='',proof='',proof_sha='',objection=?
                   WHERE task=? AND id=? AND state='open' AND delivered IS NOT NULL""",
                    (reason.strip()+" · "+evidence.strip(),task,item["id"]))
 
@@ -210,7 +226,7 @@ def object_to(db,task,items):
 def act(db, task, remark_id, do):
     changes = dict(
         dismiss=("state='dismissed'", ()),
-        reopen=("state='open',severity=CASE WHEN severity='suggestion' THEN 'minor' ELSE severity END,phase='',fails=0,told=0,delivered=NULL,objection=''", ()),
+        reopen=("state='open',severity=CASE WHEN severity='suggestion' THEN 'minor' ELSE severity END,phase='',proof='',proof_sha='',fails=0,told=0,delivered=NULL,objection=''", ()),
         release=("released=coalesce(released,?),told=0", (time.time(),)),
     )
     if do not in changes:
@@ -265,6 +281,7 @@ def listing(db, task):
             text=r["text"],
             severity=r["severity"], stale=bool(r["stale"]),
             phase=r["phase"] if r["state"]=="open" else "",
+            proof=r["proof"] or "",
             objection=r["objection"] or "",
             check=r["how"],
             frame=r["frame"],

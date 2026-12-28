@@ -15,6 +15,46 @@ def audit_scene():
         if image.source=="FILE" and not image.packed_file and image.filepath and not os.path.isfile(bpy.path.abspath(image.filepath,library=image.library)):
             note("missing_image",image.name)
     scene=bpy.context.scene
+    for other in bpy.data.scenes:
+        if other==scene:continue
+        names=set(other.objects.keys())
+        note("possible_startup_scene" if "Cube" in names and names <= {"Cube","Camera","Light"} else "additional_scene",other.name)
+    dimensions={}
+    if globals().get("measure"):
+        group=scene.collection.children_recursive
+        target=next((c for c in group if c.name==measure["collection"]),None)
+        if target is None:raise ValueError("Collection not found in active scene")
+        deps=bpy.context.evaluated_depsgraph_get()
+        lo=[float("inf")]*3
+        hi=[-float("inf")]*3
+        count=0
+        excluded=set()
+        for name in measure["exclude"]:
+            child=next((c for c in target.children_recursive if c.name==name),None)
+            if child is None:raise ValueError("Unknown exclusion: "+name)
+            excluded.update(child.all_objects)
+        for ob in target.all_objects:
+            if ob in excluded:continue
+            if ob.hide_render or ob.type not in ("MESH","CURVE","SURFACE","FONT","META"):continue
+            ev=ob.evaluated_get(deps)
+            mesh=ev.to_mesh()
+            try:
+                world=ev.matrix_world
+                for vertex in mesh.vertices:
+                    for i,v in enumerate(world @ vertex.co):
+                        lo[i]=min(lo[i],v)
+                        hi[i]=max(hi[i],v)
+                count+=len(mesh.vertices)
+            finally:
+                ev.to_mesh_clear()
+        if not count:raise ValueError("Empty measurement collection")
+        for axis,expected in measure["mm"].items():
+            i="xyz".index(axis)
+            value=(hi[i]-lo[i])*scene.unit_settings.scale_length*1000
+            pct=100*(value-expected)/expected
+            dimensions[axis]=dict(expected_mm=expected,estimated_mm=round(value,2),delta_pct=round(pct,2))
+            if abs(pct)>measure["tolerance_pct"]:note("dimension_outside_tolerance",axis)
+    if len(scene.objects)>2000:note("partial_object_scan",len(scene.objects))
     boxes=[]
     seen={}
     budget=150000
@@ -50,7 +90,7 @@ def audit_scene():
     print(json.dumps(dict(scene=scene.name,file=bpy.data.filepath,dirty=bpy.data.is_dirty,
         saved=bpy.data.is_saved,objects=len(scene.objects),camera=bool(scene.camera),
         limits="2000 objects / 150k loops / 160 world bounds. Open edges and overlaps may be intentional.",
-        findings=issues),ensure_ascii=False))
+        dimensions=dimensions,findings=issues),ensure_ascii=False))
 audit_scene()
 '''
 
@@ -98,9 +138,27 @@ return report.AppendLine("active scene sample="+scanned+"/2000 missing scripts="
 '''
 
 
-def verify(ws, scope, show):
+def audit_code(measure=None):
+    import math
+    if measure is None:return BLENDER
+    if not isinstance(measure,dict) or not isinstance(measure.get("collection"),str) or not measure["collection"].strip():
+        raise ValueError("Specify the asset collection")
+    exclude=measure.get("exclude",[])
+    if not isinstance(exclude,list) or not all(isinstance(item,str) for item in exclude):
+        raise ValueError("Expected excluded collection names")
+    mm=measure.get("mm")
+    tol=measure.get("tolerance_pct",2)
+    if (not isinstance(mm,dict) or not mm or not set(mm)<=set("xyz")
+        or any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in mm.values())
+        or type(tol) not in (int,float) or not 0<=tol<=100):
+        raise ValueError("Expected positive mm by x/y/z and tolerance_pct 0..100")
+    return "measure="+repr(dict(collection=measure["collection"],mm=mm,exclude=exclude,tolerance_pct=tol))+"\n"+BLENDER
+
+
+def verify(ws, scope, show, measure=None):
+    code=audit_code(measure)
     probes = {
-        "blender": [("scene",lambda: ws.blender_code("exec("+repr(BLENDER)+",{})"))],
+        "blender": [("scene",lambda: ws.blender_code("exec("+repr(code)+",{})"))],
         "unity": [("scene",lambda: ws.call("unity.execute_code",dict(action="execute",code=UNITY))),
                   ("console",lambda: ws.call("unity.read_console",dict(action="get",types=["error","warning"],count=20)))],
     }

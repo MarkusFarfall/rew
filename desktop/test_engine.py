@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.7.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.8.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.7.zip")
+                    agent=agent.with_name("mcp-agent-v12.8.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):

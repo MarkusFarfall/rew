@@ -44,6 +44,7 @@ type Frame = {
   remarks: number[];
 };
 type Issue = {
+  proof?: string;
   severity?: string;
   phase?: string;
   stale?: boolean;
@@ -354,6 +355,7 @@ export function Critic({
     const f = state!.frames.find(
       (f) => f.role === "result" && f.name === r.frame,
     );
+    const proof = r.proof && state!.frames.find(frame => frame.role==="result" && frame.name===r.proof && frame.phase!=="stale");
     const open = r.state === "open";
     const update = (doAction: string) => act({ remark: r.id, do: doAction });
     return (
@@ -378,7 +380,7 @@ export function Critic({
             </strong>
             {open && (
               <span>
-                {r.phase==="verify" ? "Ждёт проверки" : r.phase==="doing" ? "В работе" : r.delivered
+                {r.phase==="corrected" ? "Агент исправил · ждёт проверки" : r.phase==="verify" ? "Ждёт проверки" : r.phase==="doing" ? "В работе" : r.delivered
                   ? "Передано агенту"
                   : r.released
                     ? "При следующем вызове агента"
@@ -389,6 +391,8 @@ export function Critic({
           </div>
           {open && r.stale && <small>Исходный кадр изменился или исключён. Нужна свежая проверка.</small>}
           <p>{r.text}</p>
+          {proof ? <button onClick={()=>{scope("result");view(proof)}}>Открыть проверочный кадр</button>
+            : r.proof && <small>Проверочный кадр недоступен</small>}
           {r.objection && <p className="cr-objection"><b>Возражение агента</b> · {r.objection}</p>}
           {r.check && <small>Как проверить — {r.check}</small>}
           <div className="cr-actions">
@@ -631,7 +635,8 @@ export function Critic({
           <ul>{state.agentOriginals.map(n=><li key={n}>{n}</li>)}</ul></details>}
       </div>}
       {!off && !state.references && !state.agentOriginals?.length && state.focus && <div className="cr-line cr-coverage">
-        <span>Оригинал не приложен. Критик видит только результат и доступные версии.</span>
+        <span>{p.agent_refs ? "Ждём фото от агента или от вас. Пока сходство с оригиналом не проверено." : "Оригинала нет. Для проверки сходства разрешите передавать найденные агентом фото в Nyxos или выберите свои."}</span>
+        {!p.agent_refs && p.mode==="auto" && <button disabled={busy||status.busy||offline} onClick={()=>save({agent_refs:true})}>Разрешить до 6 фото за этап · расход может вырасти</button>}
         <button onClick={()=>{scope("reference");expand(false)}}>Выбрать референсы</button>
       </div>}
       <section className="cr-board">

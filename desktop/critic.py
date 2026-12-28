@@ -195,7 +195,8 @@ def checkpoint(db, name, rev, data, op, stage):
     frames_store.refresh(db, exchange_root(db), name)
     requested = data.get("review_frames")
     scope = {}
-    data.pop("critic_originals",None)
+    if requested is not None or stage:
+        data.pop("critic_originals",None)
     if requested is not None:
         if config(db,name)[0]["agent_refs"] and re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             cp=data.get("checkpoints")
@@ -224,6 +225,9 @@ def checkpoint(db, name, rev, data, op, stage):
                     data["critic_originals"]=originals
         accepted = frames_store.register(db, exchange_root(db), name, requested, "result")
         scope = scoped(db,name,accepted)
+        if any(row["proof"] in requested and scope.get(row["proof"])!=row["proof_sha"]
+               for row in db.execute("SELECT proof,proof_sha FROM critic_remarks WHERE task=? AND state='open' AND proof!=''",(name,))):
+            raise ValueError("The proof changed or is unavailable. Submit the current detail with critic_progress.")
         data["visual_set"] = dict(rev=rev,stage=redact(str(stage or ("Финал" if op=="finish" else "Этап")))[:90],
                                   total=max(len(requested),data.pop("review_total",0)),hashes=scope)
     elif not stage:
@@ -391,11 +395,11 @@ def memory(db, name):
     prefs, _ = config(db, name)
     if prefs["mode"] == "off":
         return None
-    out = dict(mode=prefs["mode"],cadence=prefs["cadence"],compare=prefs["compare"])
+    out = dict(mode=prefs["mode"],cadence=prefs["cadence"],compare=prefs["compare"],agent_refs=prefs["agent_refs"])
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_focus'").fetchone():
         focus=focus_data(db,_latest(db,name)[1])
         out["review_profile"]=focus["profile"]
-        out["agent_refs"]=prefs["agent_refs"]
+
         if focus["note"]:
             out["user_checks"]=focus["note"]
     remarks = journal.for_agent(db, name)
@@ -635,12 +639,17 @@ def _prompt(db, name, prefs, job, results, refs):
             if ref.get("after")==frame["name"]:
                 parts.append(f"R{n} — предыдущий результат для кадра {i}. При совпадении ракурса укажи в summary улучшения и регрессии. Если ракурсы разные, отметь неопределённость.")
     opened = db.execute(
-        "SELECT id,text,how FROM critic_remarks WHERE task=? AND state='open' ORDER BY id", (name,)
+        "SELECT id,text,how,phase,proof,proof_sha FROM critic_remarks WHERE task=? AND state='open' ORDER BY id", (name,)
     ).fetchall()
     if opened:
         parts.append(
             "Открытые замечания: " + "; ".join(f"#{r['id']} {r['text']} (проверка: {r['how']})" for r in opened)
         )
+    parts.append("В summary отдельно оцени применимые аспекты: сходство с оригиналом, конструкция и геометрия, материалы, детализация. Для каждого дай видимый признак или укажи, чего не видно. Не требуй новых кадров без конкретного риска. Невидимость сама по себе не дефект. По перспективе не измеряй размеры.")
+    for issue in opened:
+        if issue["proof_sha"]:
+            index = next((i for i,f in enumerate(results,1) if f["name"]==issue["proof"] and f["sha"]==issue["proof_sha"]),None)
+            parts.append(f"#{issue['id']} — " + (f"проверь по кадру {index}, укажи frame={index} в old. Исправление требует независимой проверки." if index else "доказательство в другой группе, пропусти в old."))
     closed = [f"#{r[0]} {r[1]} {r[2] or ''}" for r in db.execute(
         "SELECT id,text,objection FROM critic_remarks WHERE task=? AND state IN ('dismissed','disputed') ORDER BY id DESC LIMIT 12",(name,))]
     if closed:

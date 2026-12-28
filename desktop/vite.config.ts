@@ -1,9 +1,22 @@
 import { defineConfig } from "vite";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
 export default defineConfig({
   root: resolve("desktop/ui"),
   base: "./",
-  plugins: [react()],
+  plugins: [react(), {
+    name: "studio-agent",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.split("\\").join("/").endsWith("/src/prompts/build.ts")) return;
+      const agent = "mcp-agent-v12.8.zip";
+      const digest = createHash("sha256").update(readFileSync(resolve(agent))).digest("hex");
+      return code.replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v6.4.0/"+agent)
+        .replace(/mcp-agent-v[\d.]+\.zip/g,agent)
+        .replace(/(KIT_SHA256 = ")[a-f0-9]{64}/, "$1"+digest);
+    },
+  }],
   build: { outDir: resolve("desktop/web"), emptyOutDir: true },
 });

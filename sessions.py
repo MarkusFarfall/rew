@@ -155,6 +155,15 @@ def dispatch(db, name, q):
         result["handoff"] = handoff(db, name)
         return result
     if op == "summary":
+        if q.get("reference_permission"):
+            if not STUDIO_APPROVAL or not row:
+                return {"allowed": False}
+            import critic
+            if not critic._ready(db):return {"allowed": False}
+            prefs, _ = critic.config(db, name)
+            spec = json.loads(row["body"]).get("spec") or {}
+            return {"allowed": bool(json.loads(row["body"]).get("state") == "active" and spec.get("save") is not False
+                                    and prefs["mode"] == "auto" and prefs["agent_refs"])}
         if STUDIO_APPROVAL and q.get("critic_rev"):
             import critic
             return critic.result(db,name,q["critic_rev"])
@@ -305,9 +314,27 @@ def dispatch(db, name, q):
             if type(total)==int and 0<total<=10000:
                 data["review_total"]=total
         data.pop("review_pairs",None)
-        if update.get("critic_progress"):
+        progress = update.get("critic_progress", [])
+        if progress:
+            require(isinstance(progress, list) and all(isinstance(i,dict) for i in progress), "Expected critic_progress list")
+            ids = [i.get("id") for i in progress]
+            require(all(type(i)==int for i in ids) and len(set(ids))==len(ids), "One action per remark")
+            disputes = update.get("critic_disputes") or []
+            require(isinstance(disputes,list) and not any(isinstance(i,dict) and i.get("id") in ids for i in disputes),
+                    "Use progress OR dispute for each remark")
+            for item in progress:
+                if item.get("state") in ("fixed","corrected","recheck"):
+                    require(item.get("frame"), "Supply a proof frame for the remark")
+                    item["state"] = "verify" if item["state"]=="recheck" else "corrected"
+                frame=item.get("frame")
+                if frame is not None:
+                    require(isinstance(frame,str) and frame and item.get("state") in ("verify","corrected"), "Expected proof frame and verify/corrected state")
+                    frames=data.setdefault("review_frames",[])
+                    if frame not in frames:
+                        require(len(frames)<60, "Too many proof frames")
+                        frames.append(frame)
             critic.journal.ensure(db)
-            critic.journal.progress(db,name,update["critic_progress"])
+            critic.journal.progress(db,name,progress,critic.exchange_root(db))
         if update.get("review_pairs") and isinstance(update["review_pairs"],dict):
             critic.journal.ensure(db)
             pairs={}
@@ -319,6 +346,13 @@ def dispatch(db, name, q):
         if update.get("critic_disputes"):
             critic.journal.ensure(db)
             critic.journal.object_to(db,name,update["critic_disputes"])
+        if update.get("reuse_review") is True:
+            require(op=="finish" and "review_frames" not in data and not update.get("review_stage") and data.get("visual_set"),
+                    "reuse_review requires finish with an unchanged previous set and no new frames or stage")
+            previous=data["visual_set"]["hashes"]
+            require(previous and all(critic.frames_store.valid(critic.exchange_root(db),key)
+                    and critic.hashlib.sha256((critic.exchange_root(db)/key).read_bytes()).hexdigest()==digest
+                    for key,digest in previous.items()), "Previous frames changed or missing. Verify the current result.")
         review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
     body = json.dumps(data)
     require(len(body) < 200000, "shorten progress")
