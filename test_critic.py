@@ -249,6 +249,71 @@ class Frames(Base):
 
 
 class Checks(Base):
+    def test_agent_refs_are_opt_in_task_scoped_and_paired(self):
+        import hashlib
+        path=self.root/"exchange"/self.png("references/room/original.png")
+        ref=hashlib.sha256(path.read_bytes()).hexdigest()+".png"
+        path.rename(self.root/"exchange"/ref)
+        other=self.png("references/another/object.png")
+        for i,enabled in enumerate((False,True)):
+            self.prefs(mode="auto",agent_refs=enabled)
+            a,b=self.renders(2,"pair"+str(i))
+            self.mark([a,b],checkpoints={"review":{"pairs":{a:ref,b:other}}})
+            send=self.check()
+            text=self.sent_text(send)
+            self.assertEqual("R1: "+ref in text,enabled)
+            self.assertEqual("↔ R1" in text,enabled)
+            self.assertNotIn("R2: "+other,text)
+            self.assertEqual(len(self.images(send)),2 if enabled else 1)
+
+    def test_changed_agent_original_is_not_sent(self):
+        self.prefs(mode="auto",agent_refs=True)
+        name=self.png("references/room/spare.png")
+        frame=self.renders(1)[0]
+        self.mark([frame],checkpoints={"review":{"pairs":{frame:name}}})
+        self.png(name)
+        sent=self.check()
+        self.assertEqual(len(self.images(sent)),1)
+        self.assertNotIn("R1: "+name,self.sent_text(sent))
+        self.assertNotEqual(self.panel()["history"][0]["state"],"pass")
+
+    def test_multigroup_evidence_indices(self):
+        part=dict(verdict="pass",summary="ok",new=[],old=[dict(id=42,status="not_visible")])
+        second=dict(part,old=[dict(id=42,status="fixed",frame=2)])
+        merged=critic.merge_reports([(0,part),(8,second)])
+        self.assertEqual(merged["old"],[dict(id=42,status="fixed",frame=10)])
+
+    def test_optional_framing_is_not_a_repair(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply("fix","Дефектов нет",new=[dict(remark(),severity="suggestion")])))
+        self.assertEqual(self.open_remarks(),[])
+        self.assertEqual(self.panel()["history"][0]["state"],"pass")
+
+    def test_profile_evidence(self):
+        focus=self.panel()["focus"]
+        self.panel(profile=focus["profile"],focusNote="Сверь крепления")
+        image=self.renders(1)
+        self.mark(image,checkpoints={"review":{"features":["Профиль арки"],"tests":["Зазор 4 мм"]},"private":"NEVER_SEND"})
+        text=self.sent_text(self.check())
+        for word in ("Сверь крепления","Зазор 4 мм","Профиль арки"):
+            self.assertIn(word,text)
+        self.assertNotIn("NEVER_SEND",text)
+        with connection(self.db) as db:
+            car=critic.focus_data(db,{"task":"Mercedes G4"})
+            self.assertIn("нишу",car["rule"])
+            self.assertFalse(car["note"])
+        self.mark(self.renders(1,"next"))
+        self.assertNotIn("Зазор 4 мм",self.sent_text(self.check()))
+        self.assertFalse(self.panel(profile=focus["profile"],focusNote="")["focus"]["note"])
+
+    def test_no_fix_without_matching_view(self):
+        self.mark(self.renders(1))
+        self.check(Mock(return_value=reply(new=[remark()])))
+        rid=self.open_remarks()[0]["id"]
+        self.mark(self.renders(2,"after"))
+        self.check(Mock(return_value=reply("pass","ok",old=[dict(id=rid,status="fixed")])))
+        self.assertEqual(self.open_remarks()[0]["id"],rid)
+
     def test_select_glm(self):
         import companion
         self.prefs(mode="auto", model=critic.GLM)

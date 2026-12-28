@@ -30,6 +30,7 @@ type Pref = {
   auto_send: boolean;
   cadence?: string;
   compare?: boolean;
+  agent_refs?:boolean;
   retry_paid?: boolean;
 };
 type Frame = {
@@ -71,9 +72,14 @@ type Review = {
   names: string[];
   retryNames?: string[];
   views?:Record<string,string>;
+  ideas?:string[];
   cost: number;
 };
+type Focus = {profile:string;rule:string;note:string};
 type Data = {
+  focus?: Focus;
+  agentOriginals?:string[];
+  evidence?: {features?:string[];tests?:string[]};
   prefs: Pref;
   coverage?:{rev:number;stage:string;focus?:string;expected:number;submitted:number;matching:number;described:number;missing:number};
   spent: number;
@@ -207,6 +213,26 @@ function Viewer({
       </div>
     </dialog>
   );
+}
+
+function ReviewFocus({focus,evidence,busy,save}:{focus:Focus;evidence:Data["evidence"];busy:boolean;save:(v:string)=>void}){
+  const [draft,setDraft]=useState(focus.note);
+  return <details className="cr-coverage cr-priorities">
+    <summary style={{cursor:"pointer"}}>Что проверяем · <b>{focus.profile}</b> {focus.note && "· Свои критерии"}</summary>
+    <p>{focus.rule}</p>
+    <label>На что обратить особое внимание
+      <textarea style={{display:"block",width:"100%",margin:"8px 0",minHeight:72}} maxLength={600}
+        placeholder="Например, сверить глубину посадки деталей и крепления с оригиналом"
+        value={draft} onChange={e=>setDraft(e.target.value)}/>
+    </label>
+    <small>Сохранится для профиля «{focus.profile}» в этой рабочей папке. При проверке текст получит Nyxos, при продолжении — агент. Без ссылок и секретов.</small>
+    <div className="cr-line">
+      <button disabled={busy||draft.trim()===focus.note} onClick={()=>save(draft.trim())}>Сохранить критерии</button>
+      {focus.note && <button disabled={busy} onClick={()=>save("")}>Забыть</button>}
+    </div>
+    {([["features","Карта деталей"],["tests","Проверки агента"]] as const).map(([k,title])=>
+      evidence?.[k]?.length?<div key={k}><b>{title}</b><ul>{evidence[k]?.map((v,i)=><li key={i}>{v}</li>)}</ul></div>:null)}
+  </details>
 }
 
 export function Critic({
@@ -585,6 +611,9 @@ export function Critic({
           </button>
         )}
       </section>
+      {state.focus && !off && <ReviewFocus key={JSON.stringify([id,state.focus.profile,state.focus.note])}
+        focus={state.focus} evidence={state.evidence} busy={busy||offline}
+        save={focusNote=>act({focusNote,profile:state.focus?.profile})}/>}
       {state.coverage && !off && <section className="cr-coverage">
         <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
         <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
@@ -594,6 +623,17 @@ export function Critic({
         {state.coverage.matching>0 && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
           onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
       </section>}
+      {!off && state.focus && <div className="cr-coverage">
+        <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.agent_refs}
+          onChange={e=>save({agent_refs:e.target.checked})}/> Принимать референсы агента</label>
+        <small>До 6 общедоступных изображений из отчёта агента отправятся в Nyxos с этапом агента. Вложения пользователя имеют приоритет. Расход может вырасти.</small>
+        {!!state.agentOriginals?.length && <details><summary>Предложено агентом · {state.agentOriginals.length}</summary>
+          <ul>{state.agentOriginals.map(n=><li key={n}>{n}</li>)}</ul></details>}
+      </div>}
+      {!off && !state.references && !state.agentOriginals?.length && state.focus && <div className="cr-line cr-coverage">
+        <span>Оригинал не приложен. Критик видит только результат и доступные версии.</span>
+        <button onClick={()=>{scope("reference");expand(false)}}>Выбрать референсы</button>
+      </div>}
       <section className="cr-board">
         <header className="cr-line">
           {[
@@ -720,6 +760,11 @@ export function Critic({
           <p className="cr-summary">Агент ещё не получил все замечания. Он заберёт их при следующем обращении. Если чат завершился, продолжите задачу в новом чате.</p>
         )}
         {latest?.summary && <p className="cr-summary">{latest.summary}</p>}
+        {!!latest?.ideas?.length && <details className="cr-coverage cr-priorities">
+          <summary>По желанию · {latest.ideas.length}</summary>
+          <small>Эти советы не требуют исправления и не отправлены агенту как задачи.</small>
+          <ul>{latest.ideas.map((text,i)=><li key={i}>{text}</li>)}</ul>
+        </details>}
         {pending.map(issue)}
         {!pending.length && (
           <small>

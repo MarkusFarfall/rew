@@ -48,10 +48,11 @@ async function check(browser) {
         case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
           if(q.check)window.retryRequest=q;
+          if(q.focusNote!==undefined)window.focusNote=q.focusNote;
           if(q.prefs)window.reviewPrefs=q.prefs;
           if(q.do==="reopen")window.reopened=q.remark;
           const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
-          return {prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
+          return {focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
             coverage:{stage:"v6",rev:24,expected:17,submitted:8,matching:8,described:8,missing:9},selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
             status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
             history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
@@ -234,6 +235,12 @@ async function check(browser) {
   await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();
   await page.locator('.cr-state[data-failed="true"]').waitFor();
   await page.getByText("Описано 8 из 17").waitFor();
+  await page.getByText(/Что проверяем ·/).click();
+  await page.getByText("Посадка запаски",{exact:true}).waitFor();
+  await page.locator(".cr-priorities textarea").fill("Сравнить арки");
+  await click("Сохранить критерии");
+  await page.waitForFunction(()=>window.focusNote==="Сравнить арки");
+  await page.getByText(/Оригинал не приложен/).waitFor();
   await click("Этапы и финал",page.locator(".cr-switch").last());
   await page.waitForFunction(()=>window.reviewPrefs?.cadence==="balanced");
   await page.getByText(/Проверка новых кадров именованных/).waitFor();

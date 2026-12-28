@@ -41,6 +41,7 @@ def _columns(db, table):
 
 
 def ensure(db):
+    db.execute("CREATE TABLE IF NOT EXISTS critic_focus(profile TEXT PRIMARY KEY, note TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS critic_settings(task TEXT PRIMARY KEY,prefs TEXT,spent INTEGER DEFAULT 0)")
     cols = _columns(db, "critiques")
     if not cols:
@@ -68,6 +69,7 @@ def ensure(db):
     for field,default in (("severity","major"),("phase","")):
         if field not in _columns(db,"critic_remarks"):
             db.execute(f"ALTER TABLE critic_remarks ADD COLUMN {field} TEXT DEFAULT '{default}'")
+    db.execute("UPDATE critic_remarks SET state='dismissed' WHERE state='open' AND severity='suggestion'")
     if "objection" not in _columns(db, "critic_remarks"):
         db.execute("ALTER TABLE critic_remarks ADD COLUMN objection TEXT DEFAULT ''")
     if "delivered" not in _columns(db, "critic_remarks"):
@@ -118,7 +120,9 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
         ).fetchone()
         if not row:
             continue
-        changed = any(f["sha"] != row["sha"] and f["added"] > row["created"] for f in frames)
+        idx=item.get("frame")
+        evidence=frames if not idx else frames[idx-1:idx]
+        changed = any(f["sha"] != row["sha"] and f["added"] > row["created"] for f in evidence)
         if item["status"] == "fixed" and changed:
             db.execute("UPDATE critic_remarks SET state='fixed' WHERE id=?", (row["id"],))
             continue
@@ -150,6 +154,8 @@ def apply(db, task, check_id, trigger, frames, parsed, auto_send):
     known = {row[0] for row in db.execute("SELECT id FROM critic_remarks WHERE task=? AND state!='fixed'",(task,))}
     available = min(MAX_NEW, MAX_OPEN - opened)
     for item in parsed["new"]:
+        if item.get("severity")=="suggestion":
+            continue
         key = norm(item["text"])
         if not key or key in existing or available <= 0:
             continue
@@ -204,7 +210,7 @@ def object_to(db,task,items):
 def act(db, task, remark_id, do):
     changes = dict(
         dismiss=("state='dismissed'", ()),
-        reopen=("state='open',phase='',fails=0,told=0,delivered=NULL,objection=''", ()),
+        reopen=("state='open',severity=CASE WHEN severity='suggestion' THEN 'minor' ELSE severity END,phase='',fails=0,told=0,delivered=NULL,objection=''", ()),
         release=("released=coalesce(released,?),told=0", (time.time(),)),
     )
     if do not in changes:

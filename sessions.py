@@ -276,6 +276,8 @@ def dispatch(db, name, q):
         ):
             if field in update:
                 data[field] = update[field]
+        if "checkpoints" not in update and isinstance(data.get("checkpoints"),dict):
+            data["checkpoints"].pop("review",None)
         if "plan" in update:
             plan=update["plan"]
             require(isinstance(plan,list) and len(plan)<=50 and all(isinstance(item,dict) and
