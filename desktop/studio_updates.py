@@ -2,6 +2,8 @@
 
 from pathlib import Path
 import hashlib
+import secrets
+import os
 import json
 import re
 import shutil
@@ -259,7 +261,11 @@ class Updates:
             if not (self.home / "portable.flag").is_file():
                 raise ValueError("Не найден маркер Portable. Перезапустите Studio.")
             # Only stage executable files when installation is actually requested.
-            stage = Path(tempfile.mkdtemp(prefix=".studio-update-", dir=self.home))
+            # Python 3.13 on Windows makes mkdtemp private (0700). Same-volume
+            # moves can carry that ACL into the live EXE after an elevated update.
+            # Inherit the installation directory ACL for the payload only.
+            stage = self.home / (".studio-update-" + secrets.token_hex(16))
+            stage.mkdir(mode=0o777 if os.name == "nt" else 0o700)
             try:
                 pkg = self.package.replace(stage / info["name"])
                 return prepare(pkg, info, self.home, self.root)
