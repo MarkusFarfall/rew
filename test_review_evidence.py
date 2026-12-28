@@ -50,3 +50,28 @@ class EvidenceTests(Base):
         with self.assertRaises(ValueError):
             technical.audit_code(dict(collection="Bike",mm=dict(z=-1)))
         compile(technical.audit_code(dict(collection="Bike",mm=dict(z=960))),"audit","exec")
+
+class DefaultCriticTests(Base):
+    def test_new_only(self):
+        import critic
+        task=dict(op="prepare",id="fresh",spec=dict(history=True,mode="create",task="Bike"))
+        self.assertTrue(self.journal.dispatch(task)["created"])
+        options=dict(enabled=True,model=critic.GLM,references=True)
+        routes={critic.GLM:["v3"]}
+        self.assertTrue(critic.initialize_task(self.db,"fresh",options,routes))
+        self.assertFalse(self.journal.dispatch(task)["created"])
+        self.assertFalse(critic.initialize_task(self.db,"fresh",dict(options,enabled=False),routes))
+        self.assertFalse(critic.initialize_task(self.db,"room",options,routes))
+        prefs=critic.panel(self.db,dict(id="fresh"))["prefs"]
+        self.assertEqual((prefs["model"],prefs["mode"],prefs["cadence"],prefs["budget"],prefs["agent_refs"]),
+                         (critic.GLM,"auto","balanced",100000,True))
+
+    def test_no_key_or_disabled(self):
+        import critic
+        for i,(enabled,routes) in enumerate([(True,{}),(False,{critic.MODEL:["v2"]}),(True,{critic.GLM:["v3"]})]):
+            name="new"+str(i)
+            self.journal.dispatch(dict(op="prepare",id=name,spec=dict(history=True,mode="create",task="Bike")))
+            self.assertFalse(critic.initialize_task(self.db,name,dict(enabled=enabled,model=critic.MODEL,references=True),routes))
+            prefs=critic.panel(self.db,dict(id=name))["prefs"]
+            self.assertEqual(prefs["mode"],"off")
+            self.assertFalse(prefs["agent_refs"])

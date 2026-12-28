@@ -88,7 +88,7 @@ async function check(browser) {
         case "skills": return ["unity-ui","blender-camera-framing"];
         case "pick": return ["D:/first.png","D:/second.png"];
         case "import": window.added=q; return [];
-        case "task": window.copied=q.text; return true;
+        case "task": window.criticDefaults=q.criticDefaults; window.copied=q.text; return true;
         default: return [];
       }
     }}};
@@ -98,6 +98,19 @@ async function check(browser) {
   const text = page.getByLabel("Задача",{exact:true});
   await page.goto("http://studio.test/");
   await nav("Новая задача");
+  const defaults = page.locator(".review-defaults");
+  await defaults.getByText(/этапы и финал/).waitFor();
+  assert(await defaults.getByLabel("Автокритик",{exact:true}).isChecked());
+  await defaults.getByText(/Лимит .*0.10/).click();
+  await defaults.getByRole("button",{name:/GLM/}).click();
+  await defaults.getByLabel("Бюджет на задачу").fill("0.05");
+  await defaults.getByLabel("Разрешить фото агента").check();
+  await defaults.getByLabel("Автокритик",{exact:true}).uncheck();
+  await page.reload();
+  await nav("Новая задача");
+  assert(!(await defaults.getByLabel("Автокритик",{exact:true}).isChecked()));
+  await defaults.getByLabel("Автокритик",{exact:true}).check();
+  await defaults.getByText(/GLM.*этапы и финал/).waitFor();
   await text.fill("Текст из буфера");
   await text.press("Control+a");
   await text.press("Control+c");
@@ -142,6 +155,7 @@ async function check(browser) {
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
   assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.8.zip"));
+  assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender-unity"'));

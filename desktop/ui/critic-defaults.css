@@ -1,0 +1,8 @@
+.review-defaults{display:grid;gap:10px;border-block:1px solid var(--line);padding:14px 0;min-width:0}
+.review-defaults .rd-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.review-defaults label{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer}
+.review-defaults small{font-size:12px;color:var(--sub);line-height:1.5}
+.review-defaults .rd-row button{padding:5px 8px;font-size:12px;min-height:30px}
+.review-defaults input[type=number]{width:94px;padding:6px 8px;font-variant-numeric:tabular-nums}
+.review-defaults .model-switch{max-width:100%;flex-wrap:wrap}
+.newtask .nt-options .review-defaults small{display:block;text-transform:none;letter-spacing:normal;font-weight:400;line-height:1.5;color:var(--sub);font-size:12px;margin:0;padding:0}

@@ -76,6 +76,28 @@ def exchange_root(db):
     return Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent / "exchange"
 
 
+def initialize_task(path, name, options, routes):
+    """Studio-only defaults, never applied to a resumed task or supplied by the agent."""
+    if not isinstance(options,dict):
+        return False
+    model=options.get("model")
+    budget=options.get("budget",100000)
+    if model not in (MODEL,GLM) or type(budget) is not int or not 1000<=budget<=10000000:
+        return False
+    auto=options.get("enabled") is True and bool(routes.get(model))
+    prefs=dict(DEFAULT,mode="auto" if auto else "off",model=model,budget=budget,
+               cadence="balanced",agent_refs=options.get("references") is True and auto)
+    with connection(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        journal.ensure(db)
+        rev,data=_latest(db,name)
+        if rev!=1 or data.get("state")!="prepared":
+            return False
+        added=db.execute("INSERT OR IGNORE INTO critic_settings(task,prefs) VALUES(?,?)",
+                         (name,json.dumps(prefs,ensure_ascii=False)))
+        return bool(added.rowcount and auto)
+
+
 def config(db, name):
     row = db.execute("SELECT * FROM critic_settings WHERE task=?", (name,)).fetchone()
     if not row:

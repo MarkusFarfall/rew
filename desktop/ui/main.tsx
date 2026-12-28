@@ -1,3 +1,4 @@
+import { CriticDefaults, useCriticDefaults } from "./CriticDefaults";
 import { ApiContext } from "../../src/ApiRoute";
 import { ApiSettings, useAccounts } from "./ApiSettings";
 import {Attachments} from "./Attachments"
@@ -238,6 +239,7 @@ function App() {
     document.querySelector("main")?.scrollTo(0, 0);
   }, [page, pref]);
   const api=useAccounts(page===6 && pref==="api");
+  const criticDefaults=useCriticDefaults(api.state);
   function settings(group: string) {
     setPref(group);
     go(6);
@@ -542,6 +544,7 @@ function App() {
         ) : null}
         <div hidden={page !== 4 || manual}>
           <NewTask babylonMode={s.babylonMode}
+            criticControls={!external && <CriticDefaults {...criticDefaults}/>}
             vault={call}
             key={source?.id + ":" + source?.rev}
             desktop
@@ -555,7 +558,7 @@ function App() {
             }
             attachments={(value,commit)=><Attachments value={value} commit={commit} active={page===4&&!manual}/>}
             submit={async (text, id, spec) => {
-              if (ready) await call("task", { text, id, spec });
+              if (ready) await call("task", { text, id, spec, criticDefaults: !external && spec.history ? criticDefaults.options : undefined });
               else await call("copy", { text, connect: false });
             }}
           />

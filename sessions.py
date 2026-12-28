@@ -190,6 +190,7 @@ def dispatch(db, name, q):
                 and latest(db, parent.get("id"), parent["rev"]),
                 "source revision missing",
             )
+        created = not row
         if not row:
             data = dict(
                 task=spec["task"],
@@ -209,7 +210,7 @@ def dispatch(db, name, q):
             "ID conflict; existing work was not modified",
         )
         if op == "prepare":
-            return dict(rev=row["rev"])
+            return dict(rev=row["rev"],created=created)
     require(row, "unknown task")
     data = json.loads(row["body"])
     run = q.get("run", "")

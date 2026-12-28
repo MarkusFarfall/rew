@@ -784,7 +784,10 @@ def command(q):
         if q["spec"].get("history"):
             if legacy and not str(state.get("version","")).startswith(("8.","9.","10.","11.","12.")):
                 raise ValueError("Для истории запустите Bridge 8")
-            work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
+            prepared=work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
+            if not legacy and prepared.get("created") and q.get("criticDefaults"):
+                import critic
+                critic.initialize_task(DB,q["id"],q["criticDefaults"],routes.status()["routes"])
         return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))
     if action == "copy":
         data = q.get("text", "")

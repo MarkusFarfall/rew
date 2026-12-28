@@ -49,6 +49,7 @@ type Props = {
   connected: boolean;
   canRemember: boolean;
   desktop?: boolean;
+  criticControls?: React.ReactNode;
   babylonMode?:string;
   vault?: (action: string, fields?: object) => Promise<string>;
   en?: boolean;
@@ -373,6 +374,7 @@ export default function NewTask(p: Props) {
                   : "Агент сохранит прогресс в истории моста."
                 : "Разовая задача без сохранения истории."}
         </p>
+        {p.desktop && !audit && spec.history && p.criticControls}
         <details>
           <summary>
             {o.mode!==initial.mode || o.freedom!==initial.freedom || o.paid!==initial.paid || o.web!==initial.web || o.backup!==initial.backup ? "Настройки изменены" : "Ещё настройки"} <ChevronDown />
