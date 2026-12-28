@@ -195,9 +195,9 @@ for(const engine of ["both","unity","blender","auto"]){
 console.log("Babylon routing, AI response validation and isolation OK")
 
 const library=require("./src/library.json")
-assert.equal(new Set(library.map(x=>x.id)).size,68)
+assert.equal(new Set(library.map(x=>x.id)).size,100)
 for(const engine of ["blender","unity","babylon"]){
-  assert.equal(library.filter(g=>g.engine===engine).length,engine==="blender"?28:20)
+  assert.equal(library.filter(g=>g.engine===engine).length,engine==="blender"?40:30)
   for(const g of library.filter(g=>g.engine===engine)){
     const s=specification("test",{...initial,engine},undefined,[],[g.id])
     assert(brief(s,"t","").includes(g.work)&&brief(s,"t","").includes(g.check))
@@ -210,7 +210,7 @@ assert.deepEqual(specification("исправь риг локтя в Blender",ini
 assert.deepEqual(specification("BMW без интерьера",{...initial,engine:"blender"}).guides,["car"])
 assert.deepEqual(specification("меню Unity",initial,undefined,[],[]).guides,[])
 assert.equal(specification("test",initial,undefined,[],["hinge","car"]).engine,"babylon-blender")
-console.log("68 guides, isolation, manual override and read-only mode OK")
+console.log("100 guides, isolation, manual override and read-only mode OK")
 
 const custom=specification("Unity кооперативная мастерская",{...initial,engine:"unity"})
 const production={ids:["coop","craft"],text:"Согласуй единый источник состояния станка с сервером. Сначала резервируй материалы для двух клиентов, затем заверши только один заказ.",checks:"Проверь отмену при одновременном использовании двумя игроками."}
@@ -232,3 +232,16 @@ for(const model of ["glm-5.3-flash","claude-haiku-5-5"]){
   assert(Buffer.byteLength(JSON.stringify(autoBody))<80000)
 }
 console.log("AI selection, rewrite, manual limits and fallback OK")
+
+for(const g of library.slice(68)){
+  const settings={...initial,engine:g.engine}
+  const s=specification(g.example,settings)
+  assert(s.guides.includes(g.id),g.id+" missing from own example")
+  const picked=specification(g.example,settings,undefined,[],[g.id])
+  const transmitted=JSON.parse(requestFor(picked,"claude-haiku-5-5").messages[0].content)
+  assert.deepEqual(transmitted.library,[[g.id,g.engine,g.title,g.work,g.check]])
+}
+const largest=requestFor(specification("я".repeat(7000),{...initial,engine:"babylon-blender-unity"}),"glm-5.3-flash","х".repeat(12000))
+assert.equal(JSON.parse(largest.messages[0].content).library.length,100)
+assert(JSON.stringify(largest).length<94000)
+console.log("32 examples and three-editor planner OK",JSON.stringify(largest).length)
