@@ -299,6 +299,15 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
   await assert.rejects(sendBrief({plan:{goal:"Вагон",checks:"Проверить"}}),/Нет полного ТЗ/)
   const valid=await sendBrief({title:"Вагон",production:{text:"Model each wheel. ".repeat(200),checks:"Check wheel contacts at every frame."},plan:{goal:"Вагон"}})
   assert.deepEqual(valid.hints.production.ids,["train"])
+  const g4=specification("нужно создать автомобиль mercedes g4 полностью реалистичную",{...initial,engine:"auto"})
+  const broken={title:"Mercedes G-Class",production:{text:"Build a G-Class. "+"x".repeat(4846),checks:"y".repeat(1925),plan:{goal:"Модель G-Class",checks:"Сверить форму"}}}
+  const raw="\x60\x60\x60json "+JSON.stringify(broken).slice(0,-1)+" \x60\x60\x60"
+  const restoredG4=await analyze(g4,...args.slice(1),async()=>({content:[{type:"text",text:raw}]}),undefined,{selected:{...pass.selected,ids:["car"]},notes:[]})
+  assert.equal(restoredG4.hints.production.checks.length,1925)
+  assert(restoredG4.hints.production.text.includes("x".repeat(4846)))
+  assert.equal(restoredG4.hints.plan.goal,"Модель Mercedes G4")
+  assert.equal(restoredG4.hints.title,"Mercedes G4")
+  assert(!JSON.stringify(restoredG4.hints).includes("G-Class"))
   assert.deepEqual(r.hints.skills,["blender-modeler"])
   assert.throws(()=>routing.exports.selectMaterials('{"skills":["unknown"]}',task))
   console.log("Two stages, retry and selection lock OK")

@@ -1,4 +1,4 @@
-# Bridge Studio 6.2.2 для Windows x64
+# Bridge Studio 6.2.3 для Windows x64
 
 ## Babylon.js Editor
 
