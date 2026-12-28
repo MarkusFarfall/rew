@@ -208,6 +208,23 @@ def preview(db, name, rev, data, image):
     queue(db, name, rev, data, "image", None, scoped(db,name,accepted))
 
 
+def match_result_pairs(pairs, requested):
+    """Resolve leaf names within this submission only. Never guess between two views."""
+    names = {f.strip().replace(chr(92), "/") for f in requested if isinstance(f, str)}
+    matched = {}
+    for key, original in list(pairs.items())[:24]:
+        if not isinstance(key, str) or not isinstance(original, str):
+            continue
+        key = key.strip().replace(chr(92), "/")
+        if key in names:
+            matched[key] = original
+        elif "/" not in key:
+            options = [n for n in names if n.rsplit("/", 1)[-1] == key]
+            if len(options) == 1:
+                matched.setdefault(options[0], original)
+    return matched
+
+
 def checkpoint(db, name, rev, data, op, stage):
     """Only an explicit submission, an existing queued preview or same-set overflow can start a charge."""
     if not _ready(db):
@@ -226,9 +243,11 @@ def checkpoint(db, name, rev, data, op, stage):
             pairs=review.get("pairs") if isinstance(review,dict) else None
             if isinstance(pairs,dict):
                 originals={}
-                for after,before in list(pairs.items())[:24]:
+                pairs = match_result_pairs(pairs, requested)
+                review["pairs"] = pairs
+                for after,before in pairs.items():
                     upload=isinstance(before,str) and re.fullmatch(r"[a-f0-9]{64}\.(?:png|jpe?g|webp)",before,re.I)
-                    if (after not in requested or not isinstance(before,str) or before in requested
+                    if (not frames_store.valid(exchange_root(db),after) or before in requested
                         or not (upload or before.startswith("references/"+name+"/")) or before in originals
                         or not frames_store.valid(exchange_root(db),before)):
                         continue
@@ -654,6 +673,8 @@ def _prompt(db, name, prefs, job, results, refs):
     evidence_block=(frozen.get("checkpoints") or {}) if revision else {}
     review=evidence_block.get("review") if isinstance(evidence_block,dict) else None
     matches=review.get("pairs") if isinstance(review,dict) else None
+    if isinstance(matches,dict):
+        matches=match_result_pairs(matches,[item["name"] for item in results])
     for n,ref in enumerate(refs,1):
         for i,frame in enumerate(results,1):
             if not ref.get("after") and isinstance(matches,dict) and matches.get(frame["name"])==ref["name"]:

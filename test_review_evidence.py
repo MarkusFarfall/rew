@@ -75,3 +75,20 @@ class DefaultCriticTests(Base):
             prefs=critic.panel(self.db,dict(id=name))["prefs"]
             self.assertEqual(prefs["mode"],"off")
             self.assertFalse(prefs["agent_refs"])
+
+class ViewPairTests(Base):
+    def test_leaf_pair(self):
+        self.prefs(mode="auto",agent_refs=True)
+        frame=self.png("renders/room/front.png")
+        ref=self.png("references/room/view.png")
+        self.mark([frame],checkpoints={"review":{"pairs":{"front.png":ref}}})
+        send=self.check()
+        self.assertIn("R1: "+ref,self.sent_text(send))
+        self.assertEqual(len(self.images(send)),2)
+
+    def test_ambiguous_leaf_and_wrong_folder(self):
+        import critic
+        a,b="renders/a/front.png","renders/b/front.png"
+        self.assertEqual(critic.match_result_pairs({"front.png":"ref"},[a,b]),{})
+        self.assertEqual(critic.match_result_pairs({a:"ref"},[b]),{})
+        self.assertEqual(critic.match_result_pairs({"front.png":"x",a:"ref"},[a]),{a:"ref"})
