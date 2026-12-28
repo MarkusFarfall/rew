@@ -37,32 +37,46 @@ class QuickTunnelTests(unittest.TestCase):
         build.return_value.open.side_effect = TimeoutError()
         self.assertFalse(b.quick_health(URL))
 
-    def run_checks(self, checks, times):
+    def test_check_never_rotates_or_withdraws_address(self):
         proc, cancel = Mock(), Mock()
         proc.poll.return_value = None
         cancel.is_set.return_value = False
-        seen = []
-
-        def wait(delay):
-            seen.append(self.path.exists())
-            return len(seen) == len(checks)
-
-        cancel.wait.side_effect = wait
-        with patch.object(b, "quick_health", side_effect=checks), patch.object(
-            b, "publish", side_effect=lambda *args: self.path.write_text("MCP-CONNECT " + URL + "#test")
-        ), patch.object(b.time, "monotonic", side_effect=times):
-            b.watch_quick_tunnel({}, proc, URL, cancel, True)
-        return seen, proc
-
-    def test_recovery(self):
-        seen, proc = self.run_checks([False, True, False, True], [0, 1])
-        self.assertEqual(seen, [False, True, False, True])
+        cancel.wait.side_effect = [False, False, False, True]
+        self.path.write_text("MCP-CONNECT " + URL + "#test")
+        with patch.object(b, "quick_health", side_effect=[False, True, False, True]):
+            b.watch_quick_tunnel(proc, URL, cancel)
+        self.assertTrue(self.path.exists())
+        self.assertEqual(b.log.call_count, 4)
         proc.terminate.assert_not_called()
 
-    def test_initial_failure(self):
-        seen, proc = self.run_checks([False], [0, 121])
-        self.assertEqual(seen, [])
-        proc.terminate.assert_called_once()
+    def test_address_available_before_health_check(self):
+        proc = Mock()
+        proc.poll.return_value = None
+        observed = threading.Event()
+        reads = iter([URL.encode(), b""])
+
+        def read():
+            line = next(reads)
+            if not line:
+                self.assertTrue(observed.wait(2))
+                b.STOPPING.set()
+            return line
+
+        def check(url):
+            if published.call_count == 1:
+                observed.set()
+            return False
+
+        proc.stdout.readline.side_effect = read
+        with patch.multiple(b, LOGS_DIR=self.path.parent, CHILDREN=[]), patch.object(
+            b, "tunnel_command", return_value=["fake"]
+        ), patch.object(b.subprocess, "Popen", return_value=proc), patch.object(
+            b, "publish"
+        ) as published, patch.object(b, "quick_health", side_effect=check):
+            cfg = {"tunnel": "cloudflared"}
+            b.run_tunnel(cfg)
+            published.assert_called_once_with(cfg, URL, False)
+            proc.terminate.assert_not_called()
 
     def test_unrelated_address(self):
         self.path.write_text("MCP-CONNECT https://other.trycloudflare.com#test")

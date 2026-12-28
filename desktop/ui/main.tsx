@@ -280,7 +280,9 @@ function App() {
   const hint = !s.active
     ? "Соедините агента с Blender и Unity, чтобы он мог работать в открытых редакторах."
     : !ready
-      ? s.tunnelPending ? "Локальный мост запущен. Ждём ответа через Cloudflare. Пока внешний адрес недоступен, копирование отключено. Проверка повторится автоматически." : "Проверяем серверы и получаем адрес подключения."
+      ? "Проверяем серверы и получаем адрес подключения."
+      : s.tunnelPending
+        ? "Адрес можно скопировать. Cloudflare пока не ответил. Если агент не подключается, дождитесь подтверждения перед отправкой."
       : local
         ? "Подключение доступно только на этом компьютере."
         : online
@@ -321,10 +323,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 6.3.2 · MCP "+(external ? s.version : "12.7")}>
+        <div className="version" title={"Bridge Studio 6.3.3 · MCP "+(external ? s.version : "12.7")}>
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "12.7"}
-          <span>v6.3.2</span>
+          <span>v6.3.3</span>
         </div>
       </aside>
       <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -383,7 +385,7 @@ function App() {
                   {ready
                     ? local
                       ? "На этом ПК"
-                      : "Подключение активно"
+                      : s.tunnelPending ? "Cloudflare · проверяем адрес" : "Подключение активно"
                     : s.active
                       ? "Запускается"
                       : "Мост выключен"}

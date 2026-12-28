@@ -153,9 +153,6 @@ def line():
     url = state["address"]
     if not url or not active() or not connected():
         raise ValueError("Подключение ещё не готово. Обновите статус.")
-    if b.TUNNELS["cloudflared"][0].fullmatch(url):
-        if not b.quick_health(url,None if legacy else b.BRIDGE_VERSION) or state["address"]!=url or not active():
-            raise ValueError("Внешний адрес Cloudflare недоступен. Промт не скопирован. Проверьте «Обзор».")
     return "MCP-CONNECT " + url + "#" + cfg["token"]
 
 
@@ -246,13 +243,13 @@ def watch(proc, epoch):
         elif text.startswith("STUDIO_TRACE "):
             trace_feed.accept(text[13:])
         elif text.endswith("] Waiting for public tunnel health"):
-            if not state.get("tunnelPending"):
-                emit("Проверяем доступность Cloudflare. Адрес появится после ответа моста.")
-            state.update(address="",tunnelPending=True)
+            state["tunnelPending"] = True
+        elif text.endswith("] Public tunnel verified"):
+            state["tunnelPending"] = False
         elif text.startswith("MCP-CONNECT "):
             addr, token = mcp.parse_connection(text)
             if token == cfg["token"]:
-                state.update(address=addr,tunnelPending=False)
+                state.update(address=addr, tunnelPending=bool(b.TUNNELS["cloudflared"][0].fullmatch(addr)))
                 emit("Адрес подключения получен")
                 refresh()
         elif "Tunnel stopped" in text:

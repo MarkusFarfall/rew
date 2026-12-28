@@ -19,10 +19,10 @@ export function Resume({id,ready,done=false,report}:{id:string,ready:boolean,don
  const end=Date.now()+45000
  while(!s.active||!s.address){
  if(stamp!==generation.current)return
- say(s.tunnelPending?"Проверяю доступность адреса Cloudflare…":"Жду адрес моста…")
+ say("Жду адрес моста…")
  await new Promise(r=>setTimeout(r,700))
  s=await call<Status>("status")
- if((!s.active||!s.address)&&Date.now()>end)throw Error(s.tunnelPending?"Cloudflare ещё недоступен. Проверка продолжается в фоне. Повторите копирование после подключения.":"Мост не получил адрес. Откройте «Обзор» и проверьте подключение и журнал.")
+ if((!s.active||!s.address)&&Date.now()>end)throw Error("Мост не получил адрес. Откройте «Обзор» и проверьте подключение и журнал.")
  }
  if(stamp!==generation.current)return
  const activity=s.monitor?.runs?.find(r=>r.task===id)

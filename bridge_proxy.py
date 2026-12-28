@@ -432,8 +432,7 @@ def clear_quick_connection(url=None):
         log("Cannot clear previous quick tunnel address")
 
 
-def watch_quick_tunnel(cfg, proc, url, cancel, rotate=False):
-    deadline = time.monotonic() + 120 if rotate else None
+def watch_quick_tunnel(proc, url, cancel):
     ready = None
     delay = 3
     while not cancel.is_set() and not STOPPING.is_set() and proc.poll() is None:
@@ -441,27 +440,17 @@ def watch_quick_tunnel(cfg, proc, url, cancel, rotate=False):
         if cancel.is_set() or STOPPING.is_set() or proc.poll() is not None:
             return
         if ready != ok:
-            if ok:
-                deadline = None
-                publish(cfg, url, False)
-            else:
-                log("Waiting for public tunnel health")
-                clear_quick_connection(url)
+            log("Public tunnel verified" if ok else "Waiting for public tunnel health")
             ready = ok
-        if deadline is not None and time.monotonic() >= deadline:
-            log("Unreachable initial quick tunnel, requesting a new address")
-            proc.terminate()
-            return
         if cancel.wait(60 if ok else delay):
             return
-        delay = 3 if ok else min(30,delay*2)
+        delay = 3 if ok else min(30, delay * 2)
 
 
 def run_tunnel(cfg: dict) -> None:
     """Keeps the tunnel alive; publishes the address each time it changes."""
     pattern, permanent = TUNNELS[cfg["tunnel"]]
     last_url, delay = None, 3
-    attempts = 0
     while not STOPPING.is_set():
         cmd = tunnel_command(cfg)
         if not cmd:
@@ -484,11 +473,10 @@ def run_tunnel(cfg: dict) -> None:
                 if match:
                     announced, delay = True, 3
                     if cfg["tunnel"]=="cloudflared":
-                        log("Waiting for public tunnel health")
-                        attempts += 1
                         last_url = match.group(0)
+                        publish(cfg, last_url, False)
                         watcher=threading.Thread(target=watch_quick_tunnel,
-                            args=(cfg, proc, last_url, cancel, attempts <= 2), daemon=True)
+                            args=(proc, last_url, cancel), daemon=True)
                         watcher.start()
                     elif match.group(0) != last_url:
                         last_url = match.group(0)
