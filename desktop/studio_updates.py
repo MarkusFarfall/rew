@@ -17,8 +17,10 @@ import socket
 import ssl
 import errno
 import http.client
+import ctypes as ct
+import urllib.parse
 
-CURRENT = "6.4.0"
+CURRENT = "6.4.1"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2
@@ -32,7 +34,108 @@ def version(v):
 
 def fetch(url, timeout):
     req = urllib.request.Request(url, headers={"User-Agent": "BridgeStudio/" + CURRENT})
-    return urllib.request.urlopen(req, timeout=timeout)
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError:
+        raise
+    except NETWORK as exc:
+        if os.name != "nt":
+            raise
+        try:
+            return WindowsDownload(url, timeout)
+        except urllib.error.HTTPError:
+            raise
+        except OSError as fallback:
+            raise TransportFailure(describe(exc),fallback) from None
+
+
+class TransportFailure(ConnectionError):
+    def __init__(self, primary, fallback):
+        code=getattr(fallback,"winerror",None)
+        detail={12002:"таймаут",12007:"DNS",12029:"нет соединения",12030:"разрыв соединения",
+                12175:"не удалось проверить защищённое соединение",12037:"срок сертификата",
+                12038:"имя в сертификате",12045:"недоверенный сертификат"}.get(code,"сбой подключения")
+        self.detail=f"{primary}. WinHTTP {code or ''} — {detail}"
+        super().__init__(self.detail)
+
+
+class WindowsDownload:
+    """Read-only public release downloads via Schannel and Windows proxy settings."""
+    def __init__(self,url,timeout):
+        self.api=ct.WinDLL("winhttp",use_last_error=True)
+        self.handles=[]
+        try:
+            self.open(url,timeout)
+        except BaseException:
+            self.close()
+            raise
+
+    def invoke(self,name,types,*args,handle=False):
+        fn=getattr(self.api,"WinHttp"+name)
+        fn.argtypes=types
+        fn.restype=ct.c_void_p if handle else ct.c_int
+        result=fn(*args)
+        if not result:
+            raise ct.WinError(ct.get_last_error())
+        if handle:
+            self.handles.append(result)
+        return result
+
+    def open(self,url,timeout):
+        ptr,num,text=ct.c_void_p,ct.c_uint32,ct.c_wchar_p
+        call=self.invoke
+        session=call("Open",[text,num,text,text,num],"BridgeStudio/"+CURRENT,4,None,None,0,handle=True)
+        call("SetTimeouts",[ptr,num,num,num,num],session,4000,5000,10000,int(timeout*1000))
+        for _ in range(6):
+            parsed=urllib.parse.urlsplit(url)
+            if parsed.scheme!="https" or parsed.netloc not in (
+                "api.github.com","github.com","release-assets.githubusercontent.com",
+                "objects.githubusercontent.com","github-releases.githubusercontent.com"):
+                raise ValueError("Неожиданный адрес загрузки GitHub")
+            conn=call("Connect",[ptr,text,ct.c_ushort,num],session,parsed.hostname,443,0,handle=True)
+            path=parsed.path+("?" + parsed.query if parsed.query else "")
+            h=call("OpenRequest",[ptr,text,text,text,text,ptr,num],conn,"GET",path,
+                   None,None,None,0x00800000,handle=True)
+            # No cookies, automatic redirects or implicit authentication.
+            flags=num(1|2|4)
+            call("SetOption",[ptr,num,ptr,num],h,63,ct.byref(flags),4)
+            call("SendRequest",[ptr,text,num,ptr,num,num,ptr],h,None,0,None,0,0,None)
+            call("ReceiveResponse",[ptr,ptr],h,None)
+            query=[ptr,num,text,ptr,ptr,ptr]
+            code,size=num(),num(4)
+            call("QueryHeaders",query,h,19|0x20000000,None,ct.byref(code),ct.byref(size),None)
+            if code.value==200:
+                self.h=h
+                return
+            if code.value not in (301,302,303,307,308):
+                raise urllib.error.HTTPError(API,code.value,"GitHub",{},None)
+            location=ct.create_unicode_buffer(16384)
+            size=num(ct.sizeof(location))
+            call("QueryHeaders",query,h,33,None,location,ct.byref(size),None)
+            url=urllib.parse.urljoin(url,location.value)
+        raise ValueError("Слишком много перенаправлений GitHub")
+
+    def read(self,size):
+        ptr,num=ct.c_void_p,ct.c_uint32
+        buf=ct.create_string_buffer(size)
+        total=0
+        while total<size:
+            n=num()
+            try:
+                self.invoke("ReadData",[ptr,ptr,num,ptr],self.h,ct.byref(buf,total),size-total,ct.byref(n))
+            except OSError as exc:
+                raise TransportFailure("Загрузка прервана",exc) from None
+            if not n.value:
+                break
+            total+=n.value
+        return buf.raw[:total]
+
+    def close(self):
+        while self.handles:
+            self.api.WinHttpCloseHandle(ct.c_void_p(self.handles.pop()))
+
+    def __enter__(self):return self
+    def __exit__(self,*args):self.close()
 
 
 MANIFEST = f"https://github.com/{REPO}/releases/latest/download/studio-update.json"
@@ -40,12 +143,20 @@ NETWORK = (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTT
 
 
 def describe(exc):
+    if isinstance(exc,TransportFailure):
+        return exc.detail
+    if isinstance(exc,ssl.SSLCertVerificationError):
+        code=getattr(exc,"verify_code",None)
+        problem={9:"сертификат ещё не действует",10:"срок сертификата истёк",
+                 18:"самоподписанный сертификат",19:"недоверенная цепочка",20:"не найден издатель",
+                 62:"имя сервера не совпало"}.get(code,"проверка сертификата не пройдена")
+        return f"TLS {code or 0} — {problem}"
     if isinstance(exc, urllib.error.HTTPError):
         return f"GitHub HTTP {exc.code}"
     if isinstance(exc, urllib.error.URLError):
         return describe(exc.reason)
     if isinstance(exc, ssl.SSLError):
-        return "ошибка TLS. Проверьте дату компьютера и сертификаты"
+        return "ошибка TLS" + (" ("+exc.reason+")" if getattr(exc,"reason",None) else "")
     if isinstance(exc, TimeoutError):
         return "истекло время ожидания ответа"
     if isinstance(exc, socket.gaierror):
@@ -120,10 +231,19 @@ def check_package(path, info):
             raise ValueError("Файл обновления не прошёл проверку SHA-256")
 
 
-def download(info, folder, progress):
+def download(info, folder, progress, *, native=False):
     url = f"https://github.com/{REPO}/releases/download/studio-v{info['version']}/{info['name']}"
     target = folder / info["name"]
-    with fetch(url, 50) as r, target.open("xb") as f:
+    if native:
+        try:
+            source=WindowsDownload(url,50)
+        except urllib.error.HTTPError:
+            raise
+        except OSError as exc:
+            raise TransportFailure("TLS при загрузке",exc) from None
+    else:
+        source=fetch(url,50)
+    with source as r, target.open("xb") as f:
         while block := r.read(256 * 1024):
             if f.tell() + len(block) > info["size"]:
                 raise ValueError("Превышен размер файла обновления")
@@ -223,13 +343,16 @@ class Updates:
             if shutil.disk_usage(parent).free < old["size"] * 2:
                 raise ValueError("Недостаточно места для обновления")
             folder = Path(tempfile.mkdtemp(prefix=".studio-update-",dir=parent))
+            native=False
             for attempt in range(1,4):
                 try:
                     self.set(**dict(old,state="downloading",received=0,attempt=attempt))
-                    self.package = download(old,folder,lambda n: self.set(**dict(old,state="downloading",received=n,attempt=attempt)))
+                    self.package = download(old,folder,lambda n: self.set(**dict(old,state="downloading",received=n,attempt=attempt)),native=native)
                     break
                 except NETWORK as exc:
-                    if attempt==3 or isinstance(exc,ssl.SSLError) or (isinstance(exc,urllib.error.HTTPError) and exc.code not in (408,429,500,502,503,504)):
+                    if os.name=="nt" and isinstance(exc,ssl.SSLError):
+                        native=True
+                    if attempt==3 or (isinstance(exc,urllib.error.HTTPError) and exc.code not in (408,429,500,502,503,504)):
                         raise
                     (folder/old["name"]).unlink(missing_ok=True)
                     time.sleep(attempt)

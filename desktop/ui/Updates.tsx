@@ -83,7 +83,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "6.4.0"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "6.4.1"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -138,6 +138,8 @@ export function Updates({
       )}
       {status === "error" && <>
         <p role="alert">{info?.error}</p>
+        {/TLS|12175|12037|12038|12045/.test(info?.error || "") &&
+          <p>Проверьте дату и время Windows. Откройте загрузки в браузере. Если браузер тоже предупреждает о сертификате, не обходите предупреждение. Попробуйте другую сеть.</p>}
         <div className="line">
           <button onClick={()=>call("release_page").catch(e=>fail(String(e)))}>Открыть загрузки в браузере</button>
           <button onClick={()=>call("copy",{text:[info?.current,info?.portable?"Portable":"Setup",info?.error].join(" · "),connect:false}).catch(e=>fail(String(e)))}>Скопировать ошибку</button>

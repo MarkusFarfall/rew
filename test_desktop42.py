@@ -197,6 +197,45 @@ SectionEnd
             self.assertEqual(updates.latest(True)["version"], "9.9.9")
             self.assertEqual(fetch.call_args.args[0],updates.MANIFEST)
 
+    def test_tls_uses_windows_for_manifest_and_binary(self):
+        body,meta=self.release(True)
+        server=updates.Updates(self.home,self.root)
+        err=updates.urllib.error.URLError(updates.ssl.SSLError("fixture"))
+        with patch.object(updates.os,"name","nt"), patch.object(updates.urllib.request,"urlopen",side_effect=err), patch.object(
+            updates,"WindowsDownload",side_effect=[io.BytesIO(json.dumps(meta).encode()),io.BytesIO(body)]
+        ) as native:
+            server.worker("check",{})
+            server.worker("download",server.status())
+            self.assertEqual(native.call_count,2)
+            self.assertEqual(server.status()["state"],"ready")
+            self.assertEqual(server.package.read_bytes(),body)
+
+    def test_tls_both_transports_fail_closed(self):
+        err=OSError("private details")
+        err.winerror=12175
+        with patch.object(updates.os,"name","nt"), patch.object(updates.urllib.request,"urlopen",side_effect=updates.ssl.SSLError("secret")), patch.object(
+            updates,"WindowsDownload",side_effect=err
+        ), self.assertRaises(ValueError) as caught:
+            updates.latest(True)
+        self.assertIn("12175",str(caught.exception))
+        self.assertNotIn("private",str(caught.exception))
+        self.assertNotIn("secret",str(caught.exception))
+
+    def test_tls_mid_stream(self):
+        class Broken(io.BytesIO):
+            def read(self,n):
+                if self.tell():raise updates.ssl.SSLError("broken")
+                return super().read(5)
+        body,meta=self.release(True)
+        server=updates.Updates(self.home,self.root)
+        with patch.object(updates.os,"name","nt"), patch.object(updates,"fetch",side_effect=[
+            io.BytesIO(json.dumps(meta).encode()),Broken(body)
+        ]),patch.object(updates,"WindowsDownload",return_value=io.BytesIO(body)),patch.object(updates.time,"sleep"):
+            server.worker("check",{})
+            server.worker("download",server.status())
+            self.assertEqual(server.status()["state"],"ready")
+            self.assertEqual(server.package.read_bytes(),body)
+
     def test_drop_mid_download(self):
         body,meta=self.release(True)
         server=updates.Updates(self.home,self.root)
