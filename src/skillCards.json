@@ -1,0 +1,878 @@
+{
+  "blender-modeler": [
+    "build",
+    "Block silhouette against scale references, refine functional parts from large to small and compare front, side and three-quarter views.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "blender-hardsurface-modeling": [
+    "build",
+    "Place panel splits at assembly joints. Test bevel width against the thinnest wall and check grazing reflections after booleans.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "blender-sculpting": [
+    "build",
+    "Establish primary volumes on a duplicate before remesh. Protect UVs and shape keys on the source and inspect planes in clay.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "mesh-editing-and-bmesh": [
+    "build",
+    "Match edit/object mode BMesh ownership. Rebuild lookup tables after topology changes and update the mesh before measuring normals.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "blender-exploded": [
+    "build",
+    "Store assembled transforms. Separate parts along plausible assembly axes in an independent view and verify exact reassembly.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "blender-slices": [
+    "build",
+    "Intersect copies with evenly spaced planes, label cross sections and inspect closed contours at the ends.",
+    "Check silhouette in orthographic views, part thickness, mechanical clearances and bevel scale.",
+    []
+  ],
+  "blender-pbr-materials": [
+    "finish",
+    "Wire verified maps to the target shader. Keep color and scalar data distinct, unpack packed channels and check normal orientation.",
+    "Check texture density, roughness range, map color spaces and seams under neutral light.",
+    []
+  ],
+  "blender-material-surfacing": [
+    "finish",
+    "Separate substrate, finish and decals. Use masks tied to manufacture and contact, then inspect transitions at actual camera distance.",
+    "Check texture density, roughness range, map color spaces and seams under neutral light.",
+    []
+  ],
+  "authoring-realistic-3d-materials": [
+    "finish",
+    "Match measured scale and reflectance references. Compare clean versus worn regions and limit wear to plausible handling zones.",
+    "Check texture density, roughness range, map color spaces and seams under neutral light.",
+    []
+  ],
+  "procedural-materials-and-shaders": [
+    "finish",
+    "Build a reusable coordinate chain. Expose scale and seed and test a transformed second object for stretching.",
+    "Check texture density, roughness range, map color spaces and seams under neutral light.",
+    []
+  ],
+  "blender-jewels": [
+    "finish",
+    "Set stone dimensions and facet angles before transmission. Inspect internal reflections and avoid clipped highlights at the crown.",
+    "Check texture density, roughness range, map color spaces and seams under neutral light.",
+    []
+  ],
+  "blender-environment-kits": [
+    "build",
+    "Make a reusable kit with consistent pivots. Scatter with slope and exclusion masks and inspect repeated silhouettes from camera.",
+    "Verify ground contact, repetition, plausible scale and foreground/midground/background separation.",
+    []
+  ],
+  "blender-scene-setup": [
+    "build",
+    "Record units, collections, active camera and dirty state. Scope changes to a named collection and preserve the original view layer.",
+    "Verify ground contact, repetition, plausible scale and foreground/midground/background separation.",
+    []
+  ],
+  "blender-architecture": [
+    "build",
+    "Block floor plan at human scale. Align openings, wall reveals and circulation before adding repeated trim.",
+    "Verify ground contact, repetition, plausible scale and foreground/midground/background separation.",
+    []
+  ],
+  "blender-modular-level": [
+    "build",
+    "Snap modules to a common increment. Test corner, doorway and end cap connections under rotation.",
+    "Verify ground contact, repetition, plausible scale and foreground/midground/background separation.",
+    []
+  ],
+  "blender-lighting-lookdev": [
+    "finish",
+    "Balance key, fill and edge separation on neutral materials before final surfacing. Compare exposure across shots.",
+    "Test camera framing at delivery aspect ratio, inspect clipping and subject contrast.",
+    []
+  ],
+  "blender-camera-framing": [
+    "finish",
+    "Project subject bounds into the delivery frame. Test headroom, safe areas and near clipping across animated extremes.",
+    "Test camera framing at delivery aspect ratio, inspect clipping and subject contrast.",
+    []
+  ],
+  "blender-lighting-analysis": [
+    "finish",
+    "Compare neutral clay and final material passes under identical exposure to isolate lighting defects before editing shaders.",
+    "Test camera framing at delivery aspect ratio, inspect clipping and subject contrast.",
+    []
+  ],
+  "blender-product": [
+    "finish",
+    "Shape long reflections with area lights and flags. Keep branding legible and ground the object with a contact shadow.",
+    "Test camera framing at delivery aspect ratio, inspect clipping and subject contrast.",
+    []
+  ],
+  "blender-boards": [
+    "inspect",
+    "Map each story beat to a frame, shot duration and transition. Check screen direction in a contact sheet.",
+    "Review shot continuity, framing, timing and edit transitions on a low-cost animatic.",
+    []
+  ],
+  "blender-video-editing": [
+    "build",
+    "Conform frame rates and source ranges, assemble strips without gaps and check first and last frame of every cut.",
+    "Review shot continuity, framing, timing and edit transitions on a low-cost animatic.",
+    []
+  ],
+  "blender-director": [
+    "build",
+    "Lock shot intent and blocking before lens moves. Track continuity of props, eyelines and action across cuts.",
+    "Review shot continuity, framing, timing and edit transitions on a low-cost animatic.",
+    []
+  ],
+  "blender-compositing": [
+    "build",
+    "Branch from the existing composite graph. Verify alpha handling and compare bypassed output at identical exposure.",
+    "Review shot continuity, framing, timing and edit transitions on a low-cost animatic.",
+    []
+  ],
+  "blender-rendering": [
+    "finish",
+    "Measure a cropped proof render. Estimate full frame cost from it and validate output paths and first saved image before batch.",
+    "Render a representative frame before full output. Verify dimensions, noise and readability.",
+    []
+  ],
+  "blender-animation": [
+    "build",
+    "Block key poses, then refine timing and arcs. Compare contact frames and root drift before polishing secondary motion.",
+    "Sample extremes and in-betweens. Inspect acceleration, foot sliding, collisions and loop seams.",
+    []
+  ],
+  "blender-loop-motion": [
+    "build",
+    "Match endpoint pose and velocity. Exclude the duplicate last sample and inspect two consecutive cycles.",
+    "Sample extremes and in-betweens. Inspect acceleration, foot sliding, collisions and loop seams.",
+    [
+      "blender-animation"
+    ]
+  ],
+  "blender-sprite-sheet": [
+    "build",
+    "Lock camera and pivot. Crop to a shared transparent canvas and verify frame order, edge padding and playback speed.",
+    "Sample extremes and in-betweens. Inspect acceleration, foot sliding, collisions and loop seams.",
+    [
+      "blender-animation"
+    ]
+  ],
+  "blender-character-rigging": [
+    "build",
+    "Fit joint centers before binding. Inspect bends under extreme poses and keep animator controls separate from deform bones.",
+    "Test joint limits, skin weights and facial extremes. Preserve bind pose.",
+    []
+  ],
+  "blender-game-character": [
+    "build",
+    "Set character scale, root and bind pose. Test skin weights, bone budget and clip names in the intended runtime.",
+    "Test joint limits, skin weights and facial extremes. Preserve bind pose.",
+    []
+  ],
+  "blender-facial-shapekeys": [
+    "build",
+    "Keep basis topology fixed. Test isolated left/right keys, combinations and neutral reset for eye and lip intersections.",
+    "Test joint limits, skin weights and facial extremes. Preserve bind pose.",
+    [
+      "blender-modeler"
+    ]
+  ],
+  "blender-clothing": [
+    "finish",
+    "Fit seams and clearance around joints. Check garment thickness in a crouch before adding surface folds.",
+    "Check deformation at joints and intersections across representative poses.",
+    []
+  ],
+  "blender-hair-grooming": [
+    "finish",
+    "Bind guides to the scalp. Test root attachment in motion and compare silhouette at near and far distance.",
+    "Check deformation at joints and intersections across representative poses.",
+    []
+  ],
+  "blender-clothlab": [
+    "finish",
+    "Pin only attachment regions. Simulate a short collision sweep before increasing solver steps or baking cloth.",
+    "Check deformation at joints and intersections across representative poses.",
+    []
+  ],
+  "blender-simulation": [
+    "finish",
+    "Match solver scale and initial conditions. Test start, collision and rest states in an isolated cache.",
+    "Test short cache ranges and collision margins before a full bake.",
+    []
+  ],
+  "blender-weather-fx": [
+    "finish",
+    "Coordinate wind, precipitation and wet surfaces. Match drop speed to shutter duration and check foreground readability.",
+    "Test short cache ranges and collision margins before a full bake.",
+    []
+  ],
+  "blender-geometry-nodes": [
+    "build",
+    "Trace geometry and field domains independently. Expose stable controls and inspect each branch with empty input.",
+    "Check node inputs at defaults and extremes, seed repeatability and instance counts.",
+    []
+  ],
+  "geometry-nodes-python": [
+    "build",
+    "Check node type and socket availability at runtime. Create a version-compatible interface and reuse the intended group on rerun.",
+    "Check node inputs at defaults and extremes, seed repeatability and instance counts.",
+    [
+      "blender-geometry-nodes"
+    ]
+  ],
+  "blender-cables": [
+    "build",
+    "Route curves through attachment points with clearance. Inspect bend radius, sag and twist at both connectors.",
+    "Check node inputs at defaults and extremes, seed repeatability and instance counts.",
+    []
+  ],
+  "blender-stylized-npr": [
+    "finish",
+    "Choose tonal bands from value studies. Test transitions on rotating surfaces under the actual render engine.",
+    "Verify silhouette and palette at intended size, including shadow transitions.",
+    []
+  ],
+  "blender-ink": [
+    "finish",
+    "Separate silhouette and crease lines. Test line width at final resolution and watch for temporal popping.",
+    "Verify silhouette and palette at intended size, including shadow transitions.",
+    []
+  ],
+  "blender-paper": [
+    "finish",
+    "Build layered cut shapes with small physical offsets. Check cast shadows and avoid coplanar flicker.",
+    "Verify silhouette and palette at intended size, including shadow transitions.",
+    []
+  ],
+  "blender-game-optimization": [
+    "finish",
+    "Measure visible triangles, batches and texture memory. Compare LOD silhouettes at transition distance before reducing further.",
+    "Check pivots, normals, UVs and budgets on a round trip through the target importer.",
+    []
+  ],
+  "blender-retopology-uv": [
+    "build",
+    "Route edge loops through deforming regions. Check seams, texel density, padding and unintended overlaps.",
+    "Check pivots, normals, UVs and budgets on a round trip through the target importer.",
+    []
+  ],
+  "blender-texture-baking": [
+    "finish",
+    "Pair source and target by stable names. Test cage projection on a difficult corner and inspect seams before final bake.",
+    "Check pivots, normals, UVs and budgets on a round trip through the target importer.",
+    [
+      "blender-retopology-uv"
+    ]
+  ],
+  "blender-addon-development": [
+    "build",
+    "Register dependencies in order and unregister in reverse. Test reload and undo without orphan handlers.",
+    "Test registration, repeated invocation, undo and clean unregister on scratch data.",
+    []
+  ],
+  "blender-pipeline-automation": [
+    "build",
+    "Use explicit input manifests and separate outputs. Dry-run selection and test rerun idempotency on a small subset.",
+    "Test registration, repeated invocation, undo and clean unregister on scratch data.",
+    []
+  ],
+  "porting-to-blender-5": [
+    "build",
+    "Probe installed Blender version and failing symbols. Isolate compatibility shims and regression-test both supported branches where available.",
+    "Test registration, repeated invocation, undo and clean unregister on scratch data.",
+    []
+  ],
+  "blender-asset-qa": [
+    "verify",
+    "Review scale, surface, naming and delivery constraints. Rank visible defects before internal cleanup.",
+    "Report nonmanifold edges in context, shading defects and scale with visual evidence.",
+    []
+  ],
+  "blender-geometry-validation": [
+    "verify",
+    "Inspect evaluated and base meshes separately. Distinguish intentional open surfaces from accidental holes and loose elements.",
+    "Report nonmanifold edges in context, shading defects and scale with visual evidence.",
+    []
+  ],
+  "blender-qc-audit": [
+    "verify",
+    "Collect a reproducible baseline and rerun the same measurements after repair. Explain any intentional exceptions.",
+    "Report nonmanifold edges in context, shading defects and scale with visual evidence.",
+    []
+  ],
+  "bridge-blender-qc": [
+    "verify",
+    "Use client qc in memory. Only opt into reports or simulated frame sampling with permission and verify warnings visually.",
+    "Report nonmanifold edges in context, shading defects and scale with visual evidence.",
+    []
+  ],
+  "blender-mcp": [
+    "inspect",
+    "Discover live Blender tools and verify active scene through a read before sending scoped code.",
+    "Inspect selection, active camera, dirty state and units without mutating the scene.",
+    []
+  ],
+  "blender-core": [
+    "inspect",
+    "Record mode, selection and active object. Prefer data operations and restore context after scoped actions.",
+    "Inspect selection, active camera, dirty state and units without mutating the scene.",
+    []
+  ],
+  "blender-gaussian-splats": [
+    "build",
+    "Inspect capture bounds, attributes and point budget on a subset. Keep original splat data intact while trimming.",
+    "Inspect selection, active camera, dirty state and units without mutating the scene.",
+    []
+  ],
+  "blender-to-unity": [
+    "finish",
+    "Compare source dimensions with a known Unity reference. Validate hierarchy, clips, normals and materials on a test import.",
+    "Verify orientation, units, materials, animation clips and prefab references after import.",
+    [
+      "blender-export-pipelines"
+    ]
+  ],
+  "blender-export-pipelines": [
+    "finish",
+    "Export only selected deliverables to a new path. Reopen in an isolated reader and verify dependencies.",
+    "Verify orientation, units, materials, animation clips and prefab references after import.",
+    []
+  ],
+  "engine-export-presets": [
+    "finish",
+    "Choose destination-specific axes, units and animation settings. Validate with an asymmetric marker before batch export.",
+    "Verify orientation, units, materials, animation clips and prefab references after import.",
+    []
+  ],
+  "unity-ui-ugui": [
+    "build",
+    "Inspect existing Canvas scaler and EventSystem. Anchor to safe regions and test raycast blocking. Skip uGUI for UI Toolkit.",
+    "Check target aspect ratios, anchors, text overflow, focus, clicks and existing bindings.",
+    []
+  ],
+  "unity-visual-first": [
+    "inspect",
+    "Capture the current game view. Establish spacing and contrast at actual display size and compare before and after.",
+    "Check target aspect ratios, anchors, text overflow, focus, clicks and existing bindings.",
+    []
+  ],
+  "unity-locale": [
+    "build",
+    "Use stable localization keys, test long strings and missing glyphs, then switch locales without reloading.",
+    "Check target aspect ratios, anchors, text overflow, focus, clicks and existing bindings.",
+    []
+  ],
+  "unity-sprite-motion": [
+    "finish",
+    "Animate a visual child independently of hit geometry. Combine idle motion, click anticipation, recovery and rapid-click handling.",
+    "Preserve sprite pivots and hitboxes. Test idle, click, rapid re-entry and return to idle.",
+    [
+      "unity-animation"
+    ]
+  ],
+  "unity-animation": [
+    "finish",
+    "Inspect animator parameters and layers. Exercise interrupted transitions and verify state reset after pooling.",
+    "Preserve sprite pivots and hitboxes. Test idle, click, rapid re-entry and return to idle.",
+    []
+  ],
+  "unity-atlas": [
+    "finish",
+    "Group sprites by loading lifetime. Inspect mip bleed, padding and resident texture size after packing.",
+    "Preserve sprite pivots and hitboxes. Test idle, click, rapid re-entry and return to idle.",
+    []
+  ],
+  "unity-script-architecture": [
+    "build",
+    "Separate domain state from presentation. Bind events symmetrically and verify one callback after repeated activation.",
+    "Test repeated enable/disable, duplicate subscriptions, missing references and restart.",
+    []
+  ],
+  "unity-serialized-data": [
+    "build",
+    "Preserve existing field values, GUIDs and references. Test migration on an existing serialized instance.",
+    "Test repeated enable/disable, duplicate subscriptions, missing references and restart.",
+    []
+  ],
+  "unity-prefabs": [
+    "build",
+    "Determine source versus instance ownership. Apply only intended overrides and compare a second instance.",
+    "Test repeated enable/disable, duplicate subscriptions, missing references and restart.",
+    []
+  ],
+  "unity-vfx": [
+    "finish",
+    "Bind bursts to actual events, cap concurrent emitters and recycle after particle expiry.",
+    "Inspect effect lifetime, cleanup, overdraw and readability during gameplay.",
+    []
+  ],
+  "unity-lighting-vfx": [
+    "finish",
+    "Match effect brightness to scene exposure and inspect transient light cost when several effects overlap.",
+    "Inspect effect lifetime, cleanup, overdraw and readability during gameplay.",
+    []
+  ],
+  "unity-graphics": [
+    "finish",
+    "Inventory supported shader features on the target device. Verify batching and texture formats in the running scene.",
+    "Inspect effect lifetime, cleanup, overdraw and readability during gameplay.",
+    []
+  ],
+  "unity-rendering": [
+    "build",
+    "Trace active quality level to pipeline asset and renderer. Preserve the active pipeline and choose compatible passes.",
+    "Check actual pipeline and shader compatibility. Verify no pink materials or compile errors.",
+    []
+  ],
+  "unity-urp": [
+    "build",
+    "Use existing URP renderer data. Check depth and opaque texture dependencies and camera stack ordering.",
+    "Check actual pipeline and shader compatibility. Verify no pink materials or compile errors.",
+    [
+      "unity-rendering"
+    ]
+  ],
+  "unity-hdrp": [
+    "build",
+    "Use the active HDRP volume hierarchy. Check physical light units and per-camera exposure overrides.",
+    "Check actual pipeline and shader compatibility. Verify no pink materials or compile errors.",
+    [
+      "unity-rendering"
+    ]
+  ],
+  "unity-stylized": [
+    "build",
+    "Quantize light and simplify shapes consistently. Check outline stability and shadows at target resolution.",
+    "Check actual pipeline and shader compatibility. Verify no pink materials or compile errors.",
+    []
+  ],
+  "unity-project-structure": [
+    "build",
+    "Locate entry scene, assemblies and conventions. Extend existing folders without moving GUID-linked assets.",
+    "Play from start through core interaction to outcome and retry. Verify state reset.",
+    []
+  ],
+  "unity-scene-loading": [
+    "build",
+    "Define ownership across scene transitions. Test additive load, unload and duplicate persistent managers.",
+    "Play from start through core interaction to outcome and retry. Verify state reset.",
+    []
+  ],
+  "unity-checkpoints": [
+    "build",
+    "Store a safe respawn transform and checkpoint state. Test death during activation and repeated respawn.",
+    "Play from start through core interaction to outcome and retry. Verify state reset.",
+    [
+      "unity-savegame"
+    ]
+  ],
+  "unity-savegame": [
+    "build",
+    "Version save records and validate before replacing. Test missing, older and corrupt data using disposable saves.",
+    "Play from start through core interaction to outcome and retry. Verify state reset.",
+    []
+  ],
+  "unity-progression": [
+    "build",
+    "Model unlock conditions explicitly. Test boundary XP, repeated rewards and restored progression.",
+    "Play from start through core interaction to outcome and retry. Verify state reset.",
+    []
+  ],
+  "unity-physics-2d": [
+    "build",
+    "Use 2D physics components and layers only for the 2D simulation. Test fast bodies, triggers and slopes.",
+    "Test sorting layers, pixel density, collider alignment and camera bounds.",
+    []
+  ],
+  "unity-platformer": [
+    "build",
+    "Tune jump height, coyote time and input buffer together. Test ledges, ceilings and moving platforms.",
+    "Test sorting layers, pixel density, collider alignment and camera bounds.",
+    [
+      "unity-physics-2d"
+    ]
+  ],
+  "unity-tiles": [
+    "build",
+    "Set tile grid and palette scale before painting. Verify collider seams and corner traversal.",
+    "Test sorting layers, pixel density, collider alignment and camera bounds.",
+    []
+  ],
+  "unity-pixel": [
+    "build",
+    "Align pixels per unit, orthographic scale and filtering. Check motion at integer and fractional zoom.",
+    "Test sorting layers, pixel density, collider alignment and camera bounds.",
+    []
+  ],
+  "unity-parallax": [
+    "build",
+    "Compute layer offsets from a stable camera origin. Test wrapping, teleports and aspect changes.",
+    "Test sorting layers, pixel density, collider alignment and camera bounds.",
+    []
+  ],
+  "unity-physics-movement": [
+    "build",
+    "Choose one motion authority. Sample input separately from physics and test collisions at several frame rates.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-third-person": [
+    "build",
+    "Resolve orbit occlusion and shoulder offset. Verify facing during movement and target lock.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-first-person": [
+    "build",
+    "Separate yaw and pitch, clamp vertical rotation and restore cursor capture after menus.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-isometric": [
+    "build",
+    "Project input to ground axes and resolve sorting by depth. Test tall occluders and diagonal paths.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-topdown": [
+    "build",
+    "Map pointer or stick direction to the play plane. Test dead zones and normalized diagonals.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-planar-3d": [
+    "build",
+    "Constrain depth while preserving 3D contacts. Test knockback and camera alignment along the playable plane.",
+    "Test camera occlusion, frame-rate independence and control focus after UI use.",
+    []
+  ],
+  "unity-worldbuilding": [
+    "build",
+    "Block landmarks and sight lines around traversal. Walk the critical route before adding decoration.",
+    "Check reachability, spawn safety, world boundaries and navigation around obstacles.",
+    []
+  ],
+  "unity-terrain": [
+    "build",
+    "Choose terrain resolution from world size. Check neighboring height edges, layer blends and vegetation distances.",
+    "Check reachability, spawn safety, world boundaries and navigation around obstacles.",
+    []
+  ],
+  "unity-navmesh": [
+    "build",
+    "Match agent dimensions to walkable clearances. Test disconnected islands, dynamic obstacles and unreachable destinations.",
+    "Check reachability, spawn safety, world boundaries and navigation around obstacles.",
+    [
+      "unity-worldbuilding"
+    ]
+  ],
+  "unity-combat-system": [
+    "build",
+    "Define windup, active and recovery windows. Deduplicate damage per swing and test simultaneous hits.",
+    "Test hit feedback, cooldowns, damage, death and respawn without duplicate events.",
+    []
+  ],
+  "unity-abilities": [
+    "build",
+    "Separate ability definitions from runtime cooldowns. Test cancellation, resource refunds and target loss.",
+    "Test hit feedback, cooldowns, damage, death and respawn without duplicate events.",
+    [
+      "unity-combat-system"
+    ]
+  ],
+  "unity-boss": [
+    "build",
+    "Gate phase transitions atomically. Check telegraph readability and death during a phase switch.",
+    "Test hit feedback, cooldowns, damage, death and respawn without duplicate events.",
+    [
+      "unity-combat-system"
+    ]
+  ],
+  "unity-inventory": [
+    "build",
+    "Keep item definitions separate from stacks. Test split, merge, full capacity and persistence.",
+    "Check inventory limits, duplicate rewards, quest transitions and persistence if requested.",
+    []
+  ],
+  "unity-quests": [
+    "build",
+    "Model prerequisites and terminal states. Test out-of-order events and idempotent rewards.",
+    "Check inventory limits, duplicate rewards, quest transitions and persistence if requested.",
+    [
+      "unity-objectives"
+    ]
+  ],
+  "unity-objectives": [
+    "build",
+    "Track progress by stable event identity. Verify UI counters after reload and avoid duplicate increments.",
+    "Check inventory limits, duplicate rewards, quest transitions and persistence if requested.",
+    []
+  ],
+  "unity-economy": [
+    "build",
+    "Apply cost and reward atomically. Test insufficient funds, repeated purchase and rounding.",
+    "Check inventory limits, duplicate rewards, quest transitions and persistence if requested.",
+    []
+  ],
+  "unity-rpg": [
+    "build",
+    "Separate base stats and temporary modifiers. Test equip order, stacking and derived values after load.",
+    "Check inventory limits, duplicate rewards, quest transitions and persistence if requested.",
+    []
+  ],
+  "unity-vehicle": [
+    "build",
+    "Set mass distribution and traction from scale. Test braking, steering at speed and recovery after rollover.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-strategy": [
+    "build",
+    "Separate selection from orders. Test group paths, invalid targets and command cancellation.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-roguelike": [
+    "build",
+    "Record seed and isolate run state from meta progression. Verify generated routes reach an exit.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-survival": [
+    "build",
+    "Balance resource drains against available pickups. Check recovery from low resources and time scaling.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-puzzles": [
+    "build",
+    "Represent puzzle state independently of visuals. Verify solvability, reset and repeated interactions.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-coop": [
+    "build",
+    "Identify authority and player ownership. Test simultaneous interaction, late entry and disconnect where supported.",
+    "Exercise the defining mechanic with normal, failure and edge cases.",
+    []
+  ],
+  "unity-desktop": [
+    "build",
+    "Check resolution transitions, cursor capture, focus loss and keyboard navigation on desktop.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    []
+  ],
+  "unity-android": [
+    "build",
+    "Budget memory and draw calls for the target device. Test back navigation, suspend and resume.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    [
+      "unity-touch"
+    ]
+  ],
+  "unity-ios": [
+    "build",
+    "Respect safe area and orientation. Check interruption recovery and device-specific build constraints.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    [
+      "unity-touch"
+    ]
+  ],
+  "unity-webgame": [
+    "build",
+    "Check browser restrictions, download size, input focus and first-gesture audio activation.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    []
+  ],
+  "unity-touch": [
+    "build",
+    "Track finger identity throughout gestures. Keep UI touches separate from gameplay and test cancellation.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    []
+  ],
+  "unity-gamepad": [
+    "build",
+    "Set action dead zones and focus navigation. Test hot unplug, reconnect and menu return.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    []
+  ],
+  "unity-rebind": [
+    "build",
+    "Detect conflicting bindings and support cancel/reset. Verify persisted overrides after restart.",
+    "Verify configured input system, device bindings, safe area and target constraints.",
+    [
+      "unity-gamepad"
+    ]
+  ],
+  "unity-agent-workflow": [
+    "inspect",
+    "Discover available Unity commands and establish a console baseline. Wait for compilation before dependent actions.",
+    "Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.",
+    []
+  ],
+  "unity-scene-hierarchy": [
+    "inspect",
+    "Read root objects before expanding branches. Resolve duplicate names by stable identifiers and verify parent changes.",
+    "Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.",
+    []
+  ],
+  "unity-optimization": [
+    "verify",
+    "Profile a reproducible bottleneck. Compare frame time, allocations and rendering counters under the same workload.",
+    "Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.",
+    []
+  ],
+  "unity-mcp-orchestrator": [
+    "inspect",
+    "Inspect live schemas and editor readiness. Batch only independent reads and serialize changes across reloads.",
+    "Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.",
+    []
+  ],
+  "unity-tags-layers": [
+    "build",
+    "Inspect existing tag and layer assignments before edits. Validate collision masks and camera culling on relevant objects.",
+    "Record baseline errors, reproduce issue, retest after changes and separate unrelated errors.",
+    []
+  ],
+  "unity-audio": [
+    "finish",
+    "Route through the existing mixer and pool repeated cues. Test attenuation, overlapping events and mute behavior.",
+    "Check trigger timing, mixer routing, overlapping playback and volume peaks.",
+    []
+  ],
+  "blender-game-prototype": [
+    "build",
+    "Scope interactive logic to the Blender viewport. Provide a clean stop path and remove timers and handlers on exit.",
+    "Check interaction, viewport frame time, reset and cleanup of temporary objects.",
+    []
+  ],
+  "babylon-editor": [
+    "inspect",
+    "Сверь get_active_scene и get_scene_hierarchy с задачей. Запиши ID целевых узлов и состояние до правки. Для неизвестной команды запроси describe. После обрыва перечитай состояние до повтора.",
+    "Сцена и выбранные узлы совпадают с заданием, изменения вне области отсутствуют.",
+    []
+  ],
+  "babylon-realism": [
+    "finish",
+    "Сопоставь размеры с известным объектом. Исправь силуэт и радиусы кромок до детализации. Отдельно настрой контактные тени, локальную шероховатость и следы эксплуатации по референсу.",
+    "Сравни общий и крупный планы при нейтральном свете. Проверь зазоры, масштаб фактуры и опору на поверхность.",
+    []
+  ],
+  "babylon-pbr": [
+    "finish",
+    "Проверь UV и пространство цвета. Для glTF ORM читай окклюзию из R, шероховатость из G, металличность из B. Не применяй гамму к картам данных. Проверь направление нормалей и окружение отражений.",
+    "На скользящем свете видны различия покрытий без швов, чёрных бликов и инверсии рельефа.",
+    []
+  ],
+  "babylon-lighting": [
+    "finish",
+    "Настрой окружение и экспозицию до усиления источников. Ограничь список отбрасывающих тени объектов и область карты теней. Подбери bias по реальному масштабу сцены.",
+    "Сравни светлый и тёмный участки при движении камеры, проверь дрожание, засветы и отрыв тени.",
+    []
+  ],
+  "babylon-physics": [
+    "build",
+    "Установи версию физики и наличие WASM до изменений. При Physics V2 дождись Havok, используй существующий plugin. Для подвижных тел задай массу и простые или выпуклые формы. Для неподвижных поверхностей задай нулевую массу. Проверь мировой масштаб и центр масс.",
+    "Проверь падение, отскок, покой и повторный старт при разных частотах кадров. Не допускай двойных тел.",
+    []
+  ],
+  "babylon-joints": [
+    "build",
+    "Определи локальные оси и якоря обоих тел через мировую точку крепления. Настрой ограничения угла, демпфирование и предел усилия. Исключи конфликт анимации и симуляции.",
+    "Прогони полный ход в обе стороны, нагрузку, отпускание и повторный запуск без скачка или дрейфа.",
+    []
+  ],
+  "babylon-character": [
+    "build",
+    "Раздели ввод, движение капсулы и визуальный корень. Проецируй движение на плоскость, проверяй опору и склон, исключи повтор прыжка в воздухе. Сбрось ввод при потере фокуса.",
+    "Проверь ступень, узкий проход, край платформы, наклон и потерю фокуса во время движения.",
+    []
+  ],
+  "babylon-camera": [
+    "build",
+    "Выбери орбиту для осмотра или следование для игры. Задай цель по мировым границам объекта, проверь near/far и ограничения вращения. Учитывай препятствия, изменение размера и захват ввода.",
+    "На широком и узком экране цель остаётся видимой, без проникновения в стены и рывков.",
+    []
+  ],
+  "babylon-animation": [
+    "build",
+    "Перечисли AnimationGroup, их цели и диапазоны. Проверь bind pose и совместимость скелета. Раздели root motion и перемещение контроллера. Настрой переходы по состояниям с единым владельцем веса.",
+    "Сравни начало, середину, конец и стык цикла. Проверь переход при прерывании и скольжение стоп.",
+    []
+  ],
+  "babylon-gltf": [
+    "build",
+    "Сохрани исходник, экспортируй выделение в новый GLB. Проверь единицы, pivot, UV и упакованные ресурсы. Импортируй через инструменты Editor и проверь контейнер до размещения. Учитывай Z вверх в Blender и Y вверх в Babylon.",
+    "Сравни габариты по трём осям, направление, материалы и имена клипов. Повторная загрузка не создаёт дублей.",
+    []
+  ],
+  "babylon-world": [
+    "build",
+    "Разбей пространство на сектора, отдели визуальный рельеф от коллизий. Для растительности используй группы thin instances с локальными границами. Подготовь соседние участки до входа игрока.",
+    "Пройди по стыкам, проверь провалы и видимость на границе секторов, сравни память после возврата.",
+    []
+  ],
+  "babylon-gameplay": [
+    "build",
+    "Опиши вход, действие, изменение состояния и обратную связь. Используй существующие скрипты Editor и сериализуемые ссылки. Подписывайся после готовности сцены, освобождай обработчики при остановке.",
+    "Проверь успешный и запрещённый сценарии, повтор Play и отсутствие двойного события или ошибок консоли.",
+    []
+  ],
+  "babylon-navigation": [
+    "build",
+    "Проверь установленный плагин навигации. Строй сетку по проходимой геометрии с радиусом агента, высотой и допустимой ступенью. Обработай недоступную цель и изменение препятствий.",
+    "Проверь обход, узкую дверь, недостижимую цель и перестроение маршрута без бесконечного запроса.",
+    []
+  ],
+  "babylon-gui": [
+    "build",
+    "Выбери экранный слой или привязку к мешу. Задай контейнеры, масштаб и отступы. Отдели перехват указателя интерфейсом от управления камерой. Предусмотри клавиатуру и касания.",
+    "Проверь длинную подпись, портретную ориентацию, фокус и отсутствие клика сквозь меню.",
+    []
+  ],
+  "babylon-vfx": [
+    "finish",
+    "Раздели источник, фазу появления и затухание. Ограничь скорость эмиссии и время жизни. Проверь прозрачность и перекрытие. Для GPU-частиц проверь поддержку и запасной вариант.",
+    "Проверь всплеск, повтор запуска и очистку после затухания на светлом и тёмном фоне.",
+    []
+  ],
+  "babylon-post": [
+    "finish",
+    "Проверь существующий pipeline на активной камере. Добавляй эффекты по одному после настройки экспозиции. Избегай повторного tone mapping. Зафиксируй фокус по расстоянию до цели.",
+    "Сравни одинаковые кадры до и после. Проверь ореолы, мерцание, читаемость HUD и стоимость кадра.",
+    []
+  ],
+  "babylon-audio": [
+    "build",
+    "Определи используемую версию аудио API. Разблокируй звук по жесту пользователя, привяжи источник к узлу, слушателя к камере. Настрой дистанцию, затухание и остановку при смене сцены.",
+    "Проверь до и после первого жеста, слева и справа, вблизи и вдали. Повторный Play не удваивает звук.",
+    []
+  ],
+  "babylon-performance": [
+    "verify",
+    "Замерь время кадра, draw calls и активные меши после прогрева на одинаковом маршруте. Раздели CPU и GPU ограничения. Проверь инстансинг, LOD, тени и рендер-таргеты по одному изменению.",
+    "Сравни медиану и медленные кадры до и после на том же устройстве. При отсутствии GPU-метрик явно укажи ограничение.",
+    []
+  ],
+  "babylon-xr": [
+    "build",
+    "Проверь secure context, поддержку режима сессии и пользовательский жест. Установи масштаб в метрах, пол, ввод контроллеров и восстановление обычной камеры при выходе.",
+    "Проверь отказ разрешения и выход из сессии. Без гарнитуры явно отдели эмуляцию от проверки на устройстве.",
+    []
+  ],
+  "babylon-qa": [
+    "verify",
+    "Сопоставь требования с наблюдаемыми признаками. Проверь консоль до и после, состояние узлов, финальный ракурс и повторный запуск. В режиме просмотра не запускай Play самостоятельно.",
+    "Укажи воспроизведение, ожидаемое и фактическое поведение, артефакты проверки и всё, что осталось непроверенным.",
+    []
+  ]
+}

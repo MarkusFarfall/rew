@@ -108,6 +108,8 @@ def select_key(keys, model):
 
 
 def response_timeout(body, default):
+    if body.get("max_tokens")==4096 and all(isinstance(m.get("content"),str) for m in body.get("messages",[])):
+        return 115
     # Multi-sheet reviews can take longer than text or single-image requests.
     sheets = sum(1 for msg in body.get("messages", []) if isinstance(msg.get("content"), list)
                  for part in msg["content"] if isinstance(part, dict) and part.get("type") == "image")

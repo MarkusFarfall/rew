@@ -79,6 +79,29 @@ export default function NewTask(p: Props) {
     [busy, wait] = useState(false),
     [msg, notify] = useState(""),
     [refs, attach] = useState<string[]>([]);
+  const [pasting,pasteBusy]=useState(false);
+  async function paste(e:React.ClipboardEvent<HTMLTextAreaElement>){
+    const files=Array.from(e.clipboardData.files);
+    if(!files.length)return; // Keep native text insertion, selection and undo.
+    if(!p.desktop||!p.vault){notify("Вставка файлов доступна в Bridge Studio.");return}
+    e.preventDefault();
+    if(pasting||busy)return;
+    pasteBusy(true);
+    try{
+      for(const file of files){
+        if(file.size>20*1024*1024)throw Error("Файл больше 20 МБ. Добавьте его через «Файлы».");
+        const data=await new Promise<string>((resolve,reject)=>{
+          const r=new FileReader();
+          r.onload=()=>resolve(String(r.result));
+          r.onerror=()=>reject(Error("Не удалось прочитать файл"));
+          r.readAsDataURL(file);
+        });
+        const name=await p.vault("import_bytes",{group:"references",name:file.name||"clipboard.png",data});
+        attach(old=>[...new Set([...old,name])]);
+      }
+    }catch(err){notify(String(err))}
+    finally{pasteBusy(false)}
+  }
   const [removed,restore]=useState("")
   const preview=useRef<HTMLDialogElement>(null)
   const [id, change] = useState(makeId);
@@ -89,17 +112,17 @@ export default function NewTask(p: Props) {
   const pool = availableFor(o.engine);
   const visibleGuides = pool.filter(g=>(!topic || g.engine===topic) &&
     (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
-  const spec = specification(
+  const inputSpec = specification(
     task,
     { ...o, history: o.history && p.canRemember },
     p.source,
     refs,
     manual,
   );
-  const ai = usePlanner(spec, p.vault);
+  const ai = usePlanner(inputSpec, p.vault);
   const h = ai.hints;
-  if (h) spec.hints = h;
-  const activeGuides=h?.production?.ids ?? spec.guides;
+  const spec={...inputSpec,hints:h??inputSpec.hints,guides:ai.selected?.ids??inputSpec.guides};
+  const activeGuides=h?.production?.ids ?? ai.selected?.ids ?? spec.guides;
   const plan = h
       ? {
           engine: h.editor,
@@ -162,7 +185,7 @@ export default function NewTask(p: Props) {
     );
   }
   async function send() {
-    if (!task.trim() || ai.pending || busy) return;
+    if (!task.trim() || ai.pending || busy || pasting) return;
     if (ai.containsKey || sensitive(task))
       return notify("Уберите ключи из задания.");
     if (
@@ -210,7 +233,7 @@ export default function NewTask(p: Props) {
     }
   }
   const copyLabel = busy?"Копирую…":p.connected?"Скопировать задание":"Копировать без моста"
-  const blocked = busy || !task.trim() || ai.pending
+  const blocked = pasting || busy || !task.trim() || ai.pending
   const success=msg.startsWith("Скопировано")
   return (
     <div className="newtask">
@@ -240,6 +263,7 @@ export default function NewTask(p: Props) {
       <div className="nt-entry">
         <textarea
           ref={textarea}
+          onPaste={paste}
           aria-label="Задача"
           maxLength={7000}
           value={task}
@@ -276,6 +300,7 @@ export default function NewTask(p: Props) {
           )}
         </div>
       </div>
+      {pasting&&<p role="status">Добавляю вложения…</p>}
       {p.attachments?.(refs, attach)}
       {!p.desktop && <div className="nt-link">
         <label htmlFor="nt-connect"><PlugZap/>Подключение <span>{p.connected?"Добавлено":"Необязательно"}</span></label>
@@ -378,7 +403,7 @@ export default function NewTask(p: Props) {
         </div>}
         <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
       <details className="guide-shelf">
-        <summary>Библиотека промтов <small>{manual?"Вручную":h?.production?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small></summary>
+        <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small></summary>
         <p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
         <div className="guide-tools">
           <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>

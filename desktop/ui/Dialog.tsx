@@ -1,3 +1,4 @@
+import {DialoguePlanner} from "./DialoguePlanner";
 import { Continuity, type ContinuityReport } from "./Continuity";
 import {
   Compass,
@@ -65,6 +66,7 @@ type Thread = {
   rev: number;
   id: string;
   data: {
+    spec?:import("../../src/tasks").Spec;
     close_request?: string;
     continued_after_finish?: boolean;
     finish_reason?:string;
@@ -94,6 +96,7 @@ type Thread = {
   timeline?: {
     rev: number;
     ts: number;
+    spec?:import("../../src/tasks").Spec;
     close_request?: string;
     continued_after_finish?: boolean;
     finish_reason?:string;
@@ -415,6 +418,7 @@ export default function Dialog({
     ...messages.filter((m) => !kinds[m.kind]).map((m) => m.seq),
   );
   const run = monitor?.runs.find((r) => r.task === id);
+  const [planner,openPlanner]=useState("");
   const editable = t && ["active", "prepared"].includes(t.data.state);
   const fileSuffix = files.length
     ? (text.trim() ? "\n" : "") + "[Файлы обменника: " + files.join(", ") + "]"
@@ -1184,6 +1188,10 @@ export default function Dialog({
                     }}
                   />
                   <div className="dm-row">
+                    <button className="dm-kind" disabled={busy||uploading} onClick={()=>openPlanner(id)}>ИИ-задание</button>
+                    {planner===id && t && <DialoguePlanner key={id} id={id} settings={t.data.spec} title={selected?.title||""} verified={t.data.verified} next={t.data.next}
+                      initialText={text} limit={2400-fileSuffix.length-(files.length&&!text.trim()?1:0)}
+                      close={()=>openPlanner("")} insert={value=>{change({...draftRef.current,text:value,kind:"message"});openPlanner("");input.current?.focus()}}/>}
                     <button
                       className="dm-kind"
                       disabled={busy}

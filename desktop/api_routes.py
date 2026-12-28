@@ -181,7 +181,7 @@ class Routes:
 
     def plan(self, body):
         model = body.get("model")
-        if body.get("max_tokens") != 1350 or len(json.dumps(body,ensure_ascii=False)) > 95000:
+        if body.get("max_tokens") not in (1350,4096) or len(json.dumps(body,ensure_ascii=False)) > 95000:
             raise ValueError("Проверьте параметры планировщика")
         # A user-supplied active key in the task is never submitted to a provider.
         payload = json.dumps(body, ensure_ascii=False)

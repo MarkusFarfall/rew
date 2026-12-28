@@ -35,6 +35,10 @@ async function check(browser) {
         case "alerts": window.alarm=q;return true;
         case "tone_preview":window.preview=q.tone;return true;
         case "signals":return {items:{},durations:{}};
+        case "import_bytes":return "references/clipboard.png";
+        case "load":return {rev:1,data:{task:"Проверка",state:"active",files:[]}};
+        case "history":return [{rev:1,ts:Date.now()*1e6,state:"active"}];
+        case "rename_work":window.renamed=q.title;return q.title;
         case "projects": case "activity": return tasks;
         case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
@@ -62,13 +66,14 @@ async function check(browser) {
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
         case "updates": return {portable:true,state:"current"};
+        case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
           if(q.op==="diagnose")return {ticket:"probe"};
           if(q.op==="poll"&&q.ticket==="probe")return {data:{report:"Windows — Доступен (401 без ключа)"}};
           if(q.op==="plan"){window.plan=q.body;return {ticket:"ticket"}}
           if(q.op==="poll")return window.plan.model==="claude-haiku-5-5"
             ? {error:"Nyxos не может направить запрос к модели (HTTP 403)."}
-            : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт"}})}]}};
+            : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт",checks:"Проверить силуэт"}})}]}};
           if(q.op==="configure")window.configured=q;
           return {slots:{v2:"saved",v3:"session",legacy:"empty"},backup:!!window.configured?.backup,events:[],
             routes:{"claude-haiku-5-5":["v2"],"glm-5.3-flash":["v3"]}};
@@ -87,6 +92,19 @@ async function check(browser) {
   const text = page.getByLabel("Задача",{exact:true});
   await page.goto("http://studio.test/");
   await nav("Новая задача");
+  await text.fill("Текст из буфера");
+  await text.press("Control+a");
+  await text.press("Control+c");
+  await text.fill("");
+  await text.press("Control+v");
+  await page.waitForFunction(()=>document.querySelector('textarea[aria-label="Задача"]').value==="Текст из буфера");
+  await text.fill("");
+  await text.evaluate(el=>{
+    const data=new DataTransfer();
+    data.items.add(new File(["pixels"],"clipboard.png",{type:"image/png"}));
+    el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  });
+  await page.getByLabel("Убрать references/clipboard.png").click();
   const webSearch = page.getByLabel("Поиск референсов в сети");
   assert.equal(await webSearch.isChecked(),true);
   await page.locator("details").filter({has:webSearch}).locator("summary").click();
@@ -160,11 +178,31 @@ async function check(browser) {
   }
   await page.setViewportSize({width:900,height:640});
   await nav("Мои работы");
+  await page.locator(".work-entry button").first().click();
+  await click("Переименовать");
+  await page.getByLabel("Название работы").fill("Вагон метро");
+  await click("Сохранить",page.locator("form"));
+  await page.waitForFunction(()=>window.renamed==="Вагон метро");
+  await page.locator(".backdrop button[title=Закрыть]").first().click();
   await click("Найти прежние работы");
   await page.locator(".history-choices button").first().click();
   await page.getByText(/Для переключения остановите мост/).waitFor();
   await page.evaluate(()=>window.quiet=true);
   await nav("Диалог");
+  await click("ИИ-задание");
+  const dp=page.locator(".dp-modal");
+  await dp.locator("textarea").first().fill("Поправь свет в Blender");
+  await dp.getByText(/Память качества/).click();
+  await click("Добавить сводку в контекст ИИ",dp);
+  await click("GLM 5.3 Flash",dp);
+  await click("Подобрать через ИИ",dp);
+  await dp.getByText("Подбор завершён").waitFor();
+  assert((await page.evaluate(()=>JSON.parse(window.plan.messages[0].content).context)).includes("пересветы"));
+  await click("Вставить в диалог",dp);
+  assert((await page.locator(".dm-row").locator("..").locator("textarea").first().inputValue()).includes("Поправь свет"));
+  await click("ИИ-задание");
+  await page.keyboard.press("Escape");
+  await dp.waitFor({state:"detached"});
   await page.getByText("Пауза · проверьте состояние агента",{exact:true}).waitFor();
   await page.getByText("2/5 Стол").waitFor();
   await page.getByText(/Возражение агента · #7/).click();

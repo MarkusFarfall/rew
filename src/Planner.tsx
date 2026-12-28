@@ -1,3 +1,5 @@
+import {QualityMemory} from "./QualityMemory";
+import {FirstPass} from "./nyx";
 import { ApiRoute, useRoute } from "./ApiRoute";
 import { ModelSwitch } from "./ModelSwitch";
 import { useEffect, useState, useRef } from "react";
@@ -15,7 +17,9 @@ type Result = Awaited<ReturnType<typeof analyze>> & { signature: string };
 export function usePlanner(
   spec: Spec,
   vault?: (action: string, fields?: object) => Promise<string>,
+  projectId?: string,
 ) {
+  const [first,rememberFirst]=useState<{signature:string,pass:FirstPass}>();
   const [choice, choose] = useState<Choice>("local"),
     [key, update] = useState(""),
     [notice, tell] = useState(""),
@@ -23,6 +27,7 @@ export function usePlanner(
     [result, save] = useState<Result>(),
     [error, fail] = useState("");
   const [diagnostic, details] = useState("");
+  const [contextNote,showContextNote]=useState("");
   const [context, describe] = useState(""),
     [reading, read] = useState(false);
   const hasRoute = useRoute(choice);
@@ -30,9 +35,17 @@ export function usePlanner(
   const sourceKey = JSON.stringify(spec.source) || "";
   const visible = sourceKey === origin ? context : "";
   const changeContext = (v: string) => {
+    showContextNote("");
     remember(sourceKey);
     describe(v.slice(0, 4000));
   };
+  function appendContext(v:string){
+    if(visible.includes(v))return;
+    const next=[visible,v].filter(Boolean).join("\n");
+    if(next.length>4000){showContextNote("Контекст больше 4000 символов. Сократите его и добавьте сводку снова.");return}
+    changeContext(next);
+    showContextNote("Контекст добавлен. Проверьте его в настройках модели перед отправкой.");
+  }
   async function snapshot() {
     if (!vault) return;
     read(true);
@@ -53,7 +66,7 @@ export function usePlanner(
           issues: prev.data.issues,
         };
       }
-      changeContext(JSON.stringify(data, null, 2));
+      appendContext(JSON.stringify(data, null, 2));
     } catch {
       fail("Проверьте мост и доступность исходной работы.");
     } finally {
@@ -62,6 +75,7 @@ export function usePlanner(
   }
   const controller = useRef<AbortController | null>(null);
   const signature = JSON.stringify([
+    projectId,
     spec.task,
     spec.guides,
     spec.manualGuides,
@@ -76,6 +90,7 @@ export function usePlanner(
     sourceKey,
     choice,
   ]);
+  const pass=first?.signature===signature?first.pass:undefined;
   const current = result?.signature === signature ? result : undefined;
   useEffect(() => {
     details("");
@@ -86,7 +101,7 @@ export function usePlanner(
     if (choice === "local" || busy || current) return;
     const c = new AbortController();
     controller.current = c;
-    const timeout = setTimeout(() => c.abort("timeout"), 130000);
+    let timeout = setTimeout(() => c.abort("timeout"), 130000);
     setBusy(true);
     details("");
     fail("");
@@ -102,7 +117,10 @@ export function usePlanner(
         }
         throw Error("Ожидание остановлено. Списание возможно.");
       } : undefined;
-      const data=await analyze(spec,choice,key.trim(),c.signal,visible,studio);
+      const data=await analyze(spec,choice,key.trim(),c.signal,visible,studio,stage=>{
+        clearTimeout(timeout);timeout=setTimeout(()=>c.abort("timeout"),130000);
+        if(!c.signal.aborted)rememberFirst({signature,pass:stage});
+      },pass,!!projectId);
       if(!c.signal.aborted) save({...data,signature});
     } catch (e) {
       if(!(e instanceof Error))e=Error(String(e));
@@ -116,6 +134,8 @@ export function usePlanner(
   }
   const panel = (
     <div className="nt-card nyx">
+      {contextNote&&<p role="status">{contextNote}</p>}
+      {vault&&<QualityMemory vault={vault} id={projectId} add={v=>appendContext(v)}/>}
       <div className="nt-row">
         <b>Планировщик</b>
         <ModelSwitch label="Модель планировщика" local value={choice} onChange={choose} disabled={busy} />
@@ -123,7 +143,7 @@ export function usePlanner(
       {choice !== "local" && (
         <>
           <p>
-            По кнопке подбора Nyxos получит задачу, настройки, каталог навыков и добавленный контекст. Уберите секреты.
+            Два платных запроса к Nyxos. Сначала отправим задачу, настройки, контекст и названия материалов. Затем отправим задачу с контекстом и выбранными инструкциями. Уберите секреты.
           </p>
           <details className="nt-context">
             <summary>{visible?"Контекст добавлен · "+visible.length+" симв.":"Добавить контекст проекта"}</summary>
@@ -169,7 +189,7 @@ export function usePlanner(
               value={key}
               disabled={busy}
               onChange={(e) => {
-                update(e.target.value);
+                rememberFirst(undefined); save(undefined); update(e.target.value);
                 tell("");
                 details("");
                 fail("");
@@ -187,21 +207,22 @@ export function usePlanner(
               }
             >
               {busy
-                ? "Подбираю…"
+                ? pass?"2/2 · Прорабатываю…":"1/2 · Отбираю…"
                 : current
                   ? "Подбор завершён"
-                  : error?"Повторить подбор":"Подобрать через ИИ"}
+                  : pass?"Повторить только проработку":error?"Повторить подбор":"Подобрать через ИИ"}
             </button>
             <small>
               {current
                 ? current.bill == null
                   ? "Nyxos не сообщил расход токенов"
                   : "По токенам ≈ $" + current.bill.toFixed(6)
-                : "Один подбор ≈ $" +
+                : pass?"Отбор готов. Повтор оплачивается отдельно.": "Два этапа ≈ $" +
                   estimate(spec, choice, visible).toFixed(6)}
             </small>
           </div>
-          {current?.notes.map((note) => (
+          {pass&&<p role="status">Отбор · {pass.selected.skills.length} навыков · {pass.selected.ids.length} шаблонов {pass.bill!=null?" · ≈ $"+pass.bill.toFixed(6):""}</p>}
+          {[...new Set(current?.notes)].map((note) => (
             <p key={note} role="status">
               {note}
             </p>
@@ -226,6 +247,7 @@ export function usePlanner(
               {error} Можно выбрать бесплатный локальный режим.
             </p>
           )}
+          {current?.hints.title && !projectId && <p>Название работы · <b>{current.hints.title}</b></p>}
           {current && (
             <details className="nt-result">
               <summary>Проверить и изменить план</summary>
@@ -304,8 +326,9 @@ export function usePlanner(
     </div>
   );
   return {
-    panel,
+    panel,appendContext,
     busy, local:()=>choose("local"),
+    selected:current?.selected,
     hints: current?.hints,
     pending: choice !== "local" && !current,
     containsKey: key.trim().length >= 12 && spec.task.includes(key.trim()),

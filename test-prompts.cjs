@@ -239,9 +239,38 @@ for(const g of library.slice(68)){
   assert(s.guides.includes(g.id),g.id+" missing from own example")
   const picked=specification(g.example,settings,undefined,[],[g.id])
   const transmitted=JSON.parse(requestFor(picked,"claude-haiku-5-5").messages[0].content)
-  assert.deepEqual(transmitted.library,[[g.id,g.engine,g.title,g.work,g.check]])
+  assert.deepEqual(transmitted.library,[[g.id,g.engine,g.title]])
+  const detail=routing.exports.detailRequest(picked,"claude-haiku-5-5","",{editor:g.engine,mode:"create",skills:[],ids:[g.id]})
+  assert.deepEqual(JSON.parse(detail.messages[0].content).library,[[g.id,g.engine,g.title,g.work,g.check]])
 }
 const largest=requestFor(specification("я".repeat(7000),{...initial,engine:"babylon-blender-unity"}),"glm-5.3-flash","х".repeat(12000))
 assert.equal(JSON.parse(largest.messages[0].content).library.length,100)
 assert(JSON.stringify(largest).length<94000)
 console.log("32 examples and three-editor planner OK",JSON.stringify(largest).length)
+
+;(async()=>{
+  const {analyze}=routing.exports
+  const task=specification("Модель самолёта",{...initial,engine:"blender"})
+  const args=[task,"glm-5.3-flash","",new AbortController().signal,""]
+  let count=0,pass
+  const fake=async body=>{
+    count++
+    const msg=JSON.parse(body.messages[0].content)
+    assert.equal(body.max_tokens,count===1?1350:4096)
+    if(count===1) assert(!msg.skills)
+    else {
+      assert.deepEqual(Object.keys(msg.skills),["blender-modeler"])
+      assert(msg.skills["blender-modeler"].length>=3)
+      if(count===2)throw Error("offline")
+    }
+    return {content:[{type:"text",text:JSON.stringify(count===1?{skills:["blender-modeler"],ids:[]}:{title:"Модель самолёта",skills:["unity-ui"],plan:{goal:"Самолёт",checks:"Сверить силуэт"}})}]}
+  }
+  await assert.rejects(analyze(...args,fake,x=>pass=x))
+  assert(pass)
+  const r=await analyze(...args,fake,undefined,pass)
+  assert.equal(count,3)
+  assert.equal(r.hints.title,"Модель самолёта")
+  assert.deepEqual(r.hints.skills,["blender-modeler"])
+  assert.throws(()=>routing.exports.selectMaterials('{"skills":["unknown"]}',task))
+  console.log("Two stages, retry and selection lock OK")
+})().catch(e=>{console.error(e);process.exitCode=1})

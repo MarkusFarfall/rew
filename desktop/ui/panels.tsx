@@ -104,6 +104,7 @@ export function LibraryPage({
   say: Notify;
   ready: boolean;
 }) {
+  const [renaming,rename]=useState<string>(),[renameError,renameFail]=useState("");
   const [rows, set] = useState<Row[]>([]),
     [detail, show] = useState<Detail>(),
     [filter, search] = useState(""),
@@ -189,8 +190,9 @@ export function LibraryPage({
         const recent = info.data.spec && !rev
           ? (await call("summary", {id:r.project})).recent_calls : undefined;
         if(ticket!==previewSeq.current)return
+        rename(undefined);renameFail("");
         show({
-          title: info.data.task?.slice(0, 100) || r.project,
+          title: rows.find(x=>x.project===r.project)?.title || info.data.task?.slice(0, 100) || r.project,
           recent,
           project: r.project,
           data: info.data,
@@ -499,11 +501,25 @@ export function LibraryPage({
           >
             <div className="line">
               <h2>{detail.title}</h2>
+              {detail.project&&!s.legacy&&<button onClick={()=>{rename(detail.title);renameFail("")}}>Переименовать</button>}
               <div className="flex" />
               <button autoFocus title="Закрыть" onClick={() => {previewSeq.current++;show(undefined)}}>
                 <X />
               </button>
             </div>
+            {detail.project&&renaming!==undefined&&<form onSubmit={async e=>{
+              e.preventDefault();
+              const project=detail.project;
+              try{
+                const title=await call<string>("rename_work",{id:project,title:renaming});
+                show(old=>old?.project===project?{...old,title}:old);
+                rename(undefined);void refresh();
+              }catch(err){renameFail(String(err))}
+            }}>
+              <div className="line"><input autoFocus className="flex" aria-label="Название работы" maxLength={120} value={renaming} onChange={e=>rename(e.target.value)}/>
+              <button disabled={!renaming.trim()}>Сохранить</button><button type="button" onClick={()=>rename(undefined)}>Отмена</button></div>
+              {renameError&&<p role="alert">{renameError}</p>}
+            </form>}
             {detail.project && (
               <>
                 <div className="line">

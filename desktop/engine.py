@@ -567,6 +567,8 @@ def delete_project(project_id):
             db.execute("DELETE FROM runs WHERE task=?", (project_id,))
         if "messages" in tables:
             db.execute("DELETE FROM messages WHERE task=?", (project_id,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_titles'").fetchone():
+            db.execute("DELETE FROM studio_titles WHERE project=?", (project_id,))
         db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
         if "job_tasks" in tables and "jobs" in tables:
             db.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM job_tasks WHERE task=?)",(project_id,))
@@ -664,6 +666,9 @@ def command(q):
     if action=="companion":
         if legacy or not DB.exists() or storage_error:raise ValueError("Нужна история на собственном мосте Studio")
         return assistant.handle(q)
+    if action=="quality_memory":
+        import quality_memory
+        return quality_memory.report(DB,q.get("id"))
     if action=="snapshot":
         if not active():raise ValueError("Сначала запустите мост")
         return services.read_context(mcp,base(),cfg["token"],q["editors"])
@@ -805,6 +810,14 @@ def command(q):
         CONFIG.mkdir(exist_ok=True, parents=True)
         settings.write_text(json.dumps(opts), encoding="utf8")
         return
+    if action=="rename_work":
+        if legacy or storage_error or not DB.exists():
+            raise ValueError("Откройте рабочую папку Studio")
+        import project_titles
+        return project_titles.rename(DB,q["id"],q["title"])
+    if action=="projects" and not legacy and DB.exists():
+        import project_titles
+        return project_titles.apply(DB,journal("projects"))
     if action in ("projects", "jobs", "history", "load", "result", "summary"):
         return journal(action, q.get("id"), q.get("rev"))
     if action == "files":

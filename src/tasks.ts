@@ -109,6 +109,7 @@ export function specification(
     source: source ? { id: source.id, rev: source.rev } : undefined,
     refs,
     hints: {
+      title: undefined as string|undefined,
       editor: plan.engine,
       mode: plan.mode,
       skills: candidatesFor(plan),

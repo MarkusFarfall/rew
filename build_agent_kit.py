@@ -68,6 +68,8 @@ def build():
     checks=(ROOT/"checks.txt").read_text("utf8").splitlines()
     import playbook
     playbook.compile_cards(ROOT,files,routes,checks)
+    cards=json.loads(files["cards.json"])
+    (ROOT/"src/skillCards.json").write_text(json.dumps({k:[v["phase"],v["tip"],v["check"],v["requires"]] for k,v in cards.items()},ensure_ascii=False,indent=2)+"\n",encoding="utf8",newline="\n")
     for name in ("terminalskills.md","LICENSE","SOURCE.md"):
         files["references/"+("babylonjs.md" if name=="terminalskills.md" else name)]=(ROOT/"babylon-skills"/name).read_bytes()
     assert sum(k.endswith("/SKILL.md") for k in files) == 140
