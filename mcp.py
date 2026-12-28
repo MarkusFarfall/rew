@@ -2,7 +2,8 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
-  blender proof LOCAL_DIR CAMERA... | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
+  blender proof LOCAL_DIR CAMERA... [--overview | --final] | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
+  Default render: 1-2 preview cameras, <=960px, <=12 Cycles samples. --overview for more previews, --final uses scene quality.
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
   babylon overview | babylon preview | tools --backend babylon | skill babylon-editor
   babylon import SOURCE.glb --project ROOT [--folder SUBDIR] | babylon capture [--size 960x540]
@@ -35,7 +36,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.6, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.7, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -240,7 +241,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.6"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.7"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -786,6 +787,7 @@ def run(cmd: str, args: list[str]) -> None:
         original="--originals" in cameras
         if original: cameras.remove("--originals")
         submit=option(cameras,"--submit")
+        quality=render_jobs.quality_mode(cameras) if not label else None
         if not 0<=wait<=120 or any(c.startswith("--") for c in cameras) or (
                 not label and not 1<=len(cameras)<=24) or (label and (cameras or not render_jobs.JOB.fullmatch(label))):
             raise ValueError("Choose cameras OR --job ID. Use --wait 0..120")
@@ -798,7 +800,7 @@ def run(cmd: str, args: list[str]) -> None:
             label="job-"+secrets.token_hex(8)
             folder=work.request(base,token,dict(op="folder",render_id=label,run=run_id),NoRedirect)
             print("Resume without relaunch: blender proof", json.dumps(str(dest)), "--job",label,flush=True)
-            if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True))):
+            if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True,quality))):
                 raise BridgeError("Check blender jobs "+label+" before retrying")
         result=render_jobs.collect(label,dest,lambda a:exchange.resilient_transfer(base,token,a,NoRedirect),wait,original)
         print(json.dumps(result,ensure_ascii=False),flush=True)
@@ -836,12 +838,15 @@ def run(cmd: str, args: list[str]) -> None:
                     show(ws.blender_code("import bpy;print(bpy.data.filepath,bpy.context.scene.name,len(bpy.context.scene.objects),bpy.data.is_dirty)"))
                 return
         else:
+            names=args[1:]
+            quality=render_jobs.quality_mode(names) if op!="checkpoint" else "preview"
+            args=[op,*names]
             if (op=="render" and len(args)>2) or (op=="checkpoint" and len(args)!=1) or (op=="render-batch" and len(args)<2):
                 raise BridgeError("blender render [CAMERA] | render-batch CAMERA... | checkpoint")
             label="job-"+secrets.token_hex(8)
             folder=work.request(base,token,dict(op="folder",render_id=label,run=run_id),NoRedirect)
             print("Checkpoint: exports/"+label+".blend. Verify before repeating. Job:",label,flush=True)
-            if not show(ws.blender_code(render_jobs.command(folder,label,args[1:],op!="checkpoint"))):
+            if not show(ws.blender_code(render_jobs.command(folder,label,args[1:],op!="checkpoint",quality))):
                 raise BridgeError("Check blender recover and blender jobs before retrying")
             return
 

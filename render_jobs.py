@@ -17,6 +17,25 @@ def publish(state):
     os.replace(tmp,folder/(job["id"]+".json"))
 try:
     scene=bpy.data.scenes[job["scene"]]
+    # Only the disposable background process changes settings.
+    if job.get("quality")=="preview":
+        r=scene.render
+        limit=960
+        scale=min(r.resolution_percentage/100,limit/max(r.resolution_x,r.resolution_y))
+        r.resolution_x=max(4,int(r.resolution_x*scale))
+        r.resolution_y=max(4,int(r.resolution_y*scale))
+        r.resolution_percentage=100
+        if hasattr(r,"use_motion_blur"):r.use_motion_blur=False
+        if hasattr(r,"use_compositing"):r.use_compositing=False
+        if hasattr(r,"use_sequencer"):r.use_sequencer=False
+        if hasattr(scene,"cycles"):
+            scene.cycles.samples=min(12,scene.cycles.samples)
+            scene.cycles.max_bounces=min(4,scene.cycles.max_bounces)
+            for layer in scene.view_layers:
+                if getattr(layer,"samples",0)>12:layer.samples=12
+        if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
+            scene.eevee.taa_render_samples=min(12,scene.eevee.taa_render_samples)
+    job["resolution"]=[int(v*scene.render.resolution_percentage/100) for v in (scene.render.resolution_x,scene.render.resolution_y)]
     scene.render.image_settings.file_format="PNG"
     scene.render.use_file_extension=True
     scene.render.use_multiview=False
@@ -65,7 +84,7 @@ snapshot=base/"exports"/(label+".blend")
 if snapshot.exists() or snapshot.is_symlink():raise ValueError("Checkpoint occupied")
 if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(snapshot),copy=True,relative_remap=True,check_existing=False):
     raise RuntimeError("Snapshot failed")
-job=dict(id=label,scene=scene.name,cameras=cameras,total=len(cameras),files=[],snapshot="exports/"+snapshot.name,updated=time.time())
+job=dict(id=label,quality=quality,scene=scene.name,cameras=cameras,total=len(cameras),files=[],snapshot="exports/"+snapshot.name,updated=time.time())
 if render:
     folder=base/"renders"
     status=folder/(label+".json")
@@ -87,10 +106,21 @@ print(json.dumps(job))
 '''
 
 
-def command(base,label,cameras,render):
+def quality_mode(args):
+    flags=[flag for flag in ("--overview","--final") if flag in args]
+    if len(flags)>1:
+        raise ValueError("Use --overview for multi-view previews OR --final for requested deliverables")
+    if flags:
+        args.remove(flags[0])
+    if not flags and len(args)>2:
+        raise ValueError("Local preview: choose 1-2 affected cameras. Use --overview for necessary extra preview angles or --final only for requested delivery.")
+    return "final" if "--final" in flags else "preview"
+
+
+def command(base,label,cameras,render,quality="preview"):
     if not JOB.fullmatch(label) or len(cameras)>24:
         raise ValueError("Expected job id and up to 24 cameras")
-    values=dict(base=str(base),label=label,cameras=cameras,render=render,worker=WORKER)
+    values=dict(quality=quality,base=str(base),label=label,cameras=cameras,render=render,worker=WORKER)
     return f"exec({LAUNCH!r},{values!r})"
 
 
