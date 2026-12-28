@@ -805,7 +805,7 @@ def command(q):
     if action == "save":
         opts = q["options"]
         port=opts.get("babylon_port",0)
-        if opts.get("babylon_mode","off") not in ("read","edit") or type(port)!=int or port and not 1024<=port<=65535:
+        if opts.get("babylon_mode","off") not in ("off","read","edit") or type(port)!=int or port and not 1024<=port<=65535:
             raise ValueError("Проверьте режим и порт Babylon")
         ports = [opts[p] for p in ("port", "blender", "unity")]
         if len(set(ports)) < 3 or not all(

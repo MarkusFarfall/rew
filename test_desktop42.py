@@ -51,9 +51,9 @@ class Local(unittest.TestCase):
         body = data.getvalue()
         if portable:
             (self.home / "portable.flag").touch()
-        name = "Bridge-Studio-6.2.0-" + ("Portable.zip" if portable else "Setup.exe")
+        name = "Bridge-Studio-6.3.0-" + ("Portable.zip" if portable else "Setup.exe")
         return body, dict(
-            tag_name="studio-v6.2.0",
+            tag_name="studio-v6.3.0",
             draft=False,
             prerelease=False,
             assets=[
@@ -194,7 +194,7 @@ SectionEnd
     def test_api_unreachable(self):
         _, meta = self.release(True)
         with patch.object(updates,"fetch",side_effect=[TimeoutError(),io.BytesIO(json.dumps(meta).encode())]) as fetch:
-            self.assertEqual(updates.latest(True)["version"], "6.2.0")
+            self.assertEqual(updates.latest(True)["version"], "6.3.0")
             self.assertEqual(fetch.call_args.args[0],updates.MANIFEST)
 
     def test_drop_mid_download(self):
