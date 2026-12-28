@@ -14,6 +14,7 @@ import {
   makeId,
   route,
   specification,
+  journalSize,
   brief,
   Settings,
   Spec,
@@ -186,6 +187,8 @@ export default function NewTask(p: Props) {
   }
   async function send() {
     if (!task.trim() || ai.pending || busy || pasting) return;
+    if(spec.history&&journalSize(spec)>=96000)
+      return notify("Задание превышает лимит журнала. Сократите ТЗ или план в редакторе перед копированием.");
     if (ai.containsKey || sensitive(task))
       return notify("Уберите ключи из задания.");
     if (

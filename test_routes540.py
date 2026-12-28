@@ -115,6 +115,16 @@ class Routing(unittest.TestCase):
                 with self.assertRaises(OSError):send(dict(model=HAIKU))
             self.assertEqual(self.send.call_count,expected)
 
+    def test_detailed_planner(self):
+        from companion import response_timeout
+        self.connect()
+        self.send.return_value={"content":[{"type":"text","text":"ok"}],"usage":{"output_tokens":2}}
+        body=dict(model=GLM,max_tokens=8192,messages=[dict(role="user",content="brief")])
+        self.assertEqual(self.routes.plan(body)["route"],"v3")
+        self.assertEqual(response_timeout(body,60),210)
+        with self.assertRaises(ValueError):
+            self.routes.plan(dict(body,max_tokens=8193))
+
     def test_planner(self):
         self.connect()
         self.send.return_value={"content":[{"type":"text","text":"ok"}],"usage":{"output_tokens":2}}

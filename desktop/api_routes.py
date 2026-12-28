@@ -181,7 +181,7 @@ class Routes:
 
     def plan(self, body):
         model = body.get("model")
-        if body.get("max_tokens") not in (1350,4096) or len(json.dumps(body,ensure_ascii=False)) > 95000:
+        if body.get("max_tokens") not in (1350,4096,8192) or len(json.dumps(body,ensure_ascii=False)) > 95000:
             raise ValueError("Проверьте параметры планировщика")
         # A user-supplied active key in the task is never submitted to a provider.
         payload = json.dumps(body, ensure_ascii=False)
@@ -219,7 +219,7 @@ class Routes:
             if op not in ("verify", "plan","diagnose"):
                 raise ValueError("Неизвестное действие")
             now = time.monotonic()
-            self.jobs = {k: v for k, v in self.jobs.items() if now-v["at"] < 180}
+            self.jobs = {k: v for k, v in self.jobs.items() if now-v["at"] < 300}
             if any(j.get("busy") and j["op"] == op for j in self.jobs.values()):
                 raise ValueError("Дождитесь предыдущего запроса")
             ticket = secrets.token_hex(12)

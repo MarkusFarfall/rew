@@ -19,7 +19,7 @@ export function DialoguePlanner(p:{id:string;settings?:Partial<Settings>;title:s
  const prod=h.production;
  const generated=[request.trim(),prod?.text||[plan?.goal,plan?.priority,plan?.steps,plan?.strategy,plan?.scope,plan?.conflicts].filter(Boolean).join("\n")||guideText(spec.guides,h.editor,spec.mode==="audit"),
    (prod?.checks||plan?.checks)&&"Проверка — "+(prod?.checks||plan?.checks),
-   h.skills.length?"Навыки — "+h.skills.join(", "):"","Сохрани уже проверенные результаты. Работай в рамках текущих разрешений."].filter(Boolean).join("\n\n");
+   h.skills.length?"Навыки — "+h.skills.join(", "):"","Сохрани проверенное и текущие разрешения. Отвечай по-русски. Сохрани локализацию проекта, новый интерфейс по умолчанию на русском."].filter(Boolean).join("\n\n");
  const value=edit?.source===generated?edit.text:generated;
  const summary=[p.title,p.verified&&"Проверено — "+p.verified,p.next&&"Дальше — "+p.next].filter(Boolean).join("\n");
  return createPortal(<dialog className="dp-modal" aria-label="Задание для агента" ref={modal} onCancel={p.close}>

@@ -1,3 +1,4 @@
+import {library} from "./library";
 import {QualityMemory} from "./QualityMemory";
 import {FirstPass} from "./nyx";
 import { ApiRoute, useRoute } from "./ApiRoute";
@@ -118,7 +119,7 @@ export function usePlanner(
         throw Error("Ожидание остановлено. Списание возможно.");
       } : undefined;
       const data=await analyze(spec,choice,key.trim(),c.signal,visible,studio,stage=>{
-        clearTimeout(timeout);timeout=setTimeout(()=>c.abort("timeout"),130000);
+        clearTimeout(timeout);timeout=setTimeout(()=>c.abort("timeout"),235000);
         if(!c.signal.aborted)rememberFirst({signature,pass:stage});
       },pass,!!projectId);
       if(!c.signal.aborted) save({...data,signature});
@@ -247,6 +248,13 @@ export function usePlanner(
               {error} Можно выбрать бесплатный локальный режим.
             </p>
           )}
+          {pass&&pass.selected.ids.length>0&&<details className="nt-result"><summary>Исходные шаблоны · {pass.selected.ids.length}</summary>
+            {pass.selected.ids.map((id,i)=>{
+              const g=library.find(item=>item.id===id);
+              return g&&<div className="nt-plan" key={id}><b>{i?"Дополнительный":"Основной"} · {g.title}</b>
+                {pass.selected.mode!=="audit"&&<p>{g.work}</p>}<p>Проверка — {g.check}</p></div>
+            })}
+          </details>}
           {current?.hints.title && !projectId && <p>Название работы · <b>{current.hints.title}</b></p>}
           {current && (
             <details className="nt-result">
@@ -260,8 +268,8 @@ export function usePlanner(
               <p>{current.hints.skills.join(" · ")}</p>
               {current.hints.production && (["text","checks"] as const).map(field=>
                 <label key={field}>
-                  {field==="text"?"Задание по выбранным шаблонам":"Проверка результата"}
-                  <textarea rows={field==="text"?8:4} maxLength={field==="text"?2600:1400}
+                  {field==="text"?"Техническое задание для агента · EN":"Критерии приёмки · EN"}
+                  <textarea rows={field==="text"?8:4}
                     value={current.hints.production![field]}
                     onChange={e=>{
                       const value=e.target.value;

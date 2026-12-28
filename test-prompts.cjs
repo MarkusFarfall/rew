@@ -243,6 +243,16 @@ for(const g of library.slice(68)){
   const detail=routing.exports.detailRequest(picked,"claude-haiku-5-5","",{editor:g.engine,mode:"create",skills:[],ids:[g.id]})
   assert.deepEqual(JSON.parse(detail.messages[0].content).library,[[g.id,g.engine,g.title,g.work,g.check]])
 }
+const bigBrief=adapt(custom,{...production,text:"Technical workflow. ".repeat(550),checks:"Check results. ".repeat(200)})
+assert(bigBrief.production.text.length>10000)
+const bilingual=brief({...custom,hints:bigBrief},"t","")
+assert(bilingual.includes("Complete all of TASK.task")&&bilingual.includes("report in Russian")&&bilingual.includes(custom.task))
+assert(routing.exports.journalSize({...custom,hints:bigBrief})<96000)
+const selection=routing.exports.selectMaterials(JSON.stringify({ids:["craft","coop"],skills:["unity-inventory"]}),custom)
+const stage=routing.exports.detailRequest(custom,"glm-5.3-flash","",selection)
+assert.equal(stage.max_tokens,8192)
+assert.deepEqual(JSON.parse(stage.messages[0].content).library.map(g=>g[0]),["craft","coop"])
+assert(stage.system.includes("production.checks in English"))
 const largest=requestFor(specification("я".repeat(7000),{...initial,engine:"babylon-blender-unity"}),"glm-5.3-flash","х".repeat(12000))
 assert.equal(JSON.parse(largest.messages[0].content).library.length,100)
 assert(JSON.stringify(largest).length<94000)
@@ -256,7 +266,7 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
   const fake=async body=>{
     count++
     const msg=JSON.parse(body.messages[0].content)
-    assert.equal(body.max_tokens,count===1?1350:4096)
+    assert.equal(body.max_tokens,count===1?1350:8192)
     if(count===1) assert(!msg.skills)
     else {
       assert.deepEqual(Object.keys(msg.skills),["blender-modeler"])
@@ -270,6 +280,11 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
   const r=await analyze(...args,fake,undefined,pass)
   assert.equal(count,3)
   assert.equal(r.hints.title,"Модель самолёта")
+  const chosen={selected:{...pass.selected,ids:["train"]},notes:[]}
+  const sendBrief=obj=>analyze(...args,async()=>({content:[{type:"text",text:JSON.stringify(obj)}]}),undefined,chosen)
+  await assert.rejects(sendBrief({plan:{goal:"Вагон",checks:"Проверить"}}),/Нет полного ТЗ/)
+  const valid=await sendBrief({title:"Вагон",production:{text:"Model each wheel. ".repeat(200),checks:"Check wheel contacts at every frame."},plan:{goal:"Вагон"}})
+  assert.deepEqual(valid.hints.production.ids,["train"])
   assert.deepEqual(r.hints.skills,["blender-modeler"])
   assert.throws(()=>routing.exports.selectMaterials('{"skills":["unknown"]}',task))
   console.log("Two stages, retry and selection lock OK")

@@ -148,6 +148,18 @@ export function makeId() {
     ).join("")
   );
 }
+// sessions.py checks len(json.dumps(spec)), including ASCII escapes and separator spaces.
+export function journalSize(spec:Spec){
+  let spaces=0;
+  const json=JSON.stringify(spec,(_key,v)=>{
+    if(v&&typeof v==="object"){
+      const count=Object.values(v).filter(item=>item!==undefined).length;
+      spaces+=Math.max(0,count-1)+(Array.isArray(v)?0:count);
+    }
+    return v;
+  });
+  return json.length+spaces+5*(json.match(/[^\x20-\x7e]/g)?.length??0);
+}
 export function brief(
   spec: Spec,
   id: string,
@@ -156,6 +168,8 @@ export function brief(
   resume = false,
   continuation = "",
 ) {
+  const userLanguage=en?"English":"Russian";
+  if(spec.hints.production)en=true;
   const history = spec.history;
   const command = history
     ? resume
@@ -211,6 +225,7 @@ export function brief(
     : "";
   return [
     instruction,
+    "LANGUAGE POLICY. Technical instructions do not set the product locale. Unless the user explicitly requests another language, communicate and report in "+userLanguage+". Preserve existing project localization and translation keys. Default new user-facing UI, menus, buttons, dialogue, tutorials and notifications to "+userLanguage+". Keep proper names, code identifiers and paths intact.",
     approach,
     executionStart(en),
     spec.hints.production && !resume && !audit
