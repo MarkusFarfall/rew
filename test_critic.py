@@ -31,6 +31,25 @@ def remark(text="Ножка висит", frame=1, check="Вид спереди")
     return dict(frame=frame, text=text, check=check)
 
 
+class StageChecks(unittest.TestCase):
+    def test_stage_focus(self):
+        self.assertIn("Силуэт",critic.stage_focus("blockout v1"))
+        self.assertIn("Итоговая",critic.stage_focus("финал после блокинга"))
+        self.assertIn("фактур",critic.stage_focus("materials 2"))
+
+    def test_previous_version(self):
+        pairs={}
+        eligible={"renders/v1_side.png":"a","renders/v2_side.png":"b",
+                  "renders/v4_side.png":"future","renders/v2_top.png":"wrong",
+                  "exports/v2_side.png":"other","renders/v2_front.png":"same"}
+        critic.previous_views([{"name":"renders/v3_side.png","sha":"new"},
+                               {"name":"renders/v3_front.png","sha":"same"}], eligible, pairs)
+        self.assertEqual(pairs,{"renders/v3_side.png":dict(name="renders/v2_side.png",sha="b",after="renders/v3_side.png")})
+        pairs["renders/v3_side.png"]={"name":"override"}
+        critic.previous_views([{"name":"renders/v3_side.png"}],eligible,pairs)
+        self.assertEqual(pairs["renders/v3_side.png"]["name"],"override")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

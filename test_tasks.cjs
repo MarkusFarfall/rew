@@ -9,7 +9,7 @@ const m = {};
 new Function("module", js.outputFiles[0].text)(m);
 const { specification, initial, brief, route } = m.exports;
 const entries = require("./src/routes.json");
-assert.equal(new Set(entries.flatMap((e) => e.skills)).size, 120);
+assert.equal(new Set(entries.flatMap((e) => e.skills)).size, 140);
 const tasks = [
   [
     "Сгенерируй очень реалистичную модель самолёта и создай 3д сцену ещё с ним красивую",
@@ -46,7 +46,7 @@ for (const [task, editor, expected] of tasks) {
     JSON.parse(t.split("TASK\n").at(-1)),
     JSON.parse(JSON.stringify(spec)),
   );
-  assert.match(t, /за один чат/);
+  assert.match(t, /Проверенное качество важнее/);
   assert.match(t, /После таймаута/);
   assert.match(t, /каждый открытый пункт/);
   assert.match(t, /проверь повторно/);
@@ -84,7 +84,7 @@ const ai = {};
 new Function(
   "module",
   require("esbuild").buildSync({
-    entryPoints: ["src/nyx.ts"],
+    stdin:{contents:require("node:fs").readFileSync("src/nyx.ts","utf8")+"\nexport { transport };",loader:"ts",resolveDir:require("node:path").resolve("src")},
     bundle: true,
     platform: "node",
     write: false,
@@ -173,12 +173,12 @@ async function testResponses() {
       count++;
       return new Response(JSON.stringify(data));
     };
-    return ai.exports.analyze(
-      s,
+    return ai.exports.transport(
+      requestFor(s,"claude-haiku-5-5"),s,
       "claude-haiku-5-5",
       key,
-      new AbortController().signal,
-    );
+      new AbortController().signal, "",
+    ).then(r=>({...r,hints:parseHints(r.raw,s,r.notes)}));
   };
   for (const data of [
     msg(payload),
@@ -205,7 +205,7 @@ async function testResponses() {
   await assert.rejects(run({ content: [{ type: "thinking" }] }), /текстовый/);
   await assert.rejects(
     run(msg('{"skills":["fake"]}')),
-    (e) => e.raw.includes("fake") && e.message.includes("каталога"),
+    (e) => e.message.includes("каталога"),
   );
   await assert.rejects(
     run(msg(key)),

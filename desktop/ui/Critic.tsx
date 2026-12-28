@@ -75,7 +75,7 @@ type Review = {
 };
 type Data = {
   prefs: Pref;
-  coverage?:{rev:number;stage:string;expected:number;submitted:number;matching:number;described:number;missing:number};
+  coverage?:{rev:number;stage:string;focus?:string;expected:number;submitted:number;matching:number;described:number;missing:number};
   spent: number;
   selected: number;
   references: number;
@@ -459,7 +459,7 @@ export function Critic({
             <label>
               <input type="checkbox" checked={!!p.compare} disabled={busy || status.busy}
                 onChange={e=>save({compare:e.target.checked})}/>
-              Сравнивать до и после · агент может повторно отправить проверенные ракурсы в Nyxos. Расход может вырасти.
+              Сравнивать версии в Nyxos. Для v2_side.png автоматически добавится проверенный v1_side.png из той же задачи. Расход может вырасти.
             </label>
             <label>
               Что оценивать
@@ -588,6 +588,7 @@ export function Critic({
       {state.coverage && !off && <section className="cr-coverage">
         <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
         <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
+        {state.coverage.focus && <p>{state.coverage.focus}</p>}
         <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
         <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>
         {state.coverage.matching>0 && <button disabled={busy||status.busy||offline||!hasKey||exhausted}

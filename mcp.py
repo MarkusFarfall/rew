@@ -887,17 +887,19 @@ def run(cmd: str, args: list[str]) -> None:
         return
     if cmd in ("checkpoint","views"):
         import work, exchange, inspect_blender
+        top=cmd=="views" and "--top" in args
+        if top:args.remove("--top")
         if scope != "blender" or len(args)!=1:
             raise BridgeError("checkpoint|views ID --backend blender")
         label = work.key(args[0])
         folder = work.request(base,token,dict(op="folder"),NoRedirect)
         script = inspect_blender.CHECKPOINT if cmd=="checkpoint" else inspect_blender.VIEWS
-        code = f"exec({script!r},dict(OUTPUT={folder!r},LABEL={label!r}))"
+        code = f"exec({script!r},dict(OUTPUT={folder!r},LABEL={label!r},TOP={top!r}))"
         if not show(ws.blender_code(code)):
             raise BridgeError("check Blender before retrying")
         if cmd=="checkpoint":
             return exchange.resilient_transfer(base,token,["stat","exports/"+label+".blend"],NoRedirect)
-        for suffix in ("front","side","back","threequarter"):
+        for suffix in ("front","side","back","threequarter") + (("top",) if top else ()):
             name = label+"_"+suffix+".png"
             exchange.resilient_transfer(base,token,["get","renders/"+name,name],NoRedirect)
         return

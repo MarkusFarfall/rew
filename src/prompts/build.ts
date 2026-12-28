@@ -12,7 +12,7 @@ export function executionStart(en:boolean) {
 
 export const DEFAULT_KIT_URL = "https://github.com/MarkusFarfall/rew/releases/download/studio-v6.2.1/mcp-agent-v12.6.zip";
 
-export const KIT_SHA256 = "7656fdbfd43ad7ad6fa62393dfe9bc0daf3717ddba22cfc61b364899003a339b";
+export const KIT_SHA256 = "4feb3d0b3e673cb6dc86506ccd8bb1bc77fe572589c7c4a1724524530e35386e";
 
 const depthSection = (depth: Options["depth"]): Section | null => {
   if (depth === "fast")

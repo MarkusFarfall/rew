@@ -273,10 +273,21 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
       assert(msg.skills["blender-modeler"].length>=3)
       if(count===2)throw Error("offline")
     }
-    return {content:[{type:"text",text:JSON.stringify(count===1?{skills:["blender-modeler"],ids:[]}:{title:"Модель самолёта",skills:["unity-ui"],plan:{goal:"Самолёт",checks:"Сверить силуэт"}})}]}
+    return {content:[{type:"text",text:JSON.stringify(count===1?{skills:["blender-modeler"],ids:[]}:{title:"Модель самолёта",production:{text:"Verify the aircraft profile before detailing. ".repeat(4),checks:"Compare the silhouette with side and front references."},skills:["unity-ui"],plan:{goal:"Самолёт",checks:"Сверить силуэт"}})}]}
   }
   await assert.rejects(analyze(...args,fake,x=>pass=x))
   assert(pass)
+  assert(pass.selected.ids.length>0)
+  for (const car of ["нужно собрать 1к1 mercedes 770 реализм","Модель Мерседеса 770"]){
+    const spec=specification(car,{...initial,engine:"blender"})
+    const pick=routing.exports.selectMaterials(JSON.stringify({ids:[],skills:["blender-modeler"]}),spec)
+    assert.equal(pick.ids[0],"car")
+    const stage2=routing.exports.detailRequest(spec,"glm-5.3-flash","",pick)
+    assert.equal(JSON.parse(stage2.messages[0].content).library[0][0],"car")
+    assert(stage2.system.includes("Never supply factual dimensions"))
+    assert(brief(spec,"t","").includes("BEFORE writing dependent stages"))
+    assert.deepEqual(routing.exports.selectMaterials(JSON.stringify({ids:[],skills:["blender-modeler"]}),{...spec,manualGuides:true,guides:[]}).ids,[])
+  }
   const r=await analyze(...args,fake,undefined,pass)
   assert.equal(count,3)
   assert.equal(r.hints.title,"Модель самолёта")

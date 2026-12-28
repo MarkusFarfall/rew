@@ -78,7 +78,7 @@ async function check(browser) {
           if(q.op==="plan"){window.plan=q.body;return {ticket:"ticket"}}
           if(q.op==="poll")return window.plan.model==="claude-haiku-5-5"
             ? {error:"Nyxos не может направить запрос к модели (HTTP 403)."}
-            : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],plan:{goal:"Самолёт",checks:"Проверить силуэт"}})}]}};
+            : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],production:{text:"Verify the aircraft profile before detailing. ".repeat(4),checks:"Compare silhouette against side and front references."},plan:{goal:"Самолёт",checks:"Проверить силуэт"}})}]}};
           if(q.op==="configure")window.configured=q;
           return {slots:{v2:"saved",v3:"session",legacy:"empty"},backup:!!window.configured?.backup,events:[],
             routes:{"claude-haiku-5-5":["v2"],"glm-5.3-flash":["v3"]}};

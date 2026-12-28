@@ -16,7 +16,7 @@ from itertools import product
 
 def inspect_views():
     paths = [pathlib.Path(OUTPUT) / "renders" / (LABEL+"_"+suffix+".png")
-             for suffix in ("front","side","back","threequarter")]
+             for suffix in ("front","side","back","threequarter") + (("top",) if globals().get("TOP") else ())]
     if any(p.exists() for p in paths):
         raise RuntimeError("Output exists")
     sources = [o for o in bpy.context.selected_objects if o.type=="MESH" and o.visible_get()]
@@ -56,9 +56,11 @@ def inspect_views():
         scene.display.shading.light = 'STUDIO'
         scene.display.shading.color_type = 'MATERIAL'
         scene.display.shading.show_cavity = True
-        for direction,path in zip(((0,-1,0),(1,0,0),(0,1,0),(1,-1,.65)),paths):
+        for direction,path in zip(((0,-1,0),(1,0,0),(0,1,0),(1,-1,.65),(0,0,1)),paths):
             cam.location = center + Vector(direction).normalized()*span*3
             cam.rotation_euler = (center-cam.location).to_track_quat('-Z','Y').to_euler()
+            if direction==(0,0,1):
+                cam.rotation_euler=(0,0,0)
             scene.render.filepath = str(path)
             bpy.ops.render.render(write_still=True,scene=scene.name)
             print(path, path.stat().st_size)

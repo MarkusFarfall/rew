@@ -36,7 +36,7 @@ SYSTEM = (
     "геометрия, силуэт, пропорции, парящие части и пересечения, свет, материалы, артефакты, кадрирование, "
     "соответствие задаче и референсам R1… (референсы не оценивай, с ними сравнивай). "
     "Не выдумывай дефекты и не требуй переделки стиля без оснований.\n"
-    "Сначала выдели из задачи обязательные видимые признаки. Проверь КАЖДЫЙ кадр отдельно по каждому "
+    "Сначала выдели обязательные признаки текущего этапа. На промежуточном этапе не требуй будущих деталей. PASS относится только к проверенному этапу. Проверь КАЖДЫЙ кадр отдельно по каждому "
     "признаку, не переноси детали с соседнего кадра. На одинаковых ракурсах сравни одинаковые области: "
     "что пропало или появилось, какой элемент обрезан, перекрыт, не того цвета или положения? "
     "Пустое место вместо обязательной детали при видимой области — дефект. За пределами ракурса — неизвестно. "
@@ -169,7 +169,7 @@ def coverage(db, name, data):
             if n in matching and matching[n]==hashes.get(n) and (str(i) in report.get("views",{}) or
                     (len(names)==1 and report.get("verdict") in ("pass","fix"))):
                 seen.add(n)
-    return dict(rev=batch["rev"],stage=batch["stage"],expected=total,submitted=len(selected),
+    return dict(rev=batch["rev"],stage=batch["stage"],focus=stage_focus(batch["stage"]),expected=total,submitted=len(selected),
                 matching=len(matching),described=len(seen),missing=max(0,total-len(seen)))
 
 
@@ -482,6 +482,46 @@ def _failure(error):
     return "Не удалось обработать ответ Nyxos", False
 
 
+def stage_focus(stage):
+    label = str(stage).lower()
+    if re.search(r"\b(final|finish|финал\w*)\b", label):
+        return "Итоговая проверка всех требований, включая регрессии после правок."
+    for pattern, focus in (
+        (r"blockout|блокаут|блокинг|силуэт|черновая форма", "Силуэт, масштаб, пропорции, опорные точки и контакт. Не требуй отделки, мелких деталей, интерьера и текстур."),
+        (r"surfaces|поверхност|кузов", "Плавность поверхностей, стыки, профиль и блики. Отложи оценку микродеталей и материалов."),
+        (r"details|детализац|детали", "Форма узлов крупно, крепления, зазоры, сохранность общего силуэта."),
+        (r"materials|материал|текстур", "Масштаб фактур, отражения, прозрачность, читаемость формы, сохранность геометрии."),
+        (r"gameplay|геймплей|игровой цикл", "Понятность действия и видимая обратная связь. По статичному кадру не подтверждай работу управления."),
+    ):
+        if re.search(pattern,label):
+            return focus
+    return "Сопоставь видимый результат с заявленной готовностью этапа. Для финала проверь все требования."
+
+
+def version_key(name):
+    match = re.fullmatch(r"(.*?)(?<![a-zA-Z0-9])v(\d{1,6})([_.-][^/]+)", name)
+    return (match[1], match[3], int(match[2])) if match else None
+
+
+def previous_views(results, eligible, pairs):
+    # Pair only a lower version of the exact same task folder, subject and view.
+    index = {}
+    for name, sha in eligible.items():
+        key = version_key(name)
+        if key and sha:
+            index.setdefault(key[:2], []).append((key[2],name,sha))
+    for frame in results:
+        after = frame["name"]
+        key = version_key(after)
+        if not key or after in pairs:
+            continue
+        candidates = [item for item in index.get(key[:2],[]) if item[0]<key[2] and item[2]!=frame.get("sha")]
+        if candidates:
+            version, name, sha = max(candidates)
+            if sum(item[0]==version for item in candidates)==1:
+                pairs[after]=dict(name=name,sha=sha,after=after)
+
+
 def _prompt(db, name, prefs, job, results, refs):
     _, info = context(db, name)
     revision = db.execute("SELECT body FROM revisions WHERE project=? AND rev=?", (name,job["source_rev"] or job["rev"])).fetchone()
@@ -494,11 +534,12 @@ def _prompt(db, name, prefs, job, results, refs):
     parts = [
         "Контекст: " + text,
         "Этап: " + job["stage"],
+        stage_focus(job["stage"]),
         f"Результат: {len(results)} кадров. Заполни views для каждого номера 1…{len(results)}.",
         "Кадры результата: " + ", ".join(f"{i}: {f['name']}" for i, f in enumerate(results, 1)),
     ]
     if refs:
-        parts.append("Референсы пользователя: " + ", ".join(f"R{i}: {f['name']}" for i, f in enumerate(refs, 1)))
+        parts.append("Сравнение (R с пометкой предыдущей версии — ранний результат, остальные — референсы): " + ", ".join(f"R{i}: {f['name']}" for i, f in enumerate(refs, 1)))
     for n,ref in enumerate(refs,1):
         for i,frame in enumerate(results,1):
             if ref.get("after")==frame["name"]:
@@ -696,6 +737,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                     for k,v in (saved.get("review_pairs") or {}).items():
                         if valid_refs.get(v["name"])==v["sha"] and frames_store.valid(exch,v["name"]):
                             pairs[k]=v
+                    previous_views(results,valid_refs,pairs)
         # Keep stable global numbering for the journal. Only the local sheet labels restart.
         batches = [results[i:i+8] for i in range(0,len(results),8)]
         traces = []
@@ -709,7 +751,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                         latest_set.get("rev",0)>job["rev"] and latest_set.get("hashes")!=json.loads(job["scope"] or "{}")):
                         return finish("skip","Новый этап уже начался. Дальнейшие запросы отменены.",cost=reserve)
             phase = "Подготовка кадров"
-            before=[pairs[f["name"]] for f in group if f["name"] in pairs]
+            before=[pairs[f["name"]] for f in group if f["name"] in pairs and frames_store.valid(exch,pairs[f["name"]]["name"])]
             jpegs, part, guides, missing = frames_store.sheets(exch, group, refs+before)
             skipped.extend(missing)
             if not part:
