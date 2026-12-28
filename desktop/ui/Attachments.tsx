@@ -43,6 +43,13 @@ export function Attachments({value,commit,active,renderTrigger,imagesOnly=false}
  }
  }catch(e){if(stamp===seq.current)say(String(e))}
  }
+ useEffect(()=>{
+ if(!open)return
+ const tick=()=>{if(!document.hidden&&!busy)void reload()}
+ const id=setInterval(tick,5000)
+ window.addEventListener("focus",tick)
+ return ()=>{clearInterval(id);window.removeEventListener("focus",tick)}
+ },[open,busy])
  function start(){reset();show(true);pick(value);ask([]);display(undefined);void reload()}
  function close(){if(busy)return;seq.current++;show(false);dlg.current?.close()}
  useEffect(()=>{if(open)dlg.current?.showModal()},[open])
@@ -51,7 +58,7 @@ export function Attachments({value,commit,active,renderTrigger,imagesOnly=false}
  const off=window.__TAURI__.event.listen("tauri://drag-drop",({payload})=>{if(!busy&&payload.paths?.length){if(!open)start();display(undefined);ask(payload.paths)}})
  return ()=>{void off.then(fn=>fn())}
  },[active,open,busy,value])
- const results=rows.filter(r=>(!imagesOnly||/\.(png|jpe?g|webp)$/i.test(r.name))&&(!only||chosen.includes(path(r)))&&(group==="*"||r.group===group)&&(type<0||kind(r.name)===type)&&path(r).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"ru",{numeric:true}):sort==="size"?b.size-a.size:b.modified-a.modified)
+ const results=rows.filter(r=>(!imagesOnly||/\.(png|jpe?g|webp)$/i.test(r.name))&&(!only||chosen.includes(path(r)))&&(group==="*"||r.group===group||(!!group&&r.group.startsWith(group+"/")))&&(type<0||kind(r.name)===type)&&path(r).toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>sort==="name"?a.name.localeCompare(b.name,"ru",{numeric:true}):sort==="size"?b.size-a.size:b.modified-a.modified)
  const current=Math.min(page,Math.max(0,Math.ceil(results.length/36)-1)),visible=results.slice(current*36,current*36+36)
  function toggle(n:string){pick(prev=>prev.includes(n)?prev.filter(f=>f!==n):[...prev,n])}
  async function inspect(row:Row){
@@ -100,7 +107,7 @@ export function Attachments({value,commit,active,renderTrigger,imagesOnly=false}
  <div className="att-scroll" key={current+search+group+type+only+sort}>
  {!visible.length&&<div className="att-empty"><Paperclip/><p>{rows.length?"Нет подходящих файлов":"Обменник пуст"}</p><button onClick={reset}>Сбросить фильтры</button></div>}
  {visible.map(r=>{const n=path(r),on=chosen.includes(n);return <div key={n} className="att-row" data-picked={on}>
- <button title={n} aria-pressed={on} onClick={()=>toggle(n)}><span className="att-tick">{on&&<Check/>}</span><Thumb r={r}/><span className="att-name"><b>{short(r.name)}</b><span>{folders[r.group]} · {size(r.size)}</span></span><time>{new Date(r.modified*1000).toLocaleDateString("ru",{day:"numeric",month:"short"})}</time></button>
+ <button title={n} aria-pressed={on} onClick={()=>toggle(n)}><span className="att-tick">{on&&<Check/>}</span><Thumb r={r}/><span className="att-name"><b>{short(r.name)}</b><span>{folders[r.group]||r.group} · {size(r.size)}</span></span><time>{new Date(r.modified*1000).toLocaleDateString("ru",{day:"numeric",month:"short"})}</time></button>
  <button title={"Подробнее · "+r.name} onClick={()=>inspect(r)}><Eye/></button></div>})}</div>
  <div className="att-bar att-page"><span>Найдено · {results.length}</span>{results.length>36&&<><button disabled={!current} onClick={()=>move(current-1)}>←</button>{current+1} / {Math.ceil(results.length/36)}<button disabled={(current+1)*36>=results.length} onClick={()=>move(current+1)}>→</button></>}
  <button onClick={()=>pick([...new Set([...chosen,...visible.map(path)])])}>Выбрать страницу</button></div></>}

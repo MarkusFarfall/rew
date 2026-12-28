@@ -58,6 +58,12 @@ async fn studio(app: AppHandle, query: Value, state: tauri::State<'_, Pipe>) -> 
             json!(rfd::FileDialog::new().set_title("Где хранить данные Studio?").pick_folder())
         }).await.map_err(|_| "Не удалось открыть окно".to_string());
     }
+    if query["action"] == "pick_babylon" {
+        return tauri::async_runtime::spawn_blocking(|| {
+            json!(rfd::FileDialog::new().set_title("Выберите project.bjseditor")
+                .add_filter("Babylon.js Editor", &["bjseditor"]).pick_file())
+        }).await.map_err(|_| "Не удалось открыть окно".to_string());
+    }
     if query["action"] == "pick" {
         return tauri::async_runtime::spawn_blocking(|| {
             let paths = rfd::FileDialog::new()

@@ -198,7 +198,7 @@ def refresh():
             if not res.get("isError") and data.get("success") is not False:
                 if name=="babylon":
                     scene=json.loads(res["content"][0]["text"])
-                    result.update(scene=scene["path"],meshes=scene["meshCount"])
+                    result.update(scene=scene["path"],meshes=scene["meshCount"],connector=scene.get("studioConnector",False),saveRequest=scene.get("saveRequest"))
                 elif name == "unity":
                     if not (data.get("data") or {}).get("isLoaded"):
                         raise ValueError()
@@ -302,6 +302,7 @@ def start():
         tunnel=opts["tunnel"],
         auto_start_backends=opts["auto"],
         babylon_mode=opts["babylon_mode"], babylon_port=opts["babylon_port"],
+        babylon_project=opts.get("babylon_project",""),
         babylon_restore=opts.get("babylon_restore") is True,
     )
     for editor in ("unity","blender"):
@@ -390,26 +391,7 @@ def folder(name):
 
 def listing():
     root = shared()
-    rows = []
-    for group in FOLDERS:
-        d = folder(group)
-        for f in d.iterdir():
-            if (
-                f.is_file()
-                and not f.is_symlink()
-                and f.stat().st_nlink == 1
-                and exchange.valid(f.name)
-            ):
-                s = f.stat()
-                rows.append(
-                    dict(
-                        name=f.name,
-                        group=group,
-                        size=s.st_size,
-                        modified=int(s.st_mtime),
-                    )
-                )
-    return sorted(rows, key=lambda x: -x["modified"])
+    return exchange.studio_files(root)
 
 
 def preview(q):
@@ -649,6 +631,9 @@ def command(q):
         action="nyx_delete"
     if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
+    if action=="babylon_configure":
+        import babylon_install
+        return babylon_install.configure(ROOT,q["path"],q.get("remove") is True)
     if action=="signals":return designer.handle(q)
     if action=="nyx_delete" and q.get("action")=="nyx_api":
         assistant.disable_auto()

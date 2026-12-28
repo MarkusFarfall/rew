@@ -157,8 +157,8 @@ function Editor({ name, s }: { name: string; s: Status }) {
                 ? "Проверяем сцену…"
                 : "Ожидание запуска"
               : ok
-                ? name==="Babylon" ? (e.scene || "Сцена") + " · " + (s.babylonMode==="read"?"Просмотр":"Редактирование") : e.count + " инструментов"
-                : name==="Babylon" ? "Проверьте AI Assistant и перезапустите мост" : e.status === "plugin"
+                ? name==="Babylon" ? (e.connector?"Connector · ":"") + (e.scene || "Сцена") + " · " + (s.babylonMode==="read"?"Просмотр":"Редактирование") + (e.saveRequest==="pending"?" · Подтвердите сохранение в Editor":"") : e.count + " инструментов"
+                : name==="Babylon" ? (s.options.babylon_project?"Откройте выбранный проект с плагином Studio":"Проверьте AI Assistant и перезапустите мост") : e.status === "plugin"
                   ? "Проверьте плагин в редакторе"
                   : "Сервер не отвечает"}
         </span>

@@ -32,6 +32,9 @@ async function check(browser) {
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
           monitor:{events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
         };
+        case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
+        case "pick_babylon":return "D:/Пример/project.bjseditor";
+        case "babylon_configure":window.connector=q;return q.path;
         case "alerts": window.alarm=q;return true;
         case "tone_preview":window.preview=q.tone;return true;
         case "signals":return {items:{},durations:{}};
@@ -252,6 +255,9 @@ async function check(browser) {
   await page.keyboard.press("Escape");
   await page.locator(".dm-viewer").waitFor({state:"detached"});
   await nav("Файлы");
+  await click("Рендеры");
+  await page.getByText("nested.png",{exact:true}).waitFor();
+  await click("Обновить · все папки");
   await click("Выбрать файлы");
   await page.locator(".import-names button").first().click();
   await page.locator(".import-review select").selectOption("assets");
@@ -265,6 +271,13 @@ async function check(browser) {
   await click("Unity");
   assert.equal(await page.locator(".list button").count(),1);
   await nav("Настройки");
+  await click("Подключение",page.locator(".pref-switch"));
+  await page.locator(".hub-card").filter({hasText:"Babylon.js Editor"}).locator("select").selectOption("read");
+  await click("Выбрать проект",page.locator(".bjs-connect"));
+  await click("Установить плагин",page.locator(".bjs-connect"));
+  await page.getByText(/Плагин установлен/).waitFor();
+  assert.equal(await page.evaluate(()=>window.connector.path),"D:/Пример/project.bjseditor");
+  assert(await page.locator(".bjs-connect").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await click("Уведомления",page.locator(".pref-switch"));
   for(const width of [900,1280,1920]){
     await page.setViewportSize({width,height:900});

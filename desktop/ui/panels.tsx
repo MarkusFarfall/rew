@@ -229,8 +229,8 @@ export function LibraryPage({
       (!stateFilter || stateFilter === r.state) &&
       (imagesOnly
         ? isImageFile(r.name)
-        : group === "*" || r.group === group) &&
-      [r.name, r.title, r.id, r.project, r.tool, skills?skillInfo(r.name).topic:""]
+        : group === "*" || r.group === group || (!!group && r.group?.startsWith(group + "/"))) &&
+      [r.name, r.group, r.title, r.id, r.project, r.tool, skills?skillInfo(r.name).topic:""]
         .join(" ")
         .toLowerCase()
         .replace(/[-_]/g," ").includes(filter.trim().toLowerCase().replace(/[-_]/g," ")),
@@ -282,6 +282,7 @@ export function LibraryPage({
             onChange={(e) => search(e.target.value)}
           />
         </label>
+        {files && <button onClick={()=>{choose("*");search("");void refresh()}}>Обновить · все папки</button>}
         {files && (
           <button
             onClick={() =>
@@ -422,7 +423,7 @@ export function LibraryPage({
               <div className="img-card-meta">
                 <b>{r.name}</b>
                 <span>
-                  {folders[r.group] || "Общие"} · {size(r.size)}
+                  {folders[r.group] || r.group || "Общие"} · {size(r.size)}
                 </span>
                 <time>{when(r.modified * 1e9)}</time>
               </div>
@@ -459,7 +460,7 @@ export function LibraryPage({
                   : jobs
                     ? r.id
                     : files
-                      ? (folders[r.group]||"Общие") + " · " + size(r.size)
+                      ? (folders[r.group]||r.group||"Общие") + " · " + size(r.size)
                       : skillInfo(r.name).topic || "SKILL.md"}
               </span>
               {(jobs || projects) && (
@@ -809,6 +810,18 @@ export function Preferences({
   setConfirm: (s: string) => void;
 }) {
   const [o, change] = useState(s.options);
+  const [connectorMsg,note]=useState("")
+  const [installing,install]=useState(false)
+  const [project,selectProject]=useState(o.babylon_project||"")
+  async function configure(remove=false){
+    install(true)
+    try {
+      const path=await call<string>("babylon_configure",{path:project,remove})
+      change({...o,babylon_project:remove?"":path,...(remove?{babylon_mode:"off" as const}:{})})
+      if(remove)selectProject("")
+      note(remove?"Плагин удалён из проекта. Сохраните настройки и перезапустите мост.":"Плагин установлен. Сохраните настройки, откройте проект и перезапустите мост.")
+    }catch(e){note(String(e))}finally{install(false)}
+  }
   return (
     <section className="settings" hidden={section!=="app" && section!=="connect"}>
       <div className="card form" hidden={section!=="connect"}>
@@ -849,14 +862,29 @@ export function Preferences({
             </select>
           </label>
           {o.babylon_mode && o.babylon_mode!=="off" && <>
-            <p>Откройте проект и AI Assistant с Claude Code. Оставьте окно видимым для быстрых снимков. Сохраните настройки и перезапустите мост.</p>
+            <div className="bjs-connect">
+              <strong>{o.babylon_project?"Проект через Studio Connector":"Подключение без Claude"}</strong>
+              <p>Закройте проект в Babylon.js Editor 5.5.3. Выберите его project.bjseditor. Studio добавит локальный плагин и сохранит копию настроек в Workspace/BabylonConnector.</p>
+              {project && <code>{project}</code>}
+              <div>
+                <button disabled={installing} onClick={async()=>{try{
+                  const path=await call<string|null>("pick_babylon")
+                  if(path){selectProject(path);note("")}
+                }catch(e){note(String(e))}}}>Выбрать проект</button>
+                {project && <button disabled={installing} className="primary" onClick={()=>configure()}>{o.babylon_project===project?"Обновить плагин":"Установить плагин"}</button>}
+                {project && project===o.babylon_project && <button disabled={installing} onClick={()=>configure(true)}>Отключить плагин</button>}
+              </div>
+              {o.babylon_project && project!==o.babylon_project && <small>Сейчас выбран {o.babylon_project}</small>}
+              {!o.babylon_project && <small>Без плагина нужен открытый AI Assistant с Claude Code.</small>}
+            </div>
             {o.babylon_mode==="edit" && <p className="warn">Все владельцы подключения смогут изменять проект и запускать код на ПК. Только для доверенного агента.</p>}
-            <label><input type="checkbox" checked={!!o.babylon_restore} onChange={e=>change({...o,babylon_restore:e.target.checked})}/> Временно показывать свёрнутый Babylon.js для снимков и долгих операций</label>
+            {!o.babylon_project && <><label><input type="checkbox" checked={!!o.babylon_restore} onChange={e=>change({...o,babylon_restore:e.target.checked})}/> Временно показывать свёрнутый Babylon.js для снимков и долгих операций</label>
             <p>Только при одном окне редактора. Мост не забирает фокус и снова сворачивает окно, если вы в него не переключились.</p>
             <label>Порт Assistant при нескольких окнах
               <input type="number" placeholder="Автоматически" value={o.babylon_port||""} onChange={e=>change({...o,babylon_port:Number(e.target.value)})}/>
-            </label>
+            </label></>}
           </>}
+          {connectorMsg && <p role="status">{connectorMsg}</p>}
         </section>
         {!s.uv && (
           <p className="warn">

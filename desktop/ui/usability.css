@@ -71,3 +71,7 @@ main section .drop span{color:var(--muted)}
 .history-choices>button{display:grid;justify-content:start;text-align:left;overflow-wrap:anywhere;white-space:normal;gap:4px}
 .history-choices>button[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
 .history-recovery [role=alert]{color:#e16a50}
+.bjs-connect {display:grid;gap:10px;padding:16px;background:var(--panel,#161f26);border:1px solid #678a923d;border-radius:14px;margin-block:12px;min-width:0}
+.bjs-connect code {overflow-wrap:anywhere;color:#67ddc7;font-size:12px}
+.bjs-connect>div {display:flex;gap:8px;flex-wrap:wrap}
+.bjs-connect small {overflow-wrap:anywhere;opacity:.8}

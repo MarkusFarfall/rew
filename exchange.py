@@ -67,6 +67,34 @@ def list_files(root, folder=None, depth=0, *, usage=False):
             yield entry.relative_to(root).as_posix()
 
 
+def studio_files(root):
+    """Mirror allowed exchange paths even while renderers replace files."""
+    rows = []
+    def scan(folder, depth):
+        try:
+            entries = list(folder.iterdir())
+        except (FileNotFoundError, PermissionError):
+            if depth == 0:
+                raise
+            return
+        for f in entries:
+            try:
+                if f.is_symlink() or f.resolve() != f.absolute():
+                    continue
+                if f.is_dir():
+                    if depth < 7 and (depth or f.name in FOLDERS) and valid(f.name+".x") and not f.name.endswith((".", " ")):
+                        scan(f, depth+1)
+                elif valid(f.name) and f.is_file():
+                    stat = f.stat()
+                    if stat.st_nlink == 1:
+                        group = f.relative_to(root).as_posix().rpartition("/")[0]
+                        rows.append(dict(name=f.name, group=group, size=stat.st_size, modified=stat.st_mtime))
+            except OSError:
+                continue
+    scan(root, 0)
+    return sorted(rows, key=lambda row: -row["modified"])
+
+
 def serve(handler, root):
     try:
         h = handler.headers
