@@ -666,6 +666,13 @@ def command(q):
     if action=="companion":
         if legacy or not DB.exists() or storage_error:raise ValueError("Нужна история на собственном мосте Studio")
         return assistant.handle(q)
+    if action=="continuation":
+        if legacy:
+            return journal("load",q["id"])
+        if storage_error or not DB.exists():
+            raise ValueError("История Studio недоступна")
+        import continuation
+        return continuation.snapshot(DB,q["id"])
     if action=="quality_memory":
         import quality_memory
         return quality_memory.report(DB,q.get("id"))

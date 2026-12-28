@@ -154,6 +154,7 @@ export function brief(
   connection: string,
   en = false,
   resume = false,
+  continuation = "",
 ) {
   const history = spec.history;
   const command = history
@@ -240,6 +241,7 @@ export function brief(
         ? "Resume existing work. Original create mode and plan are historical. Check handoff.memory.continuity, then reconcile handoff.conversation and remaining requests with live results. Check unconfirmed calls before repeating."
         : "Продолжай существующую работу. Исходный режим create и старый план не требуют пересоздания. Сверь handoff.memory.continuity. Прочитай handoff.conversation, включая уже отвеченные пожелания. Сверь изменения после отметки. Продолжи с последнего проверенного этапа, сверь неподтверждённые операции до повтора."
       : "",
+    resume ? continuation : "",
     !spec.paid || resume || audit
       ? en ? "No paid services." : "Платные сервисы запрещены."
       : "",

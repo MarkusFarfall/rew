@@ -36,7 +36,9 @@ async function check(browser) {
         case "tone_preview":window.preview=q.tone;return true;
         case "signals":return {items:{},durations:{}};
         case "import_bytes":return "references/clipboard.png";
-        case "load":return {rev:1,data:{task:"Проверка",state:"active",files:[]}};
+        case "copy":window.copied=q.text;return true;
+        case "continuation":
+        case "load":return {rev:1,data:{task:"Проверка",state:"active",files:[],next:"Проверь экспорт",spec:{engine:"blender",task:"Проверка",mode:"edit",history:true,hints:{skills:[]},guides:[]}}};
         case "history":return [{rev:1,ts:Date.now()*1e6,state:"active"}];
         case "rename_work":window.renamed=q.title;return q.title;
         case "projects": case "activity": return tasks;
@@ -179,6 +181,11 @@ async function check(browser) {
   await page.setViewportSize({width:900,height:640});
   await nav("Мои работы");
   await page.locator(".work-entry button").first().click();
+  await click("Продолжить в чате",page.locator(".backdrop"));
+  await page.getByText("Что передано следующему агенту").waitFor();
+  const resumeText=await page.evaluate(()=>window.copied);
+  assert(resumeText.includes("Проверь экспорт")&&resumeText.includes("session resume sample"));
+  assert.equal(JSON.parse(resumeText.split("\nTASK\n").at(-1)).paid,false);
   await click("Переименовать");
   await page.getByLabel("Название работы").fill("Вагон метро");
   await click("Сохранить",page.locator("form"));
