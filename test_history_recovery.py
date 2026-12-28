@@ -62,6 +62,20 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.check_db(reopened)["count"],2)
         self.assertTrue((backup/history.DB).is_file())
 
+    def test_inaccessible_previous_snapshot(self):
+        self.seed(self.root)
+        first=history.snapshot(self.root)
+        original=(first/history.DB).read_bytes()
+        with closing(sqlite3.connect(self.root/history.DB)) as db:
+            db.execute("INSERT INTO revisions VALUES('new',1,4,'done','{}')")
+            db.commit()
+        with patch.object(history.os,"replace",side_effect=PermissionError("denied")):
+            second=history.snapshot(self.root)
+        self.assertNotEqual(first,second)
+        self.assertEqual((first/history.DB).read_bytes(),original)
+        self.assertEqual(history.check_db(second,True)["count"],2)
+        self.assertEqual(history.snapshot(self.root),second)
+
     def test_snapshot_replaces_same_workspace_only_after_validation(self):
         self.seed(self.root)
         first = history.snapshot(self.root)

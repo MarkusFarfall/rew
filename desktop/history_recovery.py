@@ -151,7 +151,9 @@ def snapshot(root):
     archive=local(root.parent/"StudioHistory")
     # One verified pre-update snapshot per workspace, even for sibling workspaces.
     suffix=hashlib.sha256(os.fsencode(os.path.normcase(str(root.resolve())))).hexdigest()[:16]
-    destination=local(archive/("before-update-"+suffix))
+    primary=local(archive/("before-update-"+suffix))
+    alternate=local(archive/(primary.name+"-recovery"))
+    destination=alternate if alternate.exists() else primary
     destination.mkdir(parents=True, exist_ok=True)
     target=local(destination/DB)
     if any(Path(str(target)+ext).exists() for ext in ("-wal","-shm","-journal")):
@@ -160,7 +162,15 @@ def snapshot(root):
         staged=Path(folder)/"verified"
         clone_history(root,staged)
         # A failed copy or validation leaves the last working backup in place.
-        os.replace(staged/DB,target)
+        try:
+            os.replace(staged/DB,target)
+        except PermissionError:
+            # Older Windows snapshots may retain an inaccessible temporary ACL.
+            # Publish the already verified directory without touching the old DB.
+            if destination != primary or alternate.exists():
+                raise
+            staged.rename(alternate)
+            destination=alternate
     return destination
 
 
