@@ -266,6 +266,7 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
   const fake=async body=>{
     count++
     const msg=JSON.parse(body.messages[0].content)
+    assert(msg.output_contract.includes("JSON"))
     assert.equal(body.max_tokens,count===1?1350:8192)
     if(count===1) assert(!msg.skills)
     else {
@@ -275,7 +276,9 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
     }
     return {content:[{type:"text",text:JSON.stringify(count===1?{skills:["blender-modeler"],ids:[]}:{title:"Модель самолёта",production:{text:"Verify the aircraft profile before detailing. ".repeat(4),checks:"Compare the silhouette with side and front references."},skills:["unity-ui"],plan:{goal:"Самолёт",checks:"Сверить силуэт"}})}]}
   }
-  await assert.rejects(analyze(...args,fake,x=>pass=x))
+  await assert.rejects(analyze(...args,fake,x=>pass=x),/2\/2.*offline/)
+  const repaired=routing.exports.selectMaterials('before {"skills": invalid} {"result":{"skills":["blender-modeler",],"ids":[],}}',task)
+  assert(repaired.skills.includes("blender-modeler"))
   assert(pass)
   assert(pass.selected.ids.length>0)
   for (const car of ["нужно собрать 1к1 mercedes 770 реализм","Модель Мерседеса 770"]){

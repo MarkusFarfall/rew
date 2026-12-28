@@ -34,6 +34,23 @@ class Routing(unittest.TestCase):
         for group in ("v2","v3"):
             self.routes.verify(dict(slot=group,key="mock-test-key-"+group))
 
+    def test_planner_errors_keep_stage_diagnostics_without_retry(self):
+        self.connect()
+        for err,expected in [(TimeoutError("private"),"ожидания"),
+                             (urllib.error.HTTPError("url",429,"private",{},None),"429"),
+                             (json.JSONDecodeError("private","",0),"повреждённый")]:
+            self.send.reset_mock()
+            self.send.side_effect=err
+            ticket=self.routes.handle(dict(op="plan",body=dict(model=HAIKU,max_tokens=1350)))
+            for _ in range(100):
+                result=self.routes.handle(dict(op="poll",**ticket))
+                if not result.get("busy"):
+                    break
+                time.sleep(.01)
+            self.assertIn(expected,result["error"])
+            self.assertNotIn("private",result["error"])
+            self.send.assert_called_once()
+
     def test_migration(self):
         self.slots["legacy"]="mock-test-key-v2"
         self.routes.verify(dict(slot="legacy"))

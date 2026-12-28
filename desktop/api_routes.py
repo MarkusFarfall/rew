@@ -6,7 +6,7 @@ import threading
 import time
 import urllib.error
 import nyx_network
-from companion import HAIKU, GLM, usage_cost, BeforeGeneration, request, provider_error
+from companion import ModelResponseError, HAIKU, GLM, usage_cost, BeforeGeneration, request, provider_error
 
 GROUPS = ("v2", "v3")
 ROUTE = {HAIKU: "v2", GLM: "v3"}
@@ -232,8 +232,16 @@ class Routes:
                     data = self.verify(q) if op == "verify" else self.plan(q["body"])
                 result = dict(data=data)
             except Exception as exc:
-                reason = provider_error(exc) or ("Проверьте подключение к Nyxos." if op == "verify"
+                known = provider_error(exc)
+                reason = known or ("Проверьте подключение к Nyxos." if op == "verify"
                     else "Не удалось получить план. Списание возможно. Проверьте историю API.")
+                if op=="plan" and not known and not isinstance(exc, BeforeGeneration):
+                    if isinstance(exc, urllib.error.HTTPError):
+                        reason=f"Nyxos вернул HTTP {exc.code}. Проверьте расход перед повтором."
+                    elif isinstance(exc, OSError):
+                        reason=nyx_network.reason(exc)+" Списание возможно."
+                    elif isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError, ModelResponseError)):
+                        reason="Nyxos вернул пустой или повреждённый ответ. Проверьте расход перед повтором."
                 if type(exc) is ValueError and str(exc).startswith(("Этот ключ","Для этой","Не удалось однозначно","Настройки изменились","Проверьте формат","Нет ключа","Уберите ключ")):
                     reason = str(exc)
                 if op=="verify" and isinstance(exc,OSError) and not isinstance(exc,urllib.error.URLError):
