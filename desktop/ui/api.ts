@@ -33,6 +33,7 @@ export type Status = {
   started: number;
   port: number;
   address: string;
+  tunnelPending?: boolean;
   path: string;
   storageError?:string;
   uv: boolean;

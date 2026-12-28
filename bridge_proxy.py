@@ -399,10 +399,69 @@ def tunnel_command(cfg: dict) -> list[str] | None:
     return cmd
 
 
+class _NoTunnelRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def quick_health(url, version=BRIDGE_VERSION):
+    """No credentials, clipboard contents or project data leave the host."""
+    if not TUNNELS["cloudflared"][0].fullmatch(url):
+        return False
+    try:
+        request = urllib.request.Request(url + "/health", headers={"Cache-Control":"no-cache"})
+        with urllib.request.build_opener(_NoTunnelRedirect).open(request, timeout=5) as response:
+            data = json.loads(response.read(2048))
+            return (response.status == 200 and isinstance(data,dict) and data.get("ok") is True
+                    and (version is None or data.get("version")==version))
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def clear_quick_connection(url=None):
+    try:
+        saved = CONNECT_PATH.read_text(encoding="utf8").split("#", 1)[0]
+        if not saved.startswith("MCP-CONNECT "):
+            return
+        address = saved.split(" ", 1)[1]
+        if TUNNELS["cloudflared"][0].fullmatch(address) and url in (None, address):
+            CONNECT_PATH.unlink()
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeError):
+        log("Cannot clear previous quick tunnel address")
+
+
+def watch_quick_tunnel(cfg, proc, url, cancel, rotate=False):
+    deadline = time.monotonic() + 120 if rotate else None
+    ready = None
+    delay = 3
+    while not cancel.is_set() and not STOPPING.is_set() and proc.poll() is None:
+        ok = quick_health(url)
+        if cancel.is_set() or STOPPING.is_set() or proc.poll() is not None:
+            return
+        if ready != ok:
+            if ok:
+                deadline = None
+                publish(cfg, url, False)
+            else:
+                log("Waiting for public tunnel health")
+                clear_quick_connection(url)
+            ready = ok
+        if deadline is not None and time.monotonic() >= deadline:
+            log("Unreachable initial quick tunnel, requesting a new address")
+            proc.terminate()
+            return
+        if cancel.wait(60 if ok else delay):
+            return
+        delay = 3 if ok else min(30,delay*2)
+
+
 def run_tunnel(cfg: dict) -> None:
     """Keeps the tunnel alive; publishes the address each time it changes."""
     pattern, permanent = TUNNELS[cfg["tunnel"]]
     last_url, delay = None, 3
+    attempts = 0
     while not STOPPING.is_set():
         cmd = tunnel_command(cfg)
         if not cmd:
@@ -412,6 +471,10 @@ def run_tunnel(cfg: dict) -> None:
         CHILDREN.append(proc)
         LOGS_DIR.mkdir(exist_ok=True)
         announced = False
+        cancel = threading.Event()
+        watcher = None
+        if cfg["tunnel"]=="cloudflared":
+            clear_quick_connection()
         with (LOGS_DIR / "tunnel.log").open("ab") as fh:
             for raw in iter(proc.stdout.readline, b""):
                 fh.write(raw)
@@ -420,7 +483,14 @@ def run_tunnel(cfg: dict) -> None:
                 match = None if announced else pattern.search(line)
                 if match:
                     announced, delay = True, 3
-                    if match.group(0) != last_url:
+                    if cfg["tunnel"]=="cloudflared":
+                        log("Waiting for public tunnel health")
+                        attempts += 1
+                        last_url = match.group(0)
+                        watcher=threading.Thread(target=watch_quick_tunnel,
+                            args=(cfg, proc, last_url, cancel, attempts <= 2), daemon=True)
+                        watcher.start()
+                    elif match.group(0) != last_url:
                         last_url = match.group(0)
                         publish(cfg, last_url, permanent)
                     else:
@@ -428,6 +498,10 @@ def run_tunnel(cfg: dict) -> None:
                 elif "login.tailscale.com" in line or (
                         not announced and re.search(r"error|failed|ERR_NGROK", line, re.I)):
                     log(f"{cfg['tunnel']}: {line[:220]}")
+        cancel.set()
+        if watcher:
+            watcher.join(timeout=6)
+            clear_quick_connection(last_url)
         proc.wait()
         if not STOPPING.is_set():
             log(f"[!] Tunnel stopped (code {proc.returncode}), restarting in {delay} s; see logs/tunnel.log")

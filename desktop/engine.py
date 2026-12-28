@@ -153,6 +153,9 @@ def line():
     url = state["address"]
     if not url or not active() or not connected():
         raise ValueError("Подключение ещё не готово. Обновите статус.")
+    if b.TUNNELS["cloudflared"][0].fullmatch(url):
+        if not b.quick_health(url,None if legacy else b.BRIDGE_VERSION) or state["address"]!=url or not active():
+            raise ValueError("Внешний адрес Cloudflare недоступен. Промт не скопирован. Проверьте «Обзор».")
     return "MCP-CONNECT " + url + "#" + cfg["token"]
 
 
@@ -242,10 +245,14 @@ def watch(proc, epoch):
                 continue
         elif text.startswith("STUDIO_TRACE "):
             trace_feed.accept(text[13:])
+        elif text.endswith("] Waiting for public tunnel health"):
+            if not state.get("tunnelPending"):
+                emit("Проверяем доступность Cloudflare. Адрес появится после ответа моста.")
+            state.update(address="",tunnelPending=True)
         elif text.startswith("MCP-CONNECT "):
             addr, token = mcp.parse_connection(text)
             if token == cfg["token"]:
-                state["address"] = addr
+                state.update(address=addr,tunnelPending=False)
                 emit("Адрес подключения получен")
                 refresh()
         elif "Tunnel stopped" in text:
@@ -310,7 +317,7 @@ def start():
     alerts.reset()
     b.save_config(cfg)
     generation += 1
-    state.update(address="", started=int(time.time()), editors={}, checking=False)
+    state.update(address="", tunnelPending=False, started=int(time.time()), editors={}, checking=False)
     argv = (
         [sys.executable]
         + ([] if getattr(sys, "frozen", False) else [__file__])
@@ -342,7 +349,7 @@ def stop():
             child.kill()
             child.wait()
     child = None
-    state.update(address="", started=0, editors={}, checking=False)
+    state.update(address="", tunnelPending=False, started=0, editors={}, checking=False)
     emit("Мост остановлен")
 
 
