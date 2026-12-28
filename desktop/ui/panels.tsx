@@ -878,11 +878,11 @@ export function Preferences({
               {!o.babylon_project && <small>Без плагина нужен открытый AI Assistant с Claude Code.</small>}
             </div>
             {o.babylon_mode==="edit" && <p className="warn">Все владельцы подключения смогут изменять проект и запускать код на ПК. Только для доверенного агента.</p>}
-            {!o.babylon_project && <><label><input type="checkbox" checked={!!o.babylon_restore} onChange={e=>change({...o,babylon_restore:e.target.checked})}/> Временно показывать свёрнутый Babylon.js для снимков и долгих операций</label>
+            <label><input type="checkbox" checked={!!o.babylon_restore} onChange={e=>change({...o,babylon_restore:e.target.checked})}/> Временно показывать свёрнутый Babylon.js {o.babylon_project?"для Play и тестирования ввода":"для снимков и долгих операций"}</label>
             <p>Только при одном окне редактора. Мост не забирает фокус и снова сворачивает окно, если вы в него не переключились.</p>
-            <label>Порт Assistant при нескольких окнах
+            {!o.babylon_project && <label>Порт Assistant при нескольких окнах
               <input type="number" placeholder="Автоматически" value={o.babylon_port||""} onChange={e=>change({...o,babylon_port:Number(e.target.value)})}/>
-            </label></>}
+            </label>}
           </>}
           {connectorMsg && <p role="status">{connectorMsg}</p>}
         </section>

@@ -263,7 +263,7 @@ def forward(handler,body):
             stage="editor"
             if method=="tools/call":
                 diagnostic("start",tool=tool,receipt=receipt,mode=mode,wait_ms=wait_ms)
-            wake=not project and handler.cfg.get("babylon_restore") is True and method=="tools/call" and name in babylon_ops.SLOW
+            wake=handler.cfg.get("babylon_restore") is True and method=="tools/call" and name in ({"play_scene","simulate_input"} if project else babylon_ops.SLOW)
             with visible_preview(_link,wake):
                 result=_link.handle(msg)
             outcome="tool_error" if result.get("isError") else "ok"
