@@ -160,7 +160,9 @@ with tempfile.TemporaryDirectory() as t:
                 assert out["state"]=="active"
                 prefs["mode"]="off"
                 ask("critic",id="hub",prefs=prefs)
-                print("Critic without frames OK")
+                assert ask("critic",op="applyDefaults",options=dict(model=prefs["model"],mode="off",enabled=False),include="hub")==1
+                assert ask("critic",id="hub")["linked"]
+                print("Critic without frames and shared preferences OK")
                 invoke("session","finish","-",stdin=json.dumps(dict(verified="test",next="none")))
                 report=ask("dialog",id="hub")
                 assert report["data"]["state"]=="active" and report["data"]["close_request"]=="finish"

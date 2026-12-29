@@ -1,4 +1,4 @@
-import { CriticDefaults, useCriticDefaults } from "./CriticDefaults";
+import { CriticHint, CriticSettings, useCriticDefaults, type CriticTarget } from "./CriticDefaults";
 import { ApiContext } from "../../src/ApiRoute";
 import { ApiSettings, useAccounts } from "./ApiSettings";
 import {Attachments} from "./Attachments"
@@ -240,6 +240,12 @@ function App() {
   }, [page, pref]);
   const api=useAccounts(page===6 && pref==="api");
   const criticDefaults=useCriticDefaults(api.state);
+  const [criticTarget,trackCritic]=useState<CriticTarget|"new">();
+  function criticSettings(target:CriticTarget|"new"){
+    trackCritic(target);
+    settings("critic");
+  }
+  useEffect(()=>{if(page!==6)trackCritic(undefined)},[page]);
   function settings(group: string) {
     setPref(group);
     go(6);
@@ -369,7 +375,7 @@ function App() {
           )}
         </header>
         {page===6 && <nav className="pref-switch" aria-label="Раздел настроек">
-          {[["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
+          {[["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["critic","Критик"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
         </nav>}
         <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
@@ -515,7 +521,7 @@ function App() {
             </footer>
           </section>
         ) : page === 7 ? (
-          <Dialog key={jump.revision} initialTab={jump.tab}
+          <Dialog criticSettings={criticSettings} key={jump.revision} initialTab={jump.tab}
             unread={desk.unread.map(x=>x.project)}
             monitor={s.monitor}
             connected={ready}
@@ -529,7 +535,10 @@ function App() {
             }}
           />
         ) : page === 6 ? (
-          pref==="api"?<ApiSettings api={api}/>:<Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
+          pref==="api"?<ApiSettings api={api}/>:pref==="critic"?
+          <CriticSettings control={criticDefaults} target={criticTarget==="new"?undefined:criticTarget}
+            linked={()=>trackCritic(v=>v&&v!=="new"?{...v,linked:true}:v)}
+            back={!criticTarget?undefined:()=>criticTarget==="new"?go(4):openAlert(criticTarget.id,"critic_open")}/>:<Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
             talk={id=>{focusTask(id);go(7)}}
@@ -544,7 +553,7 @@ function App() {
         ) : null}
         <div hidden={page !== 4 || manual}>
           <NewTask babylonMode={s.babylonMode}
-            criticControls={!external && <CriticDefaults {...criticDefaults}/>}
+            criticControls={!external && <CriticHint options={criticDefaults.options} open={()=>criticSettings("new")}/>}
             vault={call}
             key={source?.id + ":" + source?.rev}
             desktop

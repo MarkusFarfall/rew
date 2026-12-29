@@ -1,8 +1,51 @@
-.review-defaults{display:grid;gap:10px;border-block:1px solid var(--line);padding:14px 0;min-width:0}
-.review-defaults .rd-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
-.review-defaults label{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer}
-.review-defaults small{font-size:12px;color:var(--sub);line-height:1.5}
-.review-defaults .rd-row button{padding:5px 8px;font-size:12px;min-height:30px}
-.review-defaults input[type=number]{width:94px;padding:6px 8px;font-variant-numeric:tabular-nums}
-.review-defaults .model-switch{max-width:100%;flex-wrap:wrap}
-.newtask .nt-options .review-defaults small{display:block;text-transform:none;letter-spacing:normal;font-weight:400;line-height:1.5;color:var(--sub);font-size:12px;margin:0;padding:0}
+.review-defaults {
+  width:min(100%,760px); margin:22px auto 48px; display:grid; gap:12px;
+  font-size:14px; line-height:1.5; container-type:inline-size; min-width:0;
+}
+.review-defaults :is(h2,p,small){margin:0}
+.review-defaults :is(p,small){color:var(--muted);font-size:13px;line-height:1.55;text-transform:none;letter-spacing:normal;font-weight:400}
+.review-defaults :is(.rd-top,.rd-row,.rd-actions,h2){display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.review-defaults h2{font-size:22px;letter-spacing:-.03em;justify-content:start}
+.review-defaults h2 svg{color:var(--accent)}
+.review-defaults .rd-modes{display:flex;background:var(--panel);border:1px solid var(--border);padding:3px;border-radius:12px}
+.review-defaults .rd-modes button{border:none;background:none;color:var(--muted);padding:7px 13px;border-radius:9px;font-size:13px}
+.review-defaults .rd-modes button[aria-pressed=true]{background:var(--high);color:var(--accent)}
+.review-defaults fieldset{padding:0;border:0;min-inline-size:0;margin:0;display:grid;gap:14px}
+.rd-options,.rd-task{display:grid;gap:16px;min-width:0;background:var(--panel);border:1px solid var(--border);padding:20px 22px;border-radius:16px}
+.rd-task{gap:4px;overflow-wrap:anywhere}
+.review-defaults .model-switch{flex-wrap:wrap;max-width:100%}
+.review-defaults .api-route{justify-content:flex-end;margin-top:-10px}
+.rd-options input:not([type=checkbox]),.rd-options select{
+  color:inherit;border:1px solid var(--border);border-radius:9px;background:var(--bg);
+  padding:9px 12px;font:inherit;max-width:100%;min-width:0;width:210px;font-variant-numeric:tabular-nums
+}
+.rd-options details{border-top:1px solid var(--border);padding-top:14px}
+.rd-options summary{font-weight:600;cursor:pointer;color:var(--accent)}
+.rd-options details label{margin-top:16px}
+.rd-options .rd-check{display:flex;align-items:start;gap:11px;font-weight:600;cursor:pointer}
+.rd-check input{width:17px;height:17px;margin:2px 0 0;flex-shrink:0;accent-color:var(--accent)}
+.rd-check small{display:block;margin-top:2px}
+.rd-actions small{flex:1 1 250px}
+.rd-actions .primary{min-height:40px}
+.review-defaults [role=alert]{color:#e88d55}
+.review-defaults .rd-back,.newtask button.rd-hint{justify-self:start;border:0;background:none;font-size:13px;padding:4px 0;color:var(--accent)}
+.newtask button.rd-hint{display:flex;align-items:center;gap:7px;font-size:12px;text-align:left;justify-content:start;white-space:normal}
+.newtask .rd-hint svg{flex-shrink:0}
+.newtask .rd-hint:hover,.review-defaults .rd-back:hover{text-decoration:underline}
+@container(max-width:490px){
+ .review-defaults .rd-options{padding:15px}
+ .review-defaults .rd-row{align-items:stretch;flex-direction:column;gap:6px}
+ .rd-options input:not([type=checkbox]),.rd-options select{width:100%}
+ .review-defaults .api-route{justify-content:start}
+ .rd-actions .primary{width:100%}
+}
+@media(max-width:1030px){
+ .preferences-page .pref-switch{gap:3px}
+ .preferences-page .pref-switch button{font-size:12px;padding:10px 7px}
+}
+
+.rd-focus{border-top:1px solid var(--border);padding-top:14px;overflow-wrap:anywhere}
+.rd-focus summary{cursor:pointer;color:var(--accent);font-weight:600}
+.rd-focus small{display:block;margin:12px 0}
+.rd-focus textarea{width:100%;resize:vertical;min-height:88px;padding:12px;display:block;margin:10px 0;color:inherit;background:var(--panel);font:inherit;border:1px solid var(--border);border-radius:10px}
+.rd-focus button{margin-right:8px}

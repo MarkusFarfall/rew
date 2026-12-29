@@ -322,6 +322,7 @@ const titles: Record<string, string> = {
   blocked: "На паузе",
 };
 import { ProjectHub } from "./ProjectHub";
+import type { CriticTarget } from "./CriticDefaults";
 import { Critic } from "./Critic";
 const tabs = [
   "Диалог",
@@ -353,6 +354,7 @@ const day = (s: number) =>
     year: "numeric",
   });
 export default function Dialog({
+  criticSettings,
   initialTab="Диалог",
   start,
   focus,
@@ -363,6 +365,7 @@ export default function Dialog({
   connected,
   works,
 }: {
+  criticSettings: (target:CriticTarget)=>void;
   initialTab?: string;
   start: () => void;
   focus: string;
@@ -845,7 +848,7 @@ export default function Dialog({
             );
           })}
         </div>
-        {t?.critic && (tab==="Диалог" || t.data.close_request) && (t.critic.open+t.critic.disputed>0 || t.critic.busy) && (
+        {t?.critic && (tab==="Диалог" || (t.data.close_request && tab!=="Критик")) && (t.critic.open+t.critic.disputed>0 || t.critic.busy) && (
           <button className="cr-notice" onClick={()=>view("Критик")}>
             <Bot/>Критик {t.critic.busy && "· идёт проверка"} {t.critic.open>0 && "· открыто "+t.critic.open} {t.critic.disputed>0 && "· спорно "+t.critic.disputed} <ArrowRight/>
           </button>
@@ -1294,6 +1297,7 @@ export default function Dialog({
           <div key={tab + id} className="dm-scroll dm-content">
             {tab === "Критик" ? (
               <Critic
+                settings={data=>criticSettings({...data,title:selected?.title||id})}
                 id={id}
                 connected={connected}
                 draft={(value) => {

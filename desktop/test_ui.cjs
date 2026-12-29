@@ -47,12 +47,18 @@ async function check(browser) {
         case "projects": case "activity": return tasks;
         case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
+          if(q.op==="applyDefaults"){
+            if(window.rejectSave)throw Error("Сохранение отменено");
+            window.lastApply=q;
+            if(q.include){window.reviewPrefs=q.options;window.linked=true}
+            return 1;
+          }
           if(q.check)window.retryRequest=q;
           if(q.focusNote!==undefined)window.focusNote=q.focusNote;
           if(q.prefs)window.reviewPrefs=q.prefs;
           if(q.do==="reopen")window.reopened=q.remark;
           const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
-          return {technical:{blender:{scene:"Test",revision:3,objects:22,checked:17,total:1,partial:["dense-pair"],findings:[[0,"contour","Rear panel","",7]],section:{axis:"X",at:1.5,objects:["Panel","Tire"],a:[[-50,-20,50,20]],b:[[-30,30,30,-30]]}}},focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
+          return {linked:!!window.linked,technical:{blender:{scene:"Test",revision:3,objects:22,checked:17,total:1,partial:["dense-pair"],findings:[[0,"contour","Rear panel","",7]],section:{axis:"X",at:1.5,objects:["Panel","Tire"],a:[[-50,-20,50,20]],b:[[-30,30,30,-30]]}}},focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
             coverage:{stage:"v6",rev:24,expected:17,submitted:8,matching:8,described:8,missing:9},selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
             status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
             history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
@@ -85,6 +91,7 @@ async function check(browser) {
             ? {error:"Nyxos не может направить запрос к модели (HTTP 403)."}
             : {data:{route:"v3",content:[{type:"text",text:JSON.stringify({editor:"blender",mode:"create",skills:["blender-modeler"],production:{text:"Verify the aircraft profile before detailing. ".repeat(4),checks:"Compare silhouette against side and front references."},plan:{goal:"Самолёт",checks:"Проверить силуэт"}})}]}};
           if(q.op==="configure")window.configured=q;
+          if(localStorage.getItem("fakeOffline"))return {slots:{v2:"empty",v3:"empty",legacy:"empty"},backup:false,events:[],routes:{}};
           return {slots:{v2:"saved",v3:"session",legacy:"empty"},backup:!!window.configured?.backup,events:[],
             routes:{"claude-haiku-5-5":["v2"],"glm-5.3-flash":["v3"]}};
         }
@@ -103,18 +110,30 @@ async function check(browser) {
   await page.goto("http://studio.test/");
   await nav("Новая задача");
   const defaults = page.locator(".review-defaults");
-  await defaults.getByText(/этапы,? (?:и )?финал/).waitFor();
-  assert(await defaults.getByLabel("Автокритик",{exact:true}).isChecked());
-  await defaults.getByText(/Лимит .*0.10/).click();
+  const hint=page.locator(".rd-hint");
+  await hint.getByText(/Критик · авто · до .0.10/).waitFor();
+  await text.fill("Черновик для критика");
+  await hint.click();
+  assert.equal(await defaults.getByRole("button",{name:"Авто",exact:true}).getAttribute("aria-pressed"),"true");
   await defaults.getByRole("button",{name:/GLM/}).click();
-  await defaults.getByLabel("Бюджет на задачу").fill("0.05");
-  await defaults.getByLabel("Разрешить фото агента").check();
-  await defaults.getByLabel("Автокритик",{exact:true}).uncheck();
+  await defaults.getByLabel("Лимит на задачу").fill("11");
+  assert(await defaults.getByText("Сохранить",{exact:true}).isDisabled());
+  await defaults.getByLabel("Лимит на задачу").fill("0,05");
+  await defaults.getByText("Дополнительные параметры").click();
+  for(const name of ["Принимать референсы агента","Подбирать кадры из папки renders","Сравнивать версии","Передавать замечания агенту"])
+    assert(await defaults.getByLabel(name,{exact:true}).isChecked());
+  assert(!(await defaults.getByLabel("Разрешить платный повтор",{exact:true}).isChecked()));
+  await click("Выкл",defaults);
+  await click("Сохранить",defaults);
+  await click("К созданию задачи",defaults);
+  assert.equal(await text.inputValue(),"Черновик для критика");
   await page.reload();
   await nav("Новая задача");
-  assert(!(await defaults.getByLabel("Автокритик",{exact:true}).isChecked()));
-  await defaults.getByLabel("Автокритик",{exact:true}).check();
-  await defaults.getByText(/GLM.*этапы,? (?:и )?финал/).waitFor();
+  await hint.getByText(/Критик · выключен/).click();
+  await click("Авто",defaults);
+  await click("Сохранить",defaults);
+  await click("К созданию задачи",defaults);
+  await hint.getByText(/Критик · авто · до .0.05/).waitFor();
   await text.fill("Текст из буфера");
   await text.press("Control+a");
   await text.press("Control+c");
@@ -159,7 +178,7 @@ async function check(browser) {
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
   assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.15.zip"]);
-  assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true});
+  assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true,compare:true,mode:"auto",auto_send:true,retry_paid:false,cadence:"balanced",role:"Авто",level:"Обычный"});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender-unity"'));
@@ -269,23 +288,33 @@ async function check(browser) {
   await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();
   await page.locator('.cr-state[data-failed="true"]').waitFor();
   const local=page.locator(".qa-local").last();
+  assert.equal(await page.locator(".cr select, .cr .model-switch").count(),0);
+  assert(!(await local.locator(".qa-cut").isVisible()));
+  await page.getByRole("button",{name:"Настройки критика",exact:true}).click();
+  await defaults.getByText(/Критерии профиля/).click();
+  await defaults.getByLabel("Особые критерии").fill("Сравнить арки");
+  await click("Сохранить критерии",defaults);
+  await page.waitForFunction(()=>window.focusNote==="Сравнить арки");
+  await click("Сохранить и подключить задачу",defaults);
+  await page.waitForFunction(()=>window.lastApply?.include==="sample");
+  await click("К задаче",defaults);
+  await local.locator("summary").click();
   await local.getByText(/Самопересечение контура/).waitFor();
   const zoom=local.locator(".qa-cut");
   await zoom.click();
   assert.equal(await zoom.getAttribute("aria-pressed"),"true");
   assert(await local.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
+  await page.locator(".cr-fold>summary").filter({hasText:"Критерии и этапы"}).click();
   await page.getByText("Описано 8 из 17").waitFor();
+  await page.locator(".cr-fold>summary").filter({hasText:"Кадры и референсы"}).click();
   await page.getByRole("button",{name:/Проверить этап · 8/}).waitFor();
   await page.getByRole("button",{name:/Весь выбор · 24/}).waitFor();
-  await page.getByText(/Что проверяем ·/).click();
   await page.getByText("Посадка запаски",{exact:true}).waitFor();
-  await page.locator(".cr-priorities textarea").fill("Сравнить арки");
-  await click("Сохранить критерии");
-  await page.waitForFunction(()=>window.focusNote==="Сравнить арки");
+  await page.getByText(/Ваши критерии · Сравнить арки/).waitFor();
   await page.getByText(/Оригинала нет|Ждём фото от агента/).waitFor();
-  await click("Этапы и финал",page.locator(".cr-switch").last());
+
   await page.waitForFunction(()=>window.reviewPrefs?.cadence==="balanced");
-  await page.getByText(/Проверка новых кадров именованных/).waitFor();
+
   for(const width of [900,1280,1920]){
     await page.setViewportSize({width,height:740});
     assert(await page.locator(".cr").first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),"Critic overflow "+width);
@@ -350,6 +379,30 @@ async function check(browser) {
   await page.locator('html[data-theme="light"]').waitFor();
   await click("Обновления",page.locator(".pref-switch"));
   await page.locator(".studio-update").waitFor();
+  await page.evaluate(()=>{
+    localStorage.setItem("studio.critic.defaults.v1",JSON.stringify({enabled:false,references:false,budget:20000}));
+  });
+  await page.reload();
+  await nav("Новая задача");
+  await hint.getByText(/Критик · выключен/).click();
+  await click("Авто",defaults);
+  await defaults.getByText("Дополнительные параметры").click();
+  assert(!(await defaults.getByLabel("Принимать референсы агента",{exact:true}).isChecked()));
+  assert.equal(await defaults.getByLabel("Лимит на задачу").inputValue(),"0.02");
+  await page.evaluate(()=>window.rejectSave=true);
+  await click("Сохранить",defaults);
+  await defaults.getByRole("alert").filter({hasText:"Сохранение отменено"}).waitFor();
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("studio.critic.defaults.v1")).enabled),false);
+  await page.evaluate(()=>{
+    localStorage.removeItem("studio.critic.defaults.v1");
+    localStorage.setItem("fakeOffline","1");
+  });
+  await page.reload();
+  await nav("Новая задача");
+  await hint.getByText(/Критик · нужен ключ/).click();
+  assert(await defaults.getByText("Сохранить",{exact:true}).isDisabled());
+  await click("Выкл",defaults);
+  assert(await defaults.getByText("Сохранить",{exact:true}).isEnabled());
   await page.goto("http://web.test/");
   await page.setViewportSize({width:360,height:720});
   await text.fill("Тест");

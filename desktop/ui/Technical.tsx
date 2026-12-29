@@ -43,11 +43,11 @@ function Diagram({slice:s}:{slice:Slice}){
    <small>Красным отмечен участок контакта. Показаны ближайшие линии сечения.</small>
  </figure>
 }
-function Panel({name,s}:{name:string;s:Scan}){
+function Panel({name,s,compact}:{name:string;s:Scan;compact?:boolean}){
  const rows=s.findings??[], [show,expand]=useState(false);
  const urgent=rows.some(f=>f[0]===0);
  const title=s.stale?"Нужен новый замер":urgent?"Сначала проверьте P0":s.total?"Проверить контакты и связи":s.partial?.length?"Проверена часть сцены":"В проверенной области замечаний нет";
- return <details className="qa-box" open={urgent&&!s.stale}>
+ return <details className="qa-box" open={!compact&&urgent&&!s.stale}>
    <summary><b>{name==="unity"?"Unity":"Blender"} · {s.mode||"Геометрия"}</b> <span data-urgent={urgent&&!s.stale}>{title}</span></summary>
    <div className="qa-content">
     <small>{s.scene||"Без имени"} · {s.revision?"Версия "+s.revision:"Нет замера"}{s.ms!=null?" · "+s.ms+" мс":""}</small>
@@ -66,8 +66,8 @@ function Panel({name,s}:{name:string;s:Scan}){
    </div>
  </details>
 }
-export function TechnicalReview({scans}:{scans?:Technical}){
+export function TechnicalReview({scans,compact}:{scans?:Technical;compact?:boolean}){
  if(!scans || !Object.keys(scans).length)return null;
- return <div className="qa-local"><strong>Техническая проверка · локально</strong>
- {Object.entries(scans).map(([name,s])=><Panel key={name+"-"+s.revision} name={name} s={s}/>)}</div>
+ return <div className="qa-local">{!compact&&<strong>Техническая проверка · локально</strong>}
+ {Object.entries(scans).map(([name,s])=><Panel key={name+"-"+s.revision} name={name} s={s} compact={compact}/>)}</div>
 }

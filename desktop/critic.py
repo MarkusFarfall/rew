@@ -81,17 +81,100 @@ def exchange_root(db):
     return Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent / "exchange"
 
 
+def _save_preferences(db, name, raw, linked=False):
+    prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
+    if (
+        prefs["model"] not in (MODEL,GLM)
+        or prefs["cadence"] not in ("economy","balanced","strict")
+        or type(prefs["compare"]) is not bool
+        or type(prefs["discover"]) is not bool
+        or type(prefs["agent_refs"]) is not bool
+        or prefs["mode"] not in MODES
+        or prefs["role"] not in ROLES
+        or prefs["level"] not in LEVELS
+        or type(prefs["budget"]) is not int
+        or not 0 <= prefs["budget"] <= 10000000
+        or type(prefs["auto_send"]) is not bool or type(prefs["retry_paid"]) is not bool
+    ):
+        raise ValueError("Проверьте параметры")
+    if linked:
+        prefs["studio_defaults"] = True
+    db.execute(
+        "INSERT INTO critic_settings(task,prefs) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET prefs=excluded.prefs",
+        (name, json.dumps(prefs, ensure_ascii=False)),
+    )
+    if not prefs["discover"]:
+        db.execute("UPDATE critiques SET state='skip',note='Автоподбор кадров выключен' WHERE task=? AND state='pending' AND stage=?",(name,AUTO_STAGE))
+    if prefs["mode"]=="auto" and prefs["cadence"]!="strict":
+        db.execute("UPDATE critiques SET state='skip',note='Изменена частота проверок' WHERE task=? AND state='pending' AND (trigger_kind='image' OR (trigger_kind='mark' AND ?='economy'))",(name,prefs["cadence"]))
+    if prefs["mode"] != "auto":
+        db.execute(
+            "UPDATE critiques SET state='skip',note='Автопроверка отменена' WHERE task=? AND state='pending' "
+            "AND (?='off' OR trigger_kind!='manual')", (name, prefs["mode"])
+        )
+
+
+def _studio_preferences(options, routes):
+    model = options.get("model")
+    budget = options.get("budget", 100000)
+    mode = options.get("mode", "auto")
+    if (model not in (MODEL, GLM) or type(budget) is not int or not 1000 <= budget <= 10000000
+            or mode not in MODES):
+        raise ValueError("Проверьте модель, режим и лимит критика")
+    enabled = options.get("enabled") is True and bool(routes.get(model)) and mode != "off"
+    prefs = dict(DEFAULT, model=model, mode=mode if enabled else "off", budget=budget,
+                 cadence=options.get("cadence", "balanced"), discover=options.get("discover") is True,
+                 agent_refs=options.get("references") is True and enabled)
+    for key in ("compare", "auto_send", "retry_paid", "role", "level"):
+        if key in options:
+            prefs[key] = options[key]
+    if (prefs["cadence"] not in ("economy","balanced","strict") or prefs["role"] not in ROLES
+            or prefs["level"] not in LEVELS or any(type(prefs[k]) is not bool for k in ("compare","auto_send","retry_paid"))):
+        raise ValueError("Проверьте настройки критика")
+    return prefs
+
+
+def apply_defaults(path, options, routes, include=None):
+    """Only Studio can link a previous task. Never replay old frames or reset spent."""
+    prefs = _studio_preferences(options, routes)
+    if options.get("enabled") and options.get("mode") != "off" and prefs["mode"] == "off":
+        raise ValueError("Проверьте ключ для выбранной модели")
+    if not path.exists() and not include:
+        return 0
+    with connection(path) as db:
+        db.execute("BEGIN IMMEDIATE")
+        journal.ensure(db)
+        names = set()
+        legacy = []
+        for row in db.execute("SELECT task,prefs FROM critic_settings"):
+            try:
+                if json.loads(row["prefs"]).get("studio_defaults") is True:
+                    names.add(row["task"])
+                elif prefs["mode"]=="off" and row["task"]!=include:
+                    legacy.append(row["task"])
+            except (ValueError,AttributeError,TypeError):
+                continue
+        if include:
+            _latest(db,include)
+            names.add(include)
+        # Global stop also cancels older queues, without opting those tasks back in later.
+        for name in legacy:
+            old,_=config(db,name)
+            _save_preferences(db,name,dict(old,mode="off"))
+        for name in names:
+            _save_preferences(db,name,prefs,linked=True)
+        return len(names)
+
+
 def initialize_task(path, name, options, routes):
     """Studio-only defaults, never applied to a resumed task or supplied by the agent."""
     if not isinstance(options,dict):
         return False
-    model=options.get("model")
-    budget=options.get("budget",100000)
-    if model not in (MODEL,GLM) or type(budget) is not int or not 1000<=budget<=10000000:
+    try:
+        prefs = _studio_preferences(options, routes)
+    except ValueError:
         return False
-    auto=options.get("enabled") is True and bool(routes.get(model))
-    prefs=dict(DEFAULT,mode="auto" if auto else "off",model=model,budget=budget,
-               cadence="balanced",discover=options.get("discover") is True and auto,agent_refs=options.get("references") is True and auto)
+    prefs["studio_defaults"] = True
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
         journal.ensure(db)
@@ -100,7 +183,7 @@ def initialize_task(path, name, options, routes):
             return False
         added=db.execute("INSERT OR IGNORE INTO critic_settings(task,prefs) VALUES(?,?)",
                          (name,json.dumps(prefs,ensure_ascii=False)))
-        return bool(added.rowcount and auto)
+        return bool(added.rowcount and prefs["mode"] == "auto")
 
 
 def config(db, name):
@@ -1347,35 +1430,7 @@ def panel(path, q):
             db.execute("INSERT OR REPLACE INTO critic_focus(profile,note) VALUES(?,?)",(focus["profile"],note.strip()))
             focus=focus_data(db,data)
         if "prefs" in q:
-            raw = q["prefs"]
-            prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
-            if (
-                prefs["model"] not in (MODEL,GLM)
-                or prefs["cadence"] not in ("economy","balanced","strict")
-                or type(prefs["compare"]) is not bool
-                or type(prefs["discover"]) is not bool
-                or type(prefs["agent_refs"]) is not bool
-                or prefs["mode"] not in MODES
-                or prefs["role"] not in ROLES
-                or prefs["level"] not in LEVELS
-                or type(prefs["budget"]) is not int
-                or not 0 <= prefs["budget"] <= 10000000
-                or type(prefs["auto_send"]) is not bool or type(prefs["retry_paid"]) is not bool
-            ):
-                raise ValueError("Проверьте параметры")
-            db.execute(
-                "INSERT INTO critic_settings(task,prefs) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET prefs=excluded.prefs",
-                (name, json.dumps(prefs, ensure_ascii=False)),
-            )
-            if not prefs["discover"]:
-                db.execute("UPDATE critiques SET state='skip',note='Автоподбор кадров выключен' WHERE task=? AND state='pending' AND stage=?",(name,AUTO_STAGE))
-            if prefs["mode"]=="auto" and prefs["cadence"]!="strict":
-                db.execute("UPDATE critiques SET state='skip',note='Изменена частота проверок' WHERE task=? AND state='pending' AND (trigger_kind='image' OR (trigger_kind='mark' AND ?='economy'))",(name,prefs["cadence"]))
-            if prefs["mode"] != "auto":
-                db.execute(
-                    "UPDATE critiques SET state='skip',note='Автопроверка отменена' WHERE task=? AND state='pending' "
-                    "AND (?='off' OR trigger_kind!='manual')", (name, prefs["mode"])
-                )
+            _save_preferences(db, name, q["prefs"])
         if "add" in q:
             role = "reference" if q.get("role") == "reference" else "result"
             if not frames_store.register(db, exch, name, q["add"], role, restore=True):
@@ -1488,7 +1543,13 @@ def panel(path, q):
                     ideas=[i["text"] for i in (parsed or {}).get("new",[]) if i.get("severity")=="suggestion"],
                 )
             )
+        row = db.execute("SELECT prefs FROM critic_settings WHERE task=?", (name,)).fetchone()
+        try:
+            linked = bool(row and json.loads(row["prefs"]).get("studio_defaults") is True)
+        except (ValueError,AttributeError,TypeError):
+            linked = False
         return dict(
+            linked=linked,
             agentOriginals=list(data.get("critic_originals") or {}) if prefs["agent_refs"] else [],
             technical=data.get("technical",{}),
             quality=[c for c in data.get("quality_checks",[]) if c["state"]!="verified"],

@@ -13,7 +13,6 @@
 .cr h3,
 .cr-meta,
 .cr-actions,
-.cr-switch,
 .cr-view header,
 .cr-view main {
   display: flex;
@@ -65,54 +64,35 @@
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.cr-head,
-.cr-board {
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--border);
+.cr-board header > button:not(.primary){
+  background:none;border:none;color:var(--muted)
 }
-.cr-switch {
-  padding: 3px;
-  border-radius: 11px;
-  background: var(--bg);
-  gap: 2px;
-  border: 1px solid var(--border);
+.cr-board header > button[aria-pressed="true"]{background:var(--high);color:var(--accent)}
+.cr-board small + button{margin-left:auto}
+.cr .cr-head,.cr .cr-board{padding:0;border:0}
+.cr .cr-head{gap:10px}
+.cr .cr-state{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+  gap:13px;padding:15px 16px;background:var(--tint);border-radius:14px;
+  color:var(--accent);overflow-wrap:anywhere
 }
-.cr-switch button,
-.cr-board header > button:not(.primary) {
-  background: none;
-  border: none;
-  color: var(--muted);
-}
-.cr .cr-switch button[aria-pressed="true"],
-.cr-board header > button[aria-pressed="true"] {
-  background: var(--high);
-  color: var(--accent);
-  box-shadow: 0 1px 3px #0001;
-}
-.cr-budget,
-.cr-state span,
-.cr-board .primary,
-.cr-board small + button {
-  margin-left: auto;
-}
-.cr-state {
-  background: var(--tint);
-  padding: 10px 12px;
-  border-radius: 10px;
-  color: var(--accent);
-  font-size: 13px;
-}
-.cr-state[data-failed="true"] {
-  color: #ffbc72;
-  background: rgba(246, 164, 66, .09);
-}
-.cr-state i {
-  width: 7px;
-  height: 7px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.cr-config,
+.cr .cr-state>svg{width:22px;height:22px}
+.cr .cr-state[data-failed=true],.cr .cr-state[data-alert=true]{background:#eca94412;color:#f2b65d}
+:root[data-theme=light] .cr .cr-state:is([data-failed=true],[data-alert=true]){color:#834d04}
+.cr .cr-state small{display:block;color:var(--muted);margin-top:3px;font-size:12px}
+.cr .cr-state button{background:transparent;border-color:var(--border);padding:9px}
+.cr .cr-hint{color:var(--muted);font-size:13px}
+.cr .cr-verdict{line-height:1.6;overflow-wrap:anywhere}
+.cr .cr-link{justify-self:start}
+.cr .cr-list:not(:has(> *)){display:none}
+.cr .cr-fold{border-top:1px solid var(--border);margin-top:-6px;padding-top:5px}
+.cr .cr-fold>summary{font-size:14px;font-weight:600;color:inherit;padding:10px 0}
+.cr .cr-fold>summary span{font-size:12px;margin-left:8px;color:var(--muted);font-weight:400}
+.cr .cr-fold[open]>summary{margin-bottom:8px}
+.cr .cr-fold>small{display:block;margin-bottom:10px}
+.cr .qa-box>summary{padding:12px 14px}
+.cr .qa-box>summary::marker,.cr .cr-fold>summary::marker{color:var(--muted)}
+.cr .qa-box>summary b{color:inherit}
 .cr-issue,
 .cr-empty,
 .cr-resume {
@@ -120,36 +100,6 @@
   border-radius: 14px;
   padding: 14px;
   background: var(--panel);
-}
-.cr-config {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
-}
-.cr-config label {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13px;
-}
-.cr-config select,
-.cr-config input:not([type="checkbox"]) {
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-}
-.cr-config small,
-.cr-config .cr-check {
-  grid-column: 1/-1;
-}
-.cr-config .cr-check {
-  display: flex;
-  align-items: center;
-}
-.cr-check input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
 }
 .cr [role="alert"],
 .cr-issue[data-state="disputed"] strong {
@@ -367,10 +317,7 @@
   .cr-issue {
     flex-direction: column;
   }
-  .cr-budget,
-  .cr-state span {
-    margin-left: 0;
-  }
+
 }
 @media (prefers-reduced-motion: no-preference) {
   .cr-spin {
@@ -385,8 +332,7 @@
 
 .cr section,.cr header,.cr-view header{width:100%;margin:0;max-width:none;height:auto}
 .cr small{display:inline;letter-spacing:normal;text-transform:none;font-weight:400;margin:0}
-.cr .cr-budget{white-space:nowrap}
-.cr .cr-config small,.cr .cr-head>small,.cr-issue small{display:block;font-size:13px}
+.cr .cr-head>small,.cr-issue small{display:block;font-size:13px}
 .cr .cr-issue small{margin-top:4px}
 .cr .cr-tile em{pointer-events:none}
 .cr .cr-view main{margin:0;overflow:hidden;padding:8px}
@@ -414,7 +360,6 @@
 .cr-priorities[open] summary {margin-bottom:12px}
 .cr-priorities small,.cr-priorities p {display:block;line-height:1.5;margin:8px 0;color:var(--muted)}
 .cr-priorities ul {padding-inline-start:20px;line-height:1.55}
-.cr-priorities textarea {resize:vertical;font:inherit;background:var(--bg);color:inherit;border:1px solid var(--line);padding:10px;border-radius:9px}
 .cr-coverage progress {width:100%;height:7px;accent-color:var(--accent)}
 .cr-coverage button{justify-self:start;white-space:normal}
 .cr-objection {margin:8px 0!important}
@@ -424,4 +369,3 @@
 .binding-row label:first-child{flex:0 1 130px}
 .binding-row input{width:100%;min-width:0}
 .binding-row small{flex-basis:100%}
-.cr .cr-switch{flex-wrap:wrap}

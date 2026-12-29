@@ -1,7 +1,7 @@
 import { priority, TechnicalReview, type Technical } from "./Technical";
 import "./critic.css";
-import { ApiRoute, useRoute } from "../../src/ApiRoute";
-import { ModelSwitch } from "../../src/ModelSwitch";
+import { useRoute } from "../../src/ApiRoute";
+import type { CriticTarget } from "./CriticDefaults";
 import { models, type Model } from "../../src/nyx";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Check,
   Plus,
-  SlidersHorizontal,
+  Settings2,
+  CircleCheck,
+  CircleAlert,
   ScanEye,
   Images,
   Send,
@@ -80,6 +82,7 @@ type Review = {
 };
 type Focus = {profile:string;rule:string;note:string;workflow?:string};
 type Data = {
+  linked?:boolean;
   focus?: Focus;
   technical?:Technical;
   quality?:{id:string;state:string;target:string;evidence:string}[];
@@ -220,33 +223,25 @@ function Viewer({
   );
 }
 
-function ReviewFocus({focus,evidence,busy,save}:{focus:Focus;evidence:Data["evidence"];busy:boolean;save:(v:string)=>void}){
-  const [draft,setDraft]=useState(focus.note);
-  return <details className="cr-coverage cr-priorities">
-    <summary style={{cursor:"pointer"}}>Что проверяем · <b>{focus.profile}</b> {focus.note && "· Свои критерии"}</summary>
+function ReviewFocus({focus,evidence}:{focus:Focus;evidence:Data["evidence"]}){
+  return <div className="cr-coverage cr-priorities">
+    <b>{focus.profile}</b>
     <p>{focus.rule}</p>
     {focus.workflow && <p>{focus.workflow}</p>}
-    <label>На что обратить особое внимание
-      <textarea style={{display:"block",width:"100%",margin:"8px 0",minHeight:72}} maxLength={600}
-        placeholder="Например, сверить глубину посадки деталей и крепления с оригиналом"
-        value={draft} onChange={e=>setDraft(e.target.value)}/>
-    </label>
-    <small>Сохранится для профиля «{focus.profile}» в этой рабочей папке. При проверке текст получит Nyxos, при продолжении — агент. Без ссылок и секретов.</small>
-    <div className="cr-line">
-      <button disabled={busy||draft.trim()===focus.note} onClick={()=>save(draft.trim())}>Сохранить критерии</button>
-      {focus.note && <button disabled={busy} onClick={()=>save("")}>Забыть</button>}
-    </div>
+    {focus.note && <p>Ваши критерии · {focus.note}</p>}
     {([["features","Карта деталей"],["tests","Проверки агента"]] as const).map(([k,title])=>
       evidence?.[k]?.length?<div key={k}><b>{title}</b><ul>{evidence[k]?.map((v,i)=><li key={i}>{v}</li>)}</ul></div>:null)}
-  </details>
+  </div>
 }
 
 export function Critic({
+  settings,
   id,
   draft,
   connected,
 }: {
   id: string;
+  settings:(data:Omit<CriticTarget,"title">)=>void;
   draft: (s: string) => void;
   connected: boolean;
 }) {
@@ -254,7 +249,7 @@ export function Critic({
     [error, say] = useState(""),
     [offline, down] = useState(false),
     [busy, wait] = useState(false),
-    [settings, adjust] = useState(false),
+    [materials, showMaterials] = useState(false),
     [role, scope] = useState("result"),
     [zoom, view] = useState<Frame>(),
     [expanded, expand] = useState(false),
@@ -292,7 +287,7 @@ export function Critic({
           !document.querySelector("dialog[open]") &&
           payload.paths?.length
         )
-          drop(payload.paths);
+          {drop(payload.paths);showMaterials(true)}
       },
     );
     return () => {
@@ -333,7 +328,6 @@ export function Critic({
       wait(false);
     }
   }
-  const listRef=useRef<HTMLElement>(null)
   if (!state)
     return (
       <p>
@@ -343,7 +337,6 @@ export function Critic({
       </p>
     );
   const { prefs: p, status, remarks, history } = state;
-  const save = (delta: Partial<Pref>) => act({ prefs: { ...p, ...delta } });
   const off = p.mode === "off",
     ref = role === "reference",
     count = ref ? state.references : state.selected;
@@ -383,7 +376,7 @@ export function Critic({
           <div className="cr-meta">
             <strong>
               #{r.id} · {labels[r.state]}
-              {" · P"}{priority(r.severity)}{" · "}{({critical:"Критично",major:"Важно",minor:"Деталь",suggestion:"Идея"} as Record<string,string>)[r.severity || "major"]}
+              {" · "}{({critical:"Критично",major:"Важно",minor:"Деталь",suggestion:"Идея"} as Record<string,string>)[r.severity || "major"]}
             </strong>
             {open && (
               <span>
@@ -438,226 +431,75 @@ export function Critic({
       </article>
     );
   }
+  const staleScan=Object.values(state.technical||{}).some(v=>v.stale);
+  const urgent=Object.values(state.technical||{}).some(v=>v.pending?.length||(!v.stale&&v.findings?.some(f=>f[0]===0)));
+  const failed=!status.busy&&latest?.state==="error";
+  const blocked=offline||!hasKey||exhausted||off;
+  const headline=offline?"Нет связи со Studio":status.busy?status.text:off?"Визуальный критик выключен":
+    !hasKey?"Нужен ключ API":exhausted?"Лимит проверки исчерпан":failed?status.text:
+    urgent?"Есть критические замечания к сцене":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
+    staleScan?"Нужен свежий замер":p.mode==="manual"?"Ручная проверка":status.text;
+  const openSettings=()=>settings({id,focus:state.focus,linked:!!state.linked,mode:p.mode,budget:p.budget,model:p.model});
+  const checked=latest?.state==="pass"&&!urgent&&!staleScan&&!pending.length&&!status.new;
+  const Icon=status.busy?LoaderCircle:failed||urgent||pending.length?CircleAlert:checked?CircleCheck:ScanEye;
+  const showDetails=!!(state.focus||state.quality?.length||state.coverage);
   return (
     <div className="cr">
       <section className="cr-head">
-        <div className="cr-line">
-          <h2>
-            <ScanEye />
-            Критик
-          </h2>
-          <div className="cr-switch" aria-label="Режим критика">
-            {[
-              ["off", "Выкл"],
-              ["manual", "Вручную"],
-              ["auto", "Авто"],
-            ].map(([mode, name]) => (
-              <button
-                key={mode}
-                disabled={busy || (!hasKey && mode!=="off")}
-                aria-pressed={p.mode === mode}
-                onClick={() => save({ mode })}
-              >
-                {name}
-              </button>
-            ))}
+        <div className="cr-state" data-failed={failed} data-alert={urgent||!!pending.length||blocked&&!off}>
+          <Icon className={status.busy?"cr-spin":""}/>
+          <div role="status"><b>{headline}</b>
+            <small>{off?"Локальные замеры работают":(p.mode==="auto"?"Авто":"Вручную")+" · "+(models[p.model]?.title||"Nyxos")+" · "+money(state.spent)+" из "+money(p.budget)}</small>
           </div>
-          <button
-            className="cr-budget"
-            aria-label="Настройки критика"
-            title="Настройки критика"
-            aria-expanded={settings}
-            onClick={() => adjust(!settings)}
-          >
-            <span>
-              {money(state.spent)} <small>из {money(p.budget)}</small>
-            </span>
-            <SlidersHorizontal />
-          </button>
+          <button disabled={busy} title="Настройки критика" aria-label="Настройки критика" onClick={openSettings}><Settings2/></button>
         </div>
-        {p.mode==="auto" && <div className="cr-line">
-          <strong>Когда проверять</strong>
-          <div className="cr-switch" aria-label="Частота проверок">
-            {[["economy","Финал"],["balanced","Этапы и финал"],["strict","Все изменения"]].map(([cadence,label])=>
-              <button key={cadence} disabled={busy || status.busy} aria-pressed={(p.cadence||"strict")===cadence}
-                onClick={()=>save({cadence})}>{label}</button>)}
-          </div>
-        </div>}
-        <div className="cr-routing">
-            <div className="model-field">
-              Модель критика
-              <ModelSwitch label="Модель критика" value={p.model || "claude-haiku-5-5"}
-                disabled={busy || status.busy} onChange={model => save({model})} />
-            </div>
-          <ApiRoute model={p.model || "claude-haiku-5-5"}/>
-        </div>
-        {settings && (
-          <div className="cr-config">
-            <label>
-              <input type="checkbox" checked={!!p.compare} disabled={busy || status.busy}
-                onChange={e=>save({compare:e.target.checked})}/>
-              Сравнивать версии в Nyxos. Для v2_side.png автоматически добавится проверенный v1_side.png из той же задачи. Расход может вырасти.
-            </label>
-            <label>
-              Что оценивать
-              <select
-                value={p.role}
-                disabled={busy}
-                onChange={(e) => save({ role: e.target.value })}
-              >
-                {[
-                  "Авто",
-                  "Арт-директор",
-                  "Реализм",
-                  "Анимация",
-                  "Техническая проверка",
-                  "Геймдизайн",
-                  "Приёмка",
-                ].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Строгость
-              <select
-                value={p.level}
-                disabled={busy}
-                onChange={(e) => save({ level: e.target.value })}
-              >
-                {["Мягкий", "Обычный", "Строгий"].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Бюджет задачи, $
-              <input
-                key={p.budget}
-                type="number"
-                step="0.001"
-                min="0"
-                max="10"
-                defaultValue={p.budget / 1e6}
-                disabled={busy}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
-                onBlur={(e) => {
-                  const v = e.currentTarget.valueAsNumber;
-                  if (Math.round(v*1e6) === p.budget) return;
-                  if (v >= 0 && v <= 10)
-                    void save({ budget: Math.round(v * 1e6) });
-                  else {
-                    say("Укажите сумму от 0 до 10 долларов");
-                    e.currentTarget.value = String(p.budget / 1e6);
-                  }
-                }}
-              />
-            </label>
-            <label className="cr-check">
-              <input
-                type="checkbox"
-                checked={p.auto_send}
-                disabled={busy}
-                onChange={(e) => save({ auto_send: e.target.checked })}
-              />
-              Автоматически передавать новые замечания агенту
-            </label>
-            <label className="cr-check">
-              <input type="checkbox" checked={!!p.retry_paid} disabled={busy}
-                onChange={e=>save({retry_paid:e.target.checked})}/>
-              При таймауте или сбое шлюза разрешить один платный повтор через резервную модель
-            </label>
-            <small>Нужны оба ключа и включённый резерв в настройках API. Возможна оплата обеих попыток в пределах бюджета.</small>
+        {!off&&!blocked&&!status.busy&&!history.length&&!pending.length&&<p className="cr-hint">
+          {p.mode==="manual"?"Добавьте кадры и запустите проверку в материалах.":p.cadence==="economy"?"Studio проверит кадры при завершении задачи.":
+          "Проверка начнётся автоматически, когда агент передаст кадры."}</p>}
+        {!off&&!status.busy&&(!hasKey||exhausted)&&<button className="cr-link" onClick={openSettings}>
+          {!hasKey?"Настроить подключение":"Изменить лимит"}</button>}
+        {(error||offline||(!off&&status.error))&&<p role="alert">
+          {error||(offline?"Подключаемся снова…":status.error)}</p>}
+        {!off&&!status.busy&&canRetry&&latest&&<button className="cr-link" disabled={busy||blocked}
+          onClick={()=>act({check:true,retry:latest.id})}>
+          Повторить оставшиеся · {latest.retryNames?.length ?? latest.frames} · платно
+        </button>}
+        {latest?.summary&&<p className="cr-verdict">{(status.busy||!!status.new)&&<small>Прошлая проверка · </small>}{latest.summary}</p>}
+      </section>
+      <TechnicalReview scans={state.technical} compact/>
+      <section className="cr-list">
+        {!!pending.length && <h3>
+          Замечания <span>{pending.length}</span>
+        </h3>}
+        {pending.some(r=>r.released && !r.delivered) && (
+          <p className="cr-summary">Агент ещё не получил все замечания. Он заберёт их при следующем обращении. Если чат завершился, продолжите задачу в новом чате.</p>
+        )}
 
-            <small>
-              Расход включает резерв на незавершённые запросы. Итог зависит от
-              токенов. Если стоимость неизвестна, резерв остаётся.
-            </small>
+        {!!latest?.ideas?.length && <details className="cr-coverage cr-priorities">
+          <summary>По желанию · {latest.ideas.length}</summary>
+          <small>Эти советы не требуют исправления и не отправлены агенту как задачи.</small>
+          <ul>{latest.ideas.map((text,i)=><li key={i}>{text}</li>)}</ul>
+        </details>}
+        {pending.map(issue)}
+        {state.active && pending.length > 0 && idle !== null && idle >= 600 && (
+          <div className="cr-resume">
+            Больше 10 минут без активности. Если чат остановился, продолжите с
+            последней отметки.
+            <Resume id={id} ready={connected} />
           </div>
         )}
-        <small>
-          {models[p.model || "claude-haiku-5-5"].title} через Nyxos получает задачу, недавнюю переписку, замеры и сечение при наличии, кадры и
-          референсы из вложений задачи.{" "}
-          {off
-            ? "Сейчас ничего не отправляется."
-            : p.mode === "auto"
-              ? p.cadence==="economy" ? "Проверка при запросе на завершение. Превью и этапы без списаний."
-              : p.cadence==="balanced" ? "Проверка новых кадров именованных этапов и финала."
-              : "Проверка новых кадров на этапе или через минуту после последнего превью."
-              : "Отправка только по кнопке проверки."}
-        </small>
-        {!off && (
-          <div className="cr-line cr-state" data-failed={!status.busy && latest?.state === "error"}>
-            {status.busy ? <LoaderCircle className="cr-spin" /> : <i />}
-            <b>{status.text}</b>
-            {!!pending.length&&<button onClick={()=>listRef.current?.scrollIntoView({block:"start"})}>К замечаниям · {pending.length} ↓</button>}
-            <span>
-              {idle === null
-                ? ""
-                : idle < 60
-                  ? "Агент был на связи только что"
-                  : "Последняя активность · " +
-                    Math.floor(idle / 60) +
-                    " мин назад"}
-            </span>
-          </div>
-        )}
-        {!off && exhausted && (
-          <button onClick={() => adjust(true)}>
-            Бюджет исчерпан · Настроить
-          </button>
-        )}
-        {(error || offline || (!off && status.error)) && (
-          <p role="alert">
-            {error ||
-              (offline ? "Связь со Studio потеряна. Повторяем…" : status.error)}
-          </p>
-        )}
-        {!off && !status.busy && canRetry && latest && (
-          <button disabled={busy || !hasKey || exhausted || offline}
-            onClick={() => act({check: true, retry: latest.id})}>
-            Повторить оставшиеся · {latest.retryNames?.length ?? latest.frames} · платно
-          </button>
+        {!!resolved.length && (
+          <details>
+            <summary>Исправлено и снято · {resolved.length}</summary>
+            {resolved.map(issue)}
+          </details>
         )}
       </section>
-      {state.focus && !off && <ReviewFocus key={JSON.stringify([id,state.focus.profile,state.focus.note])}
-        focus={state.focus} evidence={state.evidence} busy={busy||offline}
-        save={focusNote=>act({focusNote,profile:state.focus?.profile})}/>}
-      <TechnicalReview scans={state.technical}/>
-      {!!state.quality?.length && <details className="cr-coverage cr-priorities" open>
-        <summary>Осталось проверить · {state.quality.length}</summary>
-        {state.quality.map(item=><div key={item.id}>
-          <b>{item.state==="blocked"?"Заблокировано":"В работе"} · {item.target}</b>
-          <p>{item.evidence}</p>
-        </div>)}
-      </details>}
-      {state.coverage && !off && <section className="cr-coverage">
-        <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
-        <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
-        {!!state.coverage.unmatched && <p role="status">Не удалось связать с оригиналом: {state.coverage.unmatched}. Проверьте имена кадров и доступность эталонов.</p>}
-        {state.coverage.focus && <p>{state.coverage.focus}</p>}
-        <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
-        <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>
-        {state.coverage.matching>0 && !narrow && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
-          onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
-      </section>}
-      {!off && state.focus && <div className="cr-coverage">
-        <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.discover}
-          onChange={e=>save({discover:e.target.checked})}/> Подхватывать кадры из renders этой задачи</label>
-        {p.discover && <small>{p.mode!=="auto" || p.cadence==="economy" ? "Кадры попадут в список без фоновой проверки." : p.cadence==="balanced" ? "Если агент пропустил этап, Studio проверит до 4 кадров один раз за версию после 90 с тишины или 2 мин потока. Нужны два разных вида и два вызова. После 8 вызовов достаточно одного вида." : "Новые серии до 4 кадров отправляются в Nyxos после паузы в пределах бюджета."}</small>}
-        <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.agent_refs}
-          onChange={e=>save({agent_refs:e.target.checked})}/> Принимать референсы агента</label>
-        <small>До 6 общедоступных изображений из отчёта агента отправятся в Nyxos с этапом агента. Вложения пользователя имеют приоритет. Расход может вырасти.</small>
-        {!!state.agentOriginals?.length && <details><summary>Предложено агентом · {state.agentOriginals.length}</summary>
+      <details className="cr-fold" open={materials} onToggle={e=>showMaterials(e.currentTarget.open)}>
+        <summary>Кадры и референсы <span>Кадров {state.selected} · образцов {state.references}</span></summary>
+        {!off&&!state.references&&!state.agentOriginals?.length&&state.focus&&<small>Оригинала нет. Добавьте референс для проверки сходства.</small>}
+        {!!state.agentOriginals?.length&&<details><summary>Референсы агента · {state.agentOriginals.length}</summary>
           <ul>{state.agentOriginals.map(n=><li key={n}>{n}</li>)}</ul></details>}
-      </div>}
-      {!off && !state.references && !state.agentOriginals?.length && state.focus && <div className="cr-line cr-coverage">
-        <span>{p.agent_refs ? "Ждём фото от агента или от вас. Пока сходство с оригиналом не проверено." : "Оригинала нет. Для проверки сходства разрешите передавать найденные агентом фото в Nyxos или выберите свои."}</span>
-        {!p.agent_refs && p.mode==="auto" && <button disabled={busy||status.busy||offline} onClick={()=>save({agent_refs:true})}>Разрешить до 6 фото за этап · расход может вырасти</button>}
-        <button onClick={()=>{scope("reference");expand(false)}}>Выбрать референсы</button>
-      </div>}
       <section className="cr-board">
         <header className="cr-line">
           {[
@@ -693,8 +535,10 @@ export function Critic({
               </button>
             )}
           />
+        </header>
+        {!off && <div className="cr-line">
           <button
-            className="primary"
+            title="Платная проверка в Nyxos"
             disabled={
               off ||
               busy ||
@@ -707,9 +551,9 @@ export function Critic({
             onClick={() => act(narrow ? {check:true,current:true,stageRev:state.coverage?.rev} : {check:true})}
           >
             <ScanEye />
-            {status.busy ? "Проверяю…" : narrow ? "Проверить этап · "+stageCount : "Проверить выбор · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
+            {status.busy ? "Проверяю…" : narrow ? "Проверить этап · "+stageCount : "Проверить выбор · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")} · платно
           </button>
-        </header>
+        </div>}
         {narrow && !off && <div className="cr-line">
           <small>По умолчанию проверяем {stageCount} кадров текущего этапа. В общем выборе могут быть старые версии.</small>
           <button disabled={busy||status.busy||offline||!hasKey||exhausted}
@@ -781,43 +625,30 @@ export function Critic({
           </>
         )}
       </section>
-      <section ref={listRef} className="cr-list">
-        <h3>
-          Замечания <span>{pending.length}</span>
-        </h3>
-        {pending.some(r=>r.released && !r.delivered) && (
-          <p className="cr-summary">Агент ещё не получил все замечания. Он заберёт их при следующем обращении. Если чат завершился, продолжите задачу в новом чате.</p>
-        )}
-        {latest?.summary && <p className="cr-summary">{latest.summary}</p>}
-        {!!latest?.ideas?.length && <details className="cr-coverage cr-priorities">
-          <summary>По желанию · {latest.ideas.length}</summary>
-          <small>Эти советы не требуют исправления и не отправлены агенту как задачи.</small>
-          <ul>{latest.ideas.map((text,i)=><li key={i}>{text}</li>)}</ul>
-        </details>}
-        {pending.map(issue)}
-        {!pending.length && (
-          <small>
-            {history.length
-              ? "Открытых замечаний нет."
-              : "После проверки здесь появятся замечания и способы их проверить."}
-          </small>
-        )}
-        {state.active && pending.length > 0 && idle !== null && idle >= 600 && (
-          <div className="cr-resume">
-            Больше 10 минут без активности. Если чат остановился, продолжите с
-            последней отметки.
-            <Resume id={id} ready={connected} />
-          </div>
-        )}
-        {!!resolved.length && (
-          <details>
-            <summary>Исправлено и снято · {resolved.length}</summary>
-            {resolved.map(issue)}
-          </details>
-        )}
-      </section>
+      </details>
+      {showDetails&&<details className="cr-fold">
+        <summary>Критерии и этапы {state.coverage&&<span>{state.coverage.described} из {state.coverage.expected}</span>}</summary>
+      {state.coverage && <section className="cr-coverage">
+        <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
+        <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
+        {!!state.coverage.unmatched && <p role="status">Не удалось связать с оригиналом: {state.coverage.unmatched}. Проверьте имена кадров и доступность эталонов.</p>}
+        {state.coverage.focus && <p>{state.coverage.focus}</p>}
+        <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
+        <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>
+        {!off && state.coverage.matching>0 && !narrow && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
+          onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
+      </section>}
+      {state.focus && <ReviewFocus focus={state.focus} evidence={state.evidence}/>}
+      {!!state.quality?.length && <details className="cr-coverage cr-priorities">
+        <summary>Осталось проверить · {state.quality.length}</summary>
+        {state.quality.map(item=><div key={item.id}>
+          <b>{item.state==="blocked"?"Заблокировано":"В работе"} · {item.target}</b>
+          <p>{item.evidence}</p>
+        </div>)}
+      </details>}
+      </details>}
       {!!history.length && (
-        <details>
+        <details className="cr-fold">
           <summary>История проверок · {history.length}</summary>
           {history.map((h) => (
             <details key={h.id}>

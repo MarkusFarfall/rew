@@ -66,6 +66,45 @@ class DefaultCriticTests(Base):
         self.assertEqual((prefs["model"],prefs["mode"],prefs["cadence"],prefs["budget"],prefs["agent_refs"]),
                          (critic.GLM,"auto","balanced",100000,True))
 
+    def test_global_preferences_preserve_spending_and_leave_legacy_alone(self):
+        import critic
+        options=dict(enabled=True,mode="auto",model=critic.MODEL,references=True,
+                     compare=True,discover=True,auto_send=True,retry_paid=False)
+        routes={critic.MODEL:["v2"]}
+        before=critic.panel(self.db,dict(id="room"))["prefs"]
+        for name in ("fresh1","fresh2"):
+            self.journal.dispatch(dict(op="prepare",id=name,spec=dict(history=True,mode="create",task="Rig")))
+            self.assertTrue(critic.initialize_task(self.db,name,options,routes))
+        with critic.connection(self.db) as db:
+            db.execute("UPDATE critic_settings SET spent=12000 WHERE task='fresh1'")
+        patch=dict(options,mode="manual",level="Строгий",role="Анимация",budget=40000)
+        self.assertEqual(critic.apply_defaults(self.db,patch,routes),2)
+        task=critic.panel(self.db,dict(id="fresh1"))
+        self.assertEqual(task["spent"],12000)
+        self.assertTrue(task["linked"])
+        for key in ("level","role","mode","budget","compare","auto_send","retry_paid","discover"):
+            self.assertEqual(task["prefs"][key],patch[key])
+        self.assertEqual(critic.panel(self.db,dict(id="room"))["prefs"],before)
+        self.assertEqual(critic.apply_defaults(self.db,patch,routes,"room"),3)
+        self.assertTrue(critic.panel(self.db,dict(id="room"))["linked"])
+        with self.assertRaises(ValueError):
+            critic.apply_defaults(self.db,options,{})
+        with self.assertRaises(ValueError):
+            critic.apply_defaults(self.db,dict(options,role="bad"),routes)
+        self.assertEqual(critic.panel(self.db,dict(id="fresh2"))["prefs"]["mode"],"manual")
+        critic.apply_defaults(self.db,dict(options,enabled=False,mode="off"),{})
+        self.assertEqual(critic.panel(self.db,dict(id="room"))["prefs"]["mode"],"off")
+
+    def test_linking_cancels_queued_checks(self):
+        import critic
+        self.mark(self.renders(1))
+        self.assertTrue(critic.panel(self.db,dict(id="room"))["status"]["busy"])
+        critic.apply_defaults(self.db,dict(model=critic.MODEL,mode="off",enabled=False),{})
+        critic.apply_defaults(self.db,dict(model=critic.MODEL,mode="auto",enabled=True),{critic.MODEL:["v2"]})
+        self.assertEqual(critic.panel(self.db,dict(id="room"))["prefs"]["mode"],"off")
+        self.assertFalse(critic.panel(self.db,dict(id="room"))["linked"])
+        self.assertFalse(critic.panel(self.db,dict(id="room"))["status"]["busy"])
+
     def test_no_key_or_disabled(self):
         import critic
         for i,(enabled,routes) in enumerate([(True,{}),(False,{critic.MODEL:["v2"]}),(True,{critic.GLM:["v3"]})]):

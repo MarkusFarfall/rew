@@ -655,6 +655,10 @@ def command(q):
     import services
     if action=="critic":
         import critic
+        if q.get("op") == "applyDefaults":
+            if legacy:
+                raise ValueError("Для настройки критика нужен встроенный мост")
+            return critic.apply_defaults(DB,q["options"],routes.status()["routes"],q.get("include"))
         if legacy or not DB.exists():raise ValueError("Нужна история Studio")
         return critic.panel(DB,q)
     if action=="companion":
