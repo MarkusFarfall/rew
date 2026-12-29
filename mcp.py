@@ -38,13 +38,14 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.17, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.18, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
   unity build MENU Assets/path.unity [Assets/path.prefab ...]   run once and check saved outputs
   unity inspect-objects OUT.jpg @filter.json  indexed object contact sheet
   unity tests EditMode|PlayMode [test names...] | unity test-result JOB
+  blender closeup NEW.png OBJECT [AZ EL ZOOM | --match PREVIOUS.png] [--xray]
   unity shots OUT.jpg CAMERA ...  render named active cameras into exchange
   unity run FILE.cs | unity wait-ready [SECONDS] | unity check
   blender run FILE.py [--prompt TEXT] | blender audit | project inspect
@@ -243,7 +244,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.17"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.18"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -482,14 +483,15 @@ def status(base: str, token: str, backend: str = "") -> None:
 
 def verify_connection(base: str, token: str) -> None:
     info = {}
-    for attempt in range(5):  # a fresh tunnel needs a few seconds for DNS
+    for delay in (2, 4, 8, 12, 15, 18, 0):  # DNS may cache NXDOMAIN for a minute
         try:
-            info = json.loads(http_get(f"{base}/health", token, timeout=15)[1])
+            info = json.loads(http_get(f"{base}/health", token, timeout=8)[1])
             break
         except (BridgeError, ValueError) as exc:
-            if attempt == 4 or getattr(exc, "status", 0) in (401, 403, 302):
-                sys.exit(f"HEALTH FAIL {base}: {exc}\nStart the bridge (START.bat) and paste the new line.")
-            time.sleep(3)
+            if not delay or getattr(exc, "status", 0) in (401, 403, 302):
+                sys.exit(f"HEALTH FAIL {base}: {exc}\nCheck the live Studio connection. Do not recreate an existing project in the sandbox.")
+            print(f"Waiting for bridge DNS/health, retry in {delay}s",file=sys.stderr,flush=True)
+            time.sleep(delay)
     if not isinstance(info, dict) or not re.fullmatch(r"(?:[6789]|10|11|12)(?:[.]\d+)*", str(info.get("version", ""))):
         raise BridgeError("Unsupported health response. Expected PC bridge 6.x through 12.x.")
     try:
@@ -972,6 +974,13 @@ def run(cmd: str, args: list[str]) -> None:
                 raise BridgeError("Check blender recover and blender jobs before retrying")
             return
 
+    if cmd=="blender" and args[:1]==["closeup"]:
+        import secrets,exchange,work,detail_view
+        if scope=="unity":raise BridgeError("Requires Blender")
+        root=work.request(base,token,dict(op="folder"),NoRedirect)
+        return detail_view.capture(args[1:],root,"detail-"+secrets.token_hex(8)+".png",ws.blender_code,
+            lambda name,path: exchange.resilient_transfer(base,token,["get",name,path],NoRedirect),
+            load_json(RUN_PATH,{}).get("id"))
     if cmd=="blender" and args[:1]==["review"]:
         import secrets,exchange,work,inspect_blender
         if scope=="unity" or len(args)!=2 or Path(args[1]).exists() or Path(args[1]).suffix.lower()!=".jpg":

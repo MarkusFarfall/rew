@@ -6,7 +6,7 @@ import secrets
 
 BLENDER = r"""
 def studio_recovery():
-    import bpy,time,shutil,os
+    import bpy,time,shutil,os,re
     from pathlib import Path
     root=Path(__ROOT__)
     if not root.is_absolute() or root.resolve()!=root or not root.is_dir():return "invalid project"
@@ -21,12 +21,22 @@ def studio_recovery():
     folder.mkdir(exist_ok=True)
     copies=list(folder.glob("auto-*.blend"))
     if any(p.is_symlink() or not p.is_file() for p in copies):return "unsafe file"
-    if len(copies)>=12 or sum(p.stat().st_size for p in copies)>=536870912:return "copy limit"
+    copies=sorted((p for p in copies if re.fullmatch(r"auto-(before|after)-[0-9a-f]{16}\.blend",p.name)),key=lambda p:p.stat().st_mtime_ns)
     if any(time.time()-p.stat().st_mtime<(10 if __BEFORE__ else 45) and ("-before-" if __BEFORE__ else "-after-") in p.name for p in copies):return "recent"
     dest=folder/__NAME__
     if dest.exists() or dest.is_symlink():return "occupied"
     if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(dest),copy=True,relative_remap=True,check_existing=False):return "save failed"
     if bpy.data.filepath!=str(src) or not dest.is_file() or dest.stat().st_size<64:return "verify manually"
+    # Retire only generated snapshots after verifying the replacement. Keep the original baseline.
+    total=sum(p.stat().st_size for p in copies)+dest.stat().st_size
+    count=len(copies)+1
+    for p in copies[1:]:
+        if count<=12 and total<=536870912:break
+        if p.is_symlink() or not p.is_file():continue
+        size=p.stat().st_size
+        p.unlink()
+        total-=size
+        count-=1
     return "copy "+str(dest)
 print("STUDIO_RECOVERY",studio_recovery())
 """
@@ -48,16 +58,29 @@ foreach(string d in new[]{parent,folder}){
  System.IO.Directory.CreateDirectory(d);
 }
 long bytes=0;
-var files=new System.IO.DirectoryInfo(folder).GetFiles("auto-*.unity");
+var files=System.Array.FindAll(new System.IO.DirectoryInfo(folder).GetFiles("auto-*.unity"),
+ f=>System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"^auto-(before|after)-[0-9a-f]{16}\.unity$"));
+System.Array.Sort(files,(a,b)=>a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
 foreach(var f in files){
  if(f.Name.Contains(__BEFORE__?"-before-":"-after-") && (System.DateTime.UtcNow-f.LastWriteTimeUtc).TotalSeconds<(__BEFORE__?10:45))return "STUDIO_RECOVERY recent";
  bytes+=f.Length;
 }
-if(files.Length>=12 || bytes>=536870912)return "STUDIO_RECOVERY copy limit";
+
 var dst=rel+"/"+__NAME__;
 var full=System.IO.Path.Combine(baseDir,dst);
 if(System.IO.File.Exists(full) || !UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene,dst,true) ||
    !System.IO.File.Exists(full) || new System.IO.FileInfo(full).Length<64)return "STUDIO_RECOVERY save failed";
+bytes+=new System.IO.FileInfo(full).Length;
+int count=files.Length+1;
+for(int i=1;i<files.Length && (count>12||bytes>536870912);i++){
+ var old=files[i];
+ if((old.Attributes & System.IO.FileAttributes.ReparsePoint)!=0)continue;
+ bytes-=old.Length;
+ old.Delete();
+ var sidecar=new System.IO.FileInfo(old.FullName+".meta");
+ if(sidecar.Exists && (sidecar.Attributes & System.IO.FileAttributes.ReparsePoint)==0)sidecar.Delete();
+ count--;
+}
 return "STUDIO_RECOVERY copy "+full;
 """
 
@@ -75,7 +98,7 @@ def mutation(editor,params):
     code=(params.get("arguments") or {}).get("code","")
     if not isinstance(code,str):return None
     if editor=="blender" and tool=="execute_blender_code":
-        if "STUDIO_QA " in code or "STUDIO_RECOVERY" in code or "job.update(state=" in code:return None
+        if "STUDIO_QA " in code or "STUDIO_RECOVERY" in code or "def studio_detail():" in code or "job.update(state=" in code:return None
         if re.search(r"\.(?:remove|user_clear|clear_geometry|batch_remove|delete|read_factory_settings|read_homefile|open_mainfile)\s*\(",code):return "destructive"
         if re.search(r"\b(?:drivers?_(?:add|remove)|keyframe_insert|from_pydata|primitive_\w+_add|link|unlink|new|transform|join|modifier_apply)\s*\(|\.(?:location|rotation_euler|scale|parent|data|matrix_world|co|vertices|materials|default_value|hide_render|position)\s*(?:\[[^]]+\])?\s*[+*/-]?=(?!=)",code):return "edit"
     if editor=="unity" and tool in ("execute_code","manage_gameobject","manage_components","manage_ui","manage_scene","manage_material"):

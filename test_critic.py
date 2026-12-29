@@ -82,7 +82,9 @@ class Base(unittest.TestCase):
         self.colors += 1
         path = self.root / "exchange" / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", size, (self.colors * 37 % 256, self.colors * 11 % 256, 90)).save(path, "PNG")
+        im=Image.new("RGB", size, (self.colors * 37 % 256, self.colors * 11 % 256, 90))
+        im.paste("white",(0,0,max(1,size[0]//2),max(1,size[1]//2)))
+        im.save(path, "PNG")
         return rel
 
     def renders(self, count, prefix="r"):

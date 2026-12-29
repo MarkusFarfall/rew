@@ -221,7 +221,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.17.zip"]);
+  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],require("node:fs").readdirSync(path.join(__dirname,"binaries","agent")).filter(name=>/^mcp-agent-v[\d.]+\.zip$/.test(name)));
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true,compare:true,mode:"auto",auto_send:true,retry_paid:false,cadence:"balanced",role:"Авто",level:"Обычный"});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");

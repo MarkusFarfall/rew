@@ -205,6 +205,8 @@ def sheets(exch, results, refs):
                 if not name:
                     raise ValueError("missing")
                 image, sha = _load(exch / name, (788, 472))
+                if min(image.size)<2 or all(lo==hi for lo,hi in image.getextrema()):
+                    raise ValueError("empty preview")
                 if row.get("sha") and sha != row["sha"]:
                     raise ValueError("Image changed since registration")
             except Exception:

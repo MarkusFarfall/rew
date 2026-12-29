@@ -1150,7 +1150,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             if state == "error" and cost:
                 note += ". Списание возможно. Резерв сохранён. Перед повтором проверьте расход в Nyxos."
             if skipped:
-                note = (note + " " if note else "") + "Не прочитаны: " + ", ".join(skipped)
+                note = (note + " " if note else "") + "Пропущены пустые, изменённые или недоступные кадры · " + ", ".join(skipped)
             db.execute(
                 "UPDATE critiques SET notified=0,state=?,answer=?,summary=?,note=?,cost=?,frames=?,review_model=?,elapsed_ms=? WHERE id=?",
                 (
@@ -1407,7 +1407,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             completed = index
             traces.append(f"{index}/{len(batches)} · {model}")
         if not used:
-            return finish("error","Не удалось прочитать кадры.")
+            return finish("error","Нет пригодных кадров. Проверьте размер, содержимое и доступность файлов.")
         phase = "Запись проверки в Studio"
         parsed = merge_reports(reports)
         if original_missing and parsed["verdict"]=="pass":

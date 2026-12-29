@@ -146,6 +146,24 @@ def checkpoint_time(db,name):
     return db.execute("SELECT max(ts) FROM revisions WHERE project=? AND (rev=1 OR json_extract(body,'$.last_update') IS NOT NULL AND json_extract(body,'$.last_update') IS NOT (SELECT json_extract(p.body,'$.last_update') FROM revisions p WHERE p.project=? AND p.rev=revisions.rev-1))",(name,name)).fetchone()[0]
 
 
+def recovery_summary(db,name):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='studio_events'").fetchone():return {}
+    out={}
+    for editor in ("blender","unity"):
+        rows=db.execute("""SELECT e.kind,e.outcome,e.filename,r.status,r.id FROM studio_events e
+          JOIN receipts r ON r.id=e.receipt JOIN runs u ON u.id=r.run
+          WHERE u.task=? AND e.editor=? ORDER BY r.id DESC LIMIT 100""",(name,editor)).fetchall()
+        if not rows:continue
+        copy=next((x for x in rows if x[2]),None)
+        edit=next((x for x in rows if x[0]!="snapshot"),None)
+        info=dict(last_event=rows[0][1] or rows[0][3],action="Verify the live scene before reopening or replaying. A recovery file is not a verified deliverable.")
+        if copy:info["copy"]=copy[2]
+        if edit:
+            info["last_edit_status"]=edit[3]
+            info["no_confirmed_copy_since_edit"]=not copy or edit[4]>copy[4]
+        out[editor]=info
+    return out
+
 def handoff(db,name):
     checkpoint=checkpoint_time(db,name) or 0
     messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
@@ -174,6 +192,8 @@ def handoff(db,name):
             memory["previous_coverage"]=critic.coverage(db,name,saved)
         remarks=critic.memory(db,name)
         if remarks:memory["critic"]=remarks
+    snapshots=recovery_summary(db,name)
+    if snapshots:memory["editor_recovery"]=snapshots
     source=json.loads(latest(db,name)["body"]).get("spec",{}).get("source")
     if source and isinstance(source,dict):
         previous=latest(db,source.get("id"),source.get("rev"))
@@ -463,6 +483,9 @@ def dispatch(db, name, q):
         if data.get("visual_set"):
             import critic
             result["coverage"]=critic.coverage(db,name,data)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
+            ids=[x[0] for x in db.execute("SELECT id FROM critic_remarks WHERE task=? AND state='open' AND delivered IS NOT NULL AND phase='' LIMIT 8",(name,))]
+            if ids:result["unresolved_remarks"]=dict(ids=ids,action="Report text alone leaves these open. For a disproved finding send critic_disputes [{id,reason,evidence}] with measurements. For changes send critic_progress with the detail frame. Otherwise leave open.")
         status=task_review.inspect(db,name,data)
         guidance=task_review.advice(status,op!="mark")
         remaining=[v["id"] for v in status["criteria"] if v.get("state")!="verified"]
@@ -503,6 +526,15 @@ def record(journal, run, backend, body):
         ).lastrowid
         db.execute("INSERT INTO diagnostics(receipt,request_bytes) VALUES(?,?)",(receipt,len(body)))
         qa_checks.record(db,receipt,backend,tool,msg.get("params",{}).get("arguments"))
+        if backend in ("unity","blender"):
+            import safety
+            params=msg.get("params") or {}
+            args=params.get("arguments") or {}
+            if isinstance(args,dict):
+                kind="snapshot" if "STUDIO_RECOVERY" in str(args.get("code","")) else safety.mutation(backend,params)
+                if kind:
+                    db.execute("CREATE TABLE IF NOT EXISTS studio_events(receipt INTEGER PRIMARY KEY,editor TEXT,kind TEXT,outcome TEXT,filename TEXT)")
+                    db.execute("INSERT INTO studio_events VALUES(?,?,?,'','')",(receipt,backend,kind))
         if backend=="babylon" and (tool not in {"get_active_scene","get_console_logs","get_scene_hierarchy","get_node","get_mesh_bounding_info"}):
             args=msg.get("params",{}).get("arguments") or {}
             subject=""
@@ -549,7 +581,13 @@ def settle(journal, receipt, raw, http, complete, reason=""):
             "UPDATE receipts SET status=?,ended=? WHERE id=?",
             (state, time.time_ns(), receipt),
         )
-        if state=="returned":qa_checks.settle(db,receipt,res)
+        if state=="returned":
+            qa_checks.settle(db,receipt,res)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='studio_events'").fetchone():
+                match=re.search(r"STUDIO_RECOVERY ([a-z ]{3,40})",str(res))
+                if match:
+                    leaf=re.search(r"auto-(?:before|after)-[a-f0-9]{16}\.(?:unity|blend)\b",str(res)) if match[1].strip()=="copy" else None
+                    db.execute("UPDATE studio_events SET outcome=?,filename=? WHERE receipt=? AND kind='snapshot'",(match[1].strip(),leaf[0] if leaf else "",receipt))
         db.execute("UPDATE diagnostics SET http=?,reason=? WHERE receipt=?",(http,reason,receipt))
 
 
@@ -629,10 +667,12 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         data = response["data"]
+        unresolved=response.get("unresolved_remarks")
         suggested=response.get("suggested_checks")
         guidance = response.get("checklist_review")
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if unresolved:response["unresolved_remarks"]=unresolved
         if data.get("technical"):
             response["technical"]=qa_checks.concise(data)
             response["technical_action"]="Local editor measurements. Check P0 (0) before cosmetics, verify P1 contacts before changing geometry. Partial/stale is not clearance. Recheck after corrections. Never loop on intentional contacts."
