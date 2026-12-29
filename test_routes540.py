@@ -75,6 +75,22 @@ class Routing(unittest.TestCase):
         self.assertIn('blender detail',changed["system"])
         self.assertEqual(json.loads(body["messages"][0]["content"])["output_contract"],schema)
 
+    def test_read_only_plan_and_conditional_edit_guidance(self):
+        for editor,mode in (("unity","audit"),("both","edit"),("blender","create"),("babylon","edit")):
+            schema='Return exactly one JSON object. {"plan":{"goal":""}}'
+            payload=dict(editor=editor,mode=mode,task="Сохрани задание",output_contract=schema,
+                         library=[["x",editor,"topic","method","unrelated test"]])
+            body=dict(system="Stage 2. play games. "+schema,messages=[dict(role="user",content=json.dumps(payload))])
+            changed=Routes._brief_request(body)
+            data=json.loads(changed["messages"][0]["content"])
+            self.assertEqual(data["task"],payload["task"])
+            self.assertEqual(data["library"][0][3],"method")
+            self.assertEqual("unrelated test" in data["library"][0],mode=="create")
+            self.assertEqual("static evidence only" in changed["system"],mode=="audit")
+            self.assertEqual("play games" in changed["system"],mode!="audit")
+            self.assertEqual("blender detail" in data["output_contract"],editor in ("blender","both"))
+            self.assertEqual("exact original sequence" in data["output_contract"],editor in ("babylon","both"))
+
     def test_migration(self):
         self.slots["legacy"]="mock-test-key-v2"
         self.routes.verify(dict(slot="legacy"))

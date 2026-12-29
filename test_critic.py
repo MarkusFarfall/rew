@@ -283,6 +283,20 @@ class Checks(Base):
         merged=critic.merge_reports([(0,part),(8,second)])
         self.assertEqual(merged["old"],[dict(id=42,status="fixed",frame=10)])
 
+    def test_summary_keeps_all_groups_and_stable_numbers(self):
+        part=dict(verdict="fix",summary="На кадре 6 пропала кнопка. "+"другое "*80,
+            views={"6":"Кадр 6 · слот 6 · R6"},frame_count=8,old=[],
+            new=[dict(frame=6,text="Сбой на кадре 6",check="Frame 6")])
+        merged=critic.merge_reports([(0,part),(8,part),(16,part)])
+        self.assertLessEqual(len(merged["summary"]),500)
+        for n in (6,14,22):
+            self.assertIn(f"№ {n}",merged["summary"])
+            self.assertIn(f"На кадре {n}",merged["summary"])
+            self.assertEqual(merged["views"][str(n)],f"Кадр {n} · слот 6 · R6")
+        self.assertEqual([item["frame"] for item in merged["new"]],[6,14,22])
+        self.assertEqual(merged["new"][1]["check"],"Frame 14")
+        self.assertNotIn("frame_count",critic.merge_reports([(0,part)]))
+
     def test_optional_framing_is_not_a_repair(self):
         self.mark(self.renders(1))
         self.check(Mock(return_value=reply("fix","Дефектов нет",new=[dict(remark(),severity="suggestion")])))

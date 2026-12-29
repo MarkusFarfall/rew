@@ -101,13 +101,15 @@ def inspect_detail():
     span=extent.length
     if not math.isfinite(span) or span<1e-7:
         raise ValueError("No measurable surface")
+    # Small lettering needs a deeper local cut to include raised hardware.
+    margin=1.5 if source.type=="FONT" else .23
     nearby=[]
     for obj in ctx.scene.objects:
         if obj.type not in {"MESH","FONT","CURVE","SURFACE"} or obj==source or not obj.visible_get():
             continue
         a,b=bounds(obj.evaluated_get(graph))
         d=Vector([max(0,a[k]-hi[k],lo[k]-b[k]) for k in range(3)]).length
-        if d<span*.23: nearby.append((d,(a+b-2*center).length,obj))
+        if d<span*margin: nearby.append((d,(a+b-2*center).length,obj))
     nearby.sort(key=lambda item:(item[0]>span*.01,item[2].type!="FONT",item[0],item[1]))
     vertices=[]; triangles=[]; parts=[]; hits=[]; skipped=[]; colors=[]
     focus=None; crossings=[]
@@ -137,7 +139,7 @@ def inspect_detail():
                 if not math.isfinite(span) or span<1e-7: raise ValueError("No surface")
             else:
                 gap=max(max(min(p[k] for p in points),-max(p[k] for p in points))-.5*extent[k] for k in range(3))
-                if gap>span*.23:continue
+                if gap>span*margin:continue
                 dist=max(0,gap)
             faces=[tuple(f.vertices) for f in mesh.loop_triangles]
             if obj==source:
@@ -189,12 +191,14 @@ def inspect_detail():
         side=up.cross(n).normalized()
         pitch=max(sum(abs(side[k])*extent[k] for k in range(3))/w,
                   sum(abs(up[k])*extent[k] for k in range(3))/h,span*.35/w)*1.23
-        depth=.5*sum(abs(n[k])*extent[k] for k in range(3))+span*.23
+        depth=.5*sum(abs(n[k])*extent[k] for k in range(3))+span*margin
         origin=n*depth+up*pitch*(h-1)/2-side*pitch*(w-1)/2
         dx=side*pitch
         dy=up*pitch
         pixels=[]
         cast=tree.ray_cast
+        cast_target=focus.ray_cast
+        occluders={}
         direction=-n
         visible=0
         for y in range(h):
@@ -205,19 +209,24 @@ def inspect_detail():
                 if i is None: row.extend((22,27,35))
                 else:
                     if parts[i]==TARGET:visible+=1
+                    elif cast_target(pt,direction,depth*2)[2] is not None:
+                        # A nearer surface can hide text without intersecting it.
+                        obj=parts[i]
+                        occluders[obj]=occluders.get(obj,0)+1
                     k=.44+.56*abs(face.dot(n))
                     row.extend(int(k*v) for v in colors[i])
                 pt+=dx
             pixels.append(row)
-        return pixels,visible
-    a,first=shot(normal)
-    b,second=shot((normal*.42+right*.9075).normalized())
+        return pixels,visible,dict(projected=visible+sum(occluders.values()),visible=visible,
+            blocked_by=sorted(occluders.items(),key=lambda v:-v[1])[:8])
+    a,first,straight=shot(normal)
+    b,second,angled=shot((normal*.42+right*.9075).normalized())
     raw=b"".join(b"\0"+x+bytes((9,12,16))*4+y for x,y in zip(a,b))
     def chunk(tag,data):
         return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
     png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w*2+4,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw,3))+chunk(b"IEND",b"")
     hits.sort(key=lambda p:-p[1])
-    report=dict(target=TARGET,axis=("+" if sign>0 else "-")+"xyz"[axis],target_pixels=[first,second],
+    report=dict(target=TARGET,axis=("+" if sign>0 else "-")+"xyz"[axis],target_pixels=[first,second],projection=[straight,angled],
         crossing_candidates=crossings[:24],surface_contacts=hits[:22],contacts_total=len(hits),unchecked=len(skipped)+max(0,len(nearby)-96),
         examples_skipped=skipped[:6],file="renders/"+LABEL+".png",
         note="Technical cutaway: amber target, synthetic colors, face and angled view. Depth clipped to local area. Triangle contacts include intentional joints. Not a material or clearance test.")
@@ -254,8 +263,14 @@ def add_report(progress,reply,remote):
             if not isinstance(found,list) or not all(isinstance(n,str) for n in found):continue
             note="Triangle crossing candidates: "+(", ".join(found[:9]) or "none in checked subset")
             note+=". Unchecked neighbors: "+str(int(data["unchecked"]))
+            tests=[dict(view=remote,test="Local geometry "+str(data["target"])[:48],actual=note[:175])]
+            for angle,projection in zip(("direct","angled"),data.get("projection") or []):
+                if not isinstance(projection,dict) or not projection.get("blocked_by"):continue
+                blockers=", ".join(str(n)[:44]+" "+str(int(c)) for n,c in projection["blocked_by"][:3])
+                msg=f"{int(projection['visible'])}/{int(projection['projected'])} px visible. In front: {blockers}"
+                tests.append(dict(view=remote,test="Projection "+angle,actual=msg[:145]))
             review=progress.setdefault("checkpoints",{}).setdefault("review",{})
-            review["tests"]=[dict(view=remote,test="Local geometry "+str(data["target"])[:48],actual=note[:175])]+list(review.get("tests") or [])[:11]
+            review["tests"]=(tests+list(review.get("tests") or []))[:12]
             return True
         except (ValueError,KeyError,AttributeError,TypeError):
             continue

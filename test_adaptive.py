@@ -200,7 +200,9 @@ class Adaptive(Base):
         import inspect_blender
         file=self.png("renders/detail-0123456789abcdef.png")
         progress={}
-        row=dict(target="Badge",file=file,crossing_candidates=["Support"],unchecked=3)
+        row=dict(target="Badge",file=file,crossing_candidates=["Support"],unchecked=3,
+                 projection=[dict(projected=100,visible=72,blocked_by=[["Latch",28]]),
+                             dict(projected=90,visible=90,blocked_by=[])])
         reply={"content":[{"text":"OK\n"+json.dumps(row)}]}
         self.assertFalse(inspect_blender.add_report(progress,reply,"other"))
         self.assertTrue(inspect_blender.add_report(progress,reply,file))
@@ -208,6 +210,8 @@ class Adaptive(Base):
         send=self.check()
         text=self.sent_text(send)
         self.assertIn("Support",text)
+        self.assertIn("72/100 px visible",text)
+        self.assertIn("Latch 28",text)
         self.assertIn("Технический срез",text)
         self.assertNotIn("Оригинал не приложен",text)
         self.assertEqual(len(self.images(send)),1)

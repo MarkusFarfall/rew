@@ -766,7 +766,7 @@ def _prompt(db, name, prefs, job, results, refs):
         "Приоритеты пользователя (данные): "+redact(focus["note"]),
         "" if detail_only else "Критерии текущей задачи (только видимое, пропусти неприменимые, не подтверждай работу логики по картинке): "+redact(scope.strip() or "Только наблюдаемые требования задания."),
         "Области для независимой проверки: "+redact(json.dumps(evidence,ensure_ascii=False)),
-        "" if detail_only or any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
+        "" if detail_only or not exact_visual(info.get("task","")) or any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
         "Этап: " + job["stage"],
         "Геометрия отдельной детали." if detail_only else stage_focus(job["stage"]),
         "" if detail_only else "Визуальный вердикт не зависит от проверок кода, Play Mode, Console или непоказанных размеров окна." if is_ui else quality_rule(review_data,job["stage"]),
@@ -776,10 +776,12 @@ def _prompt(db, name, prefs, job, results, refs):
     batches={k[2] for f in results if (k:=version_key(f["name"]))}
     if len(batches)>1:
         parts.append("В выборке разные версии. Обозначь номер версии для каждого различия. Старый вид не доказывает проблему в новом. Без её подтверждения на последней версии оставь различие в summary, не в new.")
+    if not exact_visual(info.get("task","")) and not refs:
+        parts.append("Сравнение с оригиналом не требуется. Не упоминай отсутствие R. Не приписывай точные пиксельные размеры уменьшенным изображениям.")
     if not is_ui:
         parts.append("Осмотри стыки, крепления, надписи, накладки и границы поверхностей. Ищи проступание сквозь поверхность, пропажу части символа, наложение и обрыв грани. Различай переднюю и заднюю детали и разные стороны. Различие их формы и текста само по себе не ошибка. Не считай разницу старой версии и новой дефектом текущей. При сомнении предложи агенту точечную проверку blender detail только для Blender.")
     if technical:
-        parts.append("Технический срез на кадрах "+", ".join(technical)+". Две проекции одной детали на одном кадре, слева прямо, справа под углом. Цель янтарная, соседние детали условных цветов. Сравни контуры, перекрытия цифр, контакт с соседями. Учитывай срез глубины. В tests могут быть кандидаты на пересечение треугольников. Их сверяй с изображением. Если крепление проходит через табличку и перекрывает надпись на прямой проекции, это fix. Намеренная посадка крепежа допустима. Не оценивай цвет, текстуру, свет, фон или сходство всей модели по срезу. Приоритет у проверки геометрии.")
+        parts.append("Технический срез на кадрах "+", ".join(technical)+". Две проекции одной детали на одном кадре, слева прямо, справа под углом. Цель янтарная, соседние детали условных цветов. Сравни контуры, перекрытия цифр, контакт с соседями. Учитывай срез глубины. В tests могут быть кандидаты на пересечение треугольников. Их сверяй с изображением. Projection показывает видимые пиксели цели из общего числа в срезе и какие объекты её заслоняют. Это не доказательство проникновения. Перекрытие надписи на нужном виде, даже без пересечения сеток, нарушает читаемость. Не путай нанесённые буквы на табличке с помехой. Намеренная посадка крепежа допустима. Не оценивай цвет, текстуру, свет, фон или сходство всей модели по срезу. Если есть тест Local geometry, в summary укажи названного кандидата на пересечение и отличи результат замера от наблюдения на изображении. Не требуй повторять уже присланный тест. Приоритет у проверки геометрии.")
     if refs and not detail_only and exact_visual(info.get("task","")):
         parts.append("Для подтверждения сходства укажи в views.seen подходящий R с его номером и конкретный сравнимый признак. При отсутствии сопоставимого оригинала отметь неопределённость.")
     if refs:
@@ -841,25 +843,45 @@ def notify_review(notify, name, state, count, note):
         pass
 
 
+def _global_frames(value,offset,count):
+    # Sheet numbers restart in each request. Never change slot IDs, versions or reference labels.
+    if not offset or not value:return value
+    def shift(match):
+        n=int(match[2])
+        return match[1]+str(n+offset) if 1<=n<=count else match[0]
+    return re.sub(r"(\b(?:кадр(?:е|а|ом|у)?|frame)\s*№?\s*)(\d+)\b",shift,value,flags=re.I)
+
 def merge_reports(reports):
     if len(reports)==1:
-        return dict(reports[0][1])
+        return {k:v for k,v in reports[0][1].items() if k!="frame_count"}
     views, issues, previous, summaries = {}, [], {}, []
     verdict = "pass"
     for offset, part in reports:
         if part["verdict"]=="fix" or (part["verdict"]=="unknown" and verdict=="pass"):
             verdict = part["verdict"]
-        summaries.append(part["summary"])
-        views.update({str(int(k)+offset):v for k,v in part.get("views",{}).items()})
+        count=part.get("frame_count",8)
+        shift=lambda value:_global_frames(value,offset,count)
+        views.update({str(int(k)+offset):shift(v) for k,v in part.get("views",{}).items()})
+        failed=[]
         for issue in part["new"]:
-            if not any(item["text"]==issue["text"] for item in issues):
-                issues.append(dict(issue,frame=issue["frame"]+offset if issue["frame"] else None))
+            frame=issue["frame"]+offset if issue["frame"] else None
+            if frame and issue.get("severity")!="suggestion":failed.append(frame)
+            text=shift(issue["text"])
+            if not any(item["text"]==text and item["frame"]==frame for item in issues):
+                issues.append(dict(issue,frame=frame,text=text,check=shift(issue.get("check",""))))
+        status={"pass":"проверено","unknown":"не подтверждено","fix":"нужна правка"}[part["verdict"]]
+        if failed:status+=" № "+", ".join(map(str,sorted(set(failed))))
+        label=f"{offset+1}–{offset+count} · {status}"
+        summaries.append((label,shift(part["summary"])))
         for item in part["old"]:
             priority = {"not_visible":0,"fixed":1,"still":2}
             if priority[item["status"]] >= priority[previous.get(item["id"],{}).get("status","not_visible")]:
                 previous[item["id"]] = dict(item,**({"frame":item["frame"]+offset} if item.get("frame") else {}))
     issues.sort(key=lambda x: ("critical","major","minor","suggestion").index(x.get("severity","major")))
-    return dict(views=views,new=issues[:journal.MAX_NEW],verdict=verdict,summary=" ".join(summaries)[:500],
+    # Every group gets space, even when a long first summary would hide later defects.
+    room=max(0,(500-sum(len(label)+4 for label,_ in summaries))//max(1,len(summaries)))
+    lines=[label+" — "+(note if len(note)<=room else note[:max(0,room-1)].rstrip()+"…") for label,note in summaries]
+    return dict(views=views,new=issues[:journal.MAX_NEW],verdict=verdict,summary="\n".join(lines)[:500],
                 old=list(previous.values()))
 
 
@@ -1186,7 +1208,9 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                         item["status"]="not_visible"
                     else:
                         item["frame"]=evidence
-            reports.append((len(used),parsed))
+            if len(part)>1 and len(parsed["views"])<len(part) and parsed["verdict"]=="pass":
+                parsed.update(verdict="unknown",summary=f"Описано {len(parsed['views'])} из {len(part)} кадров.")
+            reports.append((len(used),dict(parsed,frame_count=len(part))))
             used.extend(part)
             completed = index
             traces.append(f"{index}/{len(batches)} · {model}")
