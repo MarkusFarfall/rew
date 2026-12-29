@@ -3,7 +3,7 @@ import "./technical.css";
 
 type Finding=[number,string,string,string,number];
 type Slice={axis:string;at:number;objects:string[];a:number[][];b:number[][]};
-type Scan={revision?:number;scene?:string;mode?:string;checked?:number;objects?:number;ms?:number;total?:number;partial?:string[];
+type Scan={resources?:{external:number;duplicates:number;loaded:number;unloaded:number;decoded_mib:number;limited:number};revision?:number;scene?:string;mode?:string;checked?:number;objects?:number;ms?:number;total?:number;partial?:string[];
  review?:{index:number;prior?:boolean;addressed:boolean;id:string}[];review_count?:number;delta?:{added:number;repeated:number;absent:number};
  stale?:boolean;findings?:Finding[];pending?:Finding[];section?:Slice;previous?:{total:number;revision:number;partial:boolean}};
 export type Technical=Record<string,Scan>;
@@ -61,6 +61,11 @@ function Panel({name,s,compact}:{name:string;s:Scan;compact?:boolean}){
  return <details className="qa-box" open={!compact&&urgent&&!s.stale}>
    <summary><b>{name==="unity"?"Unity":"Blender"} · {s.mode||"Геометрия"}</b> <span data-urgent={urgent&&!s.stale}>{title}</span></summary>
    <div className="qa-content">
+    {s.resources && s.resources.external>0 && <div>
+      <b>Внешние изображения · {s.resources.external}{s.resources.limited ? "+" : ""}</b>
+      <p>Загружено {s.resources.loaded} · буферы ≈ {s.resources.decoded_mib} МиБ · повторов {s.resources.duplicates}</p>
+      <small>Оценка по загруженным пикселям. Повторы определены по пути и настройкам цвета и альфа-канала. Перед объединением проверьте материалы.</small>
+    </div>}
     <small>{s.scene||"Без имени"} · {s.revision?"Версия "+s.revision:"Нет замера"}{s.ms!=null?" · "+s.ms+" мс":""}</small>
     {s.revision && <div className="qa-counts"><span><b>{s.objects}</b> объектов</span><span><b>{s.checked}</b> пар</span>
      <span><b>{s.previous?s.previous.total+" → ":""}{s.total}</b> сигналов</span></div>}

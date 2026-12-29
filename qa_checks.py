@@ -44,6 +44,8 @@ def parse(response):
         return n
     out={k:number(raw[k]) for k in ("objects","checked","ms","total")}
     out.update(scene=clean(raw["scene"]),mode=clean(raw.get("mode","")),partial=[clean(v) for v in raw["partial"][:12]],findings=[])
+    if isinstance(raw.get("resources"),dict):
+        out["resources"]={k:number(raw["resources"][k]) for k in ("external","duplicates","loaded","unloaded","decoded_mib","limited") if k in raw["resources"]}
     for pr,kind,a,b,n in raw['findings'][:36]:
         if number(pr)>3:raise ValueError()
         out["findings"].append([pr,clean(kind),clean(a),clean(b),number(n)])
@@ -230,6 +232,10 @@ def concise(data):
         brief={k:r[k] for k in ("revision","scene","mode","objects","checked","total","stale","partial","previous","high_complete","review_count","delta","focus") if k in r}
         rows=ranked(data,editor,r)
         brief["inspect"]=rows[:8]
+        if r.get("resources"):
+            brief["resources"]=r["resources"]
+            if r["resources"].get("duplicates"):
+                brief["resource_note"]="Repeated external image paths and settings. Decoded MiB estimates loaded pixel buffers only. Inspect users and variants before merging. Never purge blindly."
         decals=[(f[2],f[4]) for f in rows if f[1]=="small-decal"]
         if decals:brief["texture_short_side_px"]=decals[:4]
         brief["method"]=METHODS[focus(data,editor)]

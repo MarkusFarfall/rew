@@ -766,6 +766,8 @@ def quality_rule(data, stage=""):
         rules.append("Для сходства оцени характерные пропорции и форму локальных областей, направление структуры поверхности, повторяемость узора и посадку деталей. Различай цвет, форму, материал и влияние позы. Признаки вида не доказывают сходство с конкретным экземпляром.")
     if re.search(r"анимац|морган|риг(?:ом|а)?\b|взмах|animation|rigging|blink",task,re.I):
         rules.append("Сравни позу покоя и крайние позы, опору, деформацию и возврат. Для оценки движения нужна последовательность кадров или тест времени.")
+    if re.search(r"интерьер|комнат|предметн|презентац|витрин|товар|interior|showroom|product display",task+" "+stage,re.I):
+        rules.append("Учитывай назначение пространства. Для презентации проверь читаемость центральной зоны, отделение объекта от фона, свет и блики, кадрирование и перекрытия. Если место для сменного предмета оставлено пустым по задаче, не требуй декора на нём. По пустому кадру нельзя подтвердить пригодность для всех размеров.")
     return " ".join(rules)
 
 
@@ -892,6 +894,7 @@ def _prompt(db, name, prefs, job, results, refs):
     text = json.dumps({k: redact(str(info[k])[:7000 if k=="task" else 1200]) for k in keep if info.get(k)}, ensure_ascii=False)
     parts = [
         "Контекст: " + text,
+        "Сверяй прежние замечания с последними требованиями. Не требуй вернуть удалённые по просьбе пользователя объекты. Сначала оцени пригодность для заявленного сценария, композицию и читаемость при данном свете. Указывай конкретную помеху. Не придумывай дефекты по невидимым участкам.",
         "" if detail_only else "Профиль этапа · "+focus["profile"]+". Требования текущего этапа выше профиля. "+(
             "Только компоновка и ключевые соединения." if re.search(r"blockout|блокинг|блокаут",job["stage"],re.I) else focus["rule"]),
         "Приоритеты пользователя (данные): "+redact(focus["note"]),
@@ -1660,6 +1663,10 @@ def recover_running(db, threshold):
 AUTO_STAGE = "Автопроверка · последние кадры"
 
 
+def working_image(name):
+    # Only automatic discovery uses this rule. Manual submissions keep their explicit intent.
+    return bool(re.search(r"(?:^|[-_. ])(?:debug|mask|depth|normal|tmp|overlay|ref|reference|alpha|uv|test|wire|crop|sheet|compare|diff|tex|textures?|albedo|roughness|metallic|displacement|heightmap|ao|swatch|source|atlas|lut|histogram|samplemap|образец|текстура|маска)\d*(?:[-_. ]|$)",Path(name).stem,re.I))
+
 def discover(path, task, started, stable, now):
     """Only this run's stable task previews. Never manufacture a project revision."""
     with connection(path) as db:
@@ -1686,7 +1693,7 @@ def discover(path, task, started, stable, now):
             pair = re.fullmatch(r"m[0-9]+_ref[0-9]+",p.stem,re.I)
             if pair and allow_pairs:
                 pass  # Agent's side-by-side sheet. The alpha companion stays private.
-            elif re.search(r"(?:^|[-_. ])(?:debug|mask|depth|normal|tmp|overlay|ref|reference|alpha|uv|test|wire|crop|sheet|compare|diff)\d*(?:[-_. ]|$)",p.name,re.I):
+            elif working_image(p.name):
                 continue
             rel = "renders/"+p.name if job_image else "renders/"+task+"/"+p.name
             if not frames_store.valid(exch,rel):

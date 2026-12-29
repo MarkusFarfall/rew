@@ -42,7 +42,7 @@ def latest(db, name, rev=None):
     ).fetchone()
 
 
-def track_render(journal, run, label):
+def track_render(journal, run, label, retry=False):
     """Record intent before calling Blender. This is not a success receipt."""
     require(isinstance(label,str) and re.fullmatch(r"job-[a-f0-9]{16}",label),"bad job ID")
     with closing(sqlite3.connect(journal.path)) as db, db:
@@ -51,6 +51,9 @@ def track_render(journal, run, label):
         require(row and db.execute("SELECT id FROM runs WHERE task=? ORDER BY started DESC LIMIT 1",
                                   row).fetchone()[0] == run, "Session changed. Resume before rendering.")
         require(db.execute("SELECT state FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 1",row).fetchone()[0]=="active","session closed")
+        if retry:
+            require(db.execute("SELECT task FROM task_renders WHERE label=?", (label,)).fetchone()==row,"Unknown render for this task")
+            return
         db.execute("INSERT OR IGNORE INTO task_renders VALUES(?,?,?)", (label,row[0],time.time_ns()))
         require(db.execute("SELECT task FROM task_renders WHERE label=?", (label,)).fetchone()==row,"Job ID already used")
 

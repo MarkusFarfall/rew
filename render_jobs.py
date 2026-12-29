@@ -55,7 +55,11 @@ try:
             if node.type=="OUTPUT_FILE":node.mute=True
             if node.type=="GROUP":mute_outputs(node.node_tree,visited)
     mute_outputs(tree,set())
+    if hasattr(scene.render,"use_persistent_data"):scene.render.use_persistent_data=False
+    if job.get("retry") and job.get("oom") and job["quality"]=="preview" and scene.render.engine=="CYCLES":
+        scene.cycles.device="CPU"
     for n,camera in enumerate(job["cameras"],1):
+        if n<=len(job["files"]):continue
         scene.camera=scene.objects[camera]
         name=job["id"]+"-"+str(n).zfill(2)+".png"
         dest=folder/name
@@ -63,14 +67,18 @@ try:
         scene.render.filepath=str(dest)
         job["current"]=camera
         publish("running")
+        if dest.is_symlink():raise ValueError("Unsafe output")
         result=bpy.ops.render.render(write_still=True,scene=scene.name)
         if "FINISHED" not in result or not dest.is_file() or not dest.stat().st_size:
             raise RuntimeError("Image not written")
         job["files"].append("renders/"+name)
+        job.setdefault("stamps",[]).append([dest.stat().st_size,dest.stat().st_mtime_ns])
+        publish("running")
     job["current"]=""
     publish("done")
 except Exception as exc:
     job["error"]=str(exc)[:300]
+    job["oom"]="out of memory" in str(exc).lower()
     publish("error")
     raise
 '''
@@ -96,6 +104,7 @@ if render:
     folder=base/"renders"
     status=folder/(label+".json")
     if status.exists() or status.is_symlink():raise ValueError("Status occupied")
+    job["snapshot_stamp"]=[snapshot.stat().st_size,snapshot.stat().st_mtime_ns]
     job["state"]="queued"
     status.write_text(json.dumps(job),encoding="utf8")
     script="job="+repr(job)+"\nfolder="+repr(str(folder))+"\n"+worker
@@ -112,6 +121,56 @@ if render:
 print(json.dumps(job))
 '''
 
+
+RETRY = r'''
+import bpy,os,json,subprocess,time
+from pathlib import Path
+base=Path(base)
+folder=base/"renders"
+snapshot=base/"exports"/(label+".blend")
+status=folder/(label+".json")
+if any(p.resolve()!=p.absolute() or not p.is_file() for p in (status,snapshot)) or status.stat().st_size>65536:
+    raise ValueError("Invalid job paths")
+job=json.loads(status.read_text("utf8"))
+def stamp(p):
+    if p.is_symlink() or not p.is_file() or p.stat().st_size<=0:raise ValueError("Job file missing")
+    return [p.stat().st_size,p.stat().st_mtime_ns]
+if (job.get("id")!=label or job.get("state")!="error" or job.get("retry") or
+    job.get("snapshot")!="exports/"+snapshot.name or job.get("snapshot_stamp")!=stamp(snapshot)
+    or job.get("quality") not in ("workbench","preview","final")):
+    raise ValueError("Only a failed, unchanged 12.19+ job can resume once")
+cameras=job["cameras"]
+files=job["files"]
+if not isinstance(cameras,list) or not len(files)<len(cameras)<=24 or job["total"]!=len(cameras):
+    raise ValueError("Bad job manifest")
+expected=[f"renders/{label}-{i+1:02d}.png" for i in range(len(cameras))]
+if files!=expected[:len(files)] or [stamp(base/n) for n in files]!=job.get("stamps",[]):
+    raise ValueError("Existing frames changed")
+if any((base/n).exists() or (base/n).is_symlink() for n in expected[len(files):]):
+    raise ValueError("Unexpected output, inspect manually")
+job.update(retry=True,state="queued",updated=time.time())
+job.pop("error",None)
+script="job="+repr(job)+"\nfolder="+repr(str(folder))+"\n"+worker
+with (folder/(label+"-retry.log")).open("xb") as log:
+    tmp=folder/(label+"-retry.tmp")
+    with tmp.open("x",encoding="utf8") as f:json.dump(job,f)
+    os.replace(tmp,status)
+    try:
+        subprocess.Popen([bpy.app.binary_path,"--background","--factory-startup","--disable-autoexec",
+            str(snapshot),"--python-exit-code","1","--python-expr",script],
+            stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    except Exception:
+        job.update(state="error",error="Resume launch failed")
+        status.write_text(json.dumps(job),encoding="utf8")
+        raise
+print(json.dumps(job))
+'''
+
+def retry_command(base,label):
+    if not JOB.fullmatch(label):raise ValueError("Expected job ID")
+    values=dict(base=str(base),label=label,worker=WORKER)
+    return f"exec({RETRY!r},{values!r})"
 
 def quality_mode(args,proof=False):
     shade=proof and "--shading" in args
@@ -235,6 +294,12 @@ def collect(label, dest, transfer, wait=45, originals=False):
     result=dict(job=label,state=state,done=len(files),total=total,files=files,sheets=[])
     if state != "done":
         result["action"]="Inspect blender jobs ID and the job log. Resume with --job ID. Do not relaunch or submit a partial set."
+    if state=="error":
+        result["error"]=str(job.get("error",""))[:300]
+        if not job.get("retry") and job.get("snapshot_stamp") and len(files)<total:
+            result["action"]="After addressing the cause, resume remaining cameras once: blender proof NEW_DIR --job "+label+" --retry"
+        else:
+            result["action"]="Inspect the job log. Preserve completed frames. Do not repeat the full batch."
     if originals and files:
         transfer(["sync",str(dest),*files])
     if files:

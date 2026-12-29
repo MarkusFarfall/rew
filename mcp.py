@@ -3,7 +3,7 @@
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
   blender detail LOCAL_DIR OBJECT [--before FILE.json] [--view auto|+x|-x|+y|-y|+z|-z] [--submit @progress.json]  inspect local geometry, no render
-  blender proof LOCAL_DIR CAMERA... [--overview | --shading | --final] | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
+  blender proof LOCAL_DIR CAMERA... [--overview | --shading | --final] | --job ID [--retry] [--wait 0..120] [--originals] [--submit @progress.json]
   Default camera proof: Workbench <=960px. --shading for material checks <=12 Cycles samples. --overview for more previews, --final uses scene quality.
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
   babylon overview | babylon preview | tools --backend babylon | skill babylon-editor
@@ -38,13 +38,14 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.18, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.19, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
   unity build MENU Assets/path.unity [Assets/path.prefab ...]   run once and check saved outputs
   unity inspect-objects OUT.jpg @filter.json  indexed object contact sheet
   unity tests EditMode|PlayMode [test names...] | unity test-result JOB
+  blender framing CAMERA ANCHOR WIDTH DEPTH HEIGHT 1,61,121
   blender closeup NEW.png OBJECT [AZ EL ZOOM | --match PREVIOUS.png] [--xray]
   unity shots OUT.jpg CAMERA ...  render named active cameras into exchange
   unity run FILE.cs | unity wait-ready [SECONDS] | unity check
@@ -244,7 +245,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.18"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.19"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -905,6 +906,10 @@ def run(cmd: str, args: list[str]) -> None:
         dest=Path(args[1])
         cameras=args[2:]
         label=option(cameras,"--job")
+        retry="--retry" in cameras
+        if retry:
+            cameras.remove("--retry")
+            if not label or not run_id or "--submit" in cameras:raise ValueError("Use a bound session and --job ID --retry without --submit")
         wait=int(option(cameras,"--wait","45"))
         original="--originals" in cameras
         if original: cameras.remove("--originals")
@@ -926,6 +931,11 @@ def run(cmd: str, args: list[str]) -> None:
             print("Resume without relaunch: blender proof", json.dumps(str(dest)), "--job",label,flush=True)
             if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True,quality))):
                 raise BridgeError("Check blender jobs "+label+" before retrying")
+        if retry:
+            owner=work.request(base,token,dict(op="folder",render_id=label,run=run_id,retry=True),NoRedirect)
+            if not isinstance(owner,dict) or owner.get("owned") is not True:raise BridgeError("Update Studio to resume failed jobs")
+            if not show(ws.blender_code(render_jobs.retry_command(owner["folder"],label))):
+                raise BridgeError("Check blender jobs before continuing. Never repeat a running job.")
         result=render_jobs.collect(label,dest,lambda a:exchange.resilient_transfer(base,token,a,NoRedirect),wait,original)
         print(json.dumps(result,ensure_ascii=False),flush=True)
         if submit and result["state"]=="done":
@@ -974,6 +984,11 @@ def run(cmd: str, args: list[str]) -> None:
                 raise BridgeError("Check blender recover and blender jobs before retrying")
             return
 
+    if cmd=="blender" and args[:1]==["framing"]:
+        import detail_view
+        if scope=="unity":raise BridgeError("Requires Blender")
+        if not show(ws.blender_code(detail_view.framing(args[1:]))):raise BridgeError("Check camera, anchor and animation")
+        return
     if cmd=="blender" and args[:1]==["closeup"]:
         import secrets,exchange,work,detail_view
         if scope=="unity":raise BridgeError("Requires Blender")

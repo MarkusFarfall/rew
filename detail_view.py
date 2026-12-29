@@ -102,3 +102,45 @@ def capture(args,root,leaf,execute,download,task):
     download(remote,str(out))
     with meta.open("x",encoding="utf8") as f:
         json.dump(dict(pose=json.loads(found[1]),task=task,source=remote),f)
+
+FRAMING = r"""
+import bpy,json,math
+from mathutils import Vector
+from bpy_extras.object_utils import world_to_camera_view
+s=bpy.context.scene
+cam=s.objects.get(CAMERA)
+slot=s.objects.get(TARGET)
+if not cam or cam.type!="CAMERA" or cam.data.type not in {"PERSP","ORTHO"} or not slot:
+    raise ValueError("Specify an existing camera and anchor in the active scene")
+if bpy.app.is_job_running("RENDER") or getattr(bpy.context.screen,"is_animation_playing",False):
+    raise ValueError("Stop playback or wait for rendering")
+w,d,h=SIZE
+frame,sub=s.frame_current,s.frame_subframe
+rows=[]
+try:
+    for n in FRAMES:
+        s.frame_set(n)
+        graph=bpy.context.evaluated_depsgraph_get()
+        camera=cam.evaluated_get(graph)
+        mat=slot.evaluated_get(graph).matrix_world
+        corners=[world_to_camera_view(s,camera,mat@Vector((x,y,z))) for x in (-w/2,w/2) for y in (-d/2,d/2) for z in (0,h)]
+        border=s.render.use_border
+        r=s.render
+        l,b,u,t=(r.border_min_x,r.border_min_y,r.border_max_x,r.border_max_y) if border else (0,0,1,1)
+        margin=min(min(p.x-l,u-p.x,p.y-b,t-p.y) for p in corners)
+        depth=all(camera.data.clip_start<=p.z<=camera.data.clip_end for p in corners)
+        rows.append(dict(frame=n,margin=round(margin,4),clipped=margin<0 or not depth,
+            height=round(max(p.y for p in corners)-min(p.y for p in corners),4)))
+finally:
+    s.frame_set(frame,subframe=sub)
+print("FRAMING "+json.dumps(dict(samples=rows,lights=sum(o.type=="LIGHT" and not o.hide_render for o in s.objects),
+    note="Local bottom-centered box, normalized full-frame margin and height. Sampled frames only. Check occlusion, lighting and contrast visually.")))
+"""
+
+def framing(args):
+    if len(args)!=6:raise ValueError("blender framing CAMERA ANCHOR WIDTH DEPTH HEIGHT 1,61,121 (anchor-local units)")
+    size=list(map(float,args[2:5]))
+    frames=list(dict.fromkeys(map(int,args[5].split(","))))
+    if not 1<=len(frames)<=24 or not all(-1048574<=n<=1048574 for n in frames) or not all(0<v<=1e6 for v in size):
+        raise ValueError("Use 1-24 valid frames and positive dimensions")
+    return f"exec({FRAMING!r},{dict(CAMERA=args[0],TARGET=args[1],SIZE=size,FRAMES=frames)!r})"

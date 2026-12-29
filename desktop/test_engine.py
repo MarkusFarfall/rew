@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.18.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.19.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.18.zip")
+                    agent=agent.with_name("mcp-agent-v12.19.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):
@@ -165,6 +165,12 @@ with tempfile.TemporaryDirectory() as t:
                     headers={"Authorization":"Bearer "+token})
                 with urllib.request.urlopen(req) as resp:
                     assert Path(json.load(resp))==Path(env["STUDIO_DATA"])/"exchange"
+                retry=urllib.request.Request(status["address"]+"/work",
+                    data=json.dumps(dict(op="folder",run=bound["run"],render_id=render,retry=True)).encode(),
+                    headers={"Authorization":"Bearer "+token})
+                with urllib.request.urlopen(retry) as resp:
+                    assert json.load(resp)==dict(owned=True,folder=str(Path(env["STUDIO_DATA"])/"exchange"))
+                print("Packaged retry ownership OK",flush=True)
                 for _ in range(32):
                     observed=ask("summary",id="hub").get("recovery") or {}
                     if observed.get("files"): break

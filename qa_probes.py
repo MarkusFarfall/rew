@@ -219,7 +219,26 @@ def assembly_review():
     import hashlib
     inventory=hashlib.sha256(json.dumps(sorted((o.name,o.type) for o in objects)).encode()).hexdigest()
     urgent=[r for r in first if r[0]==0]
-    print("STUDIO_QA "+json.dumps(dict(scene=ctx.scene.name,checked=tests,objects=len(objects),total=len(rows),
+    # Never force image decoding for a memory estimate.
+    import os
+    resources=dict(external=0,duplicates=0,loaded=0,decoded_mib=0,unloaded=0,limited=0)
+    seen=set()
+    pixels=0
+    for index,img in enumerate(bpy.data.images):
+        if index>=4096:
+            resources["limited"]=1
+            break
+        if img.source!="FILE" or img.packed_file or not img.filepath:continue
+        resources["external"]+=1
+        k=(os.path.normcase(os.path.normpath(bpy.path.abspath(img.filepath,library=img.library))),img.colorspace_settings.name,img.alpha_mode)
+        if k in seen:resources["duplicates"]+=1
+        seen.add(k)
+        if img.has_data:
+            resources["loaded"]+=1
+            pixels+=img.size[0]*img.size[1]*(16 if img.is_float else 4)
+        else:resources["unloaded"]+=1
+    resources["decoded_mib"]=min(100000000,pixels//1048576)
+    print("STUDIO_QA "+json.dumps(dict(resources=resources,scene=ctx.scene.name,checked=tests,objects=len(objects),total=len(rows),
         inventory=inventory,high_complete=bool(objects and high_complete and len(urgent)<=len(findings)),
         partial=sorted(partial),findings=findings,section=sheet[:1],ms=int(seconds()*1000)),ensure_ascii=False,separators=(',',':')))
 assembly_review()

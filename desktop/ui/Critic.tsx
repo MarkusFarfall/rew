@@ -52,6 +52,7 @@ type Issue = {
   severity?: string;
   phase?: string;
   stale?: boolean;
+  prior_scope?: boolean;
   id: number;
   state: string;
   text: string;
@@ -391,6 +392,7 @@ export function Critic({
             )}
             {r.fails > 0 && <span>Без изменений · {r.fails}</span>}
           </div>
+          {open && r.prior_scope && <small>После проверки пришло уточнение. Если замечание уже не относится к работе, его можно снять.</small>}
           {open && r.stale && <small>Исходный кадр изменился или исключён. Нужна свежая проверка.</small>}
           <p>{r.text}</p>
           {proof ? <button onClick={()=>{scope("result");view(proof)}}>Открыть проверочный кадр</button>
@@ -407,7 +409,7 @@ export function Critic({
             {(open || r.state === "disputed") && (
               <>
                 <button disabled={busy} onClick={() => update("dismiss")}>
-                  Не дефект
+                  {r.prior_scope ? "Уже не актуально" : "Не дефект"}
                 </button>
                 {state?.active && (
                   <button

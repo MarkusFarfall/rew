@@ -93,14 +93,45 @@ def program(editor,policy,before):
         return raw.replace("__ROOT__",repr(policy["project"]))
     return UNITY.replace("__BEFORE__",str(before).lower()).replace("__TASK__",json.dumps(task)).replace("__NAME__",json.dumps(name+".unity"))
 
+def executable(code):
+    """Follow referenced module helpers, including indirect calls, without running the script."""
+    import ast
+    if len(code)>300000:return code
+    try:
+        tree=ast.parse(code)
+        funcs={}
+        live=[]
+        for node in tree.body:
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and not node.decorator_list:
+                funcs.setdefault(node.name,[]).append(node)
+                live.append(node.args)  # default arguments run at declaration
+                if node.returns:live.append(node.returns)
+            else:live.append(node)
+        parts=[]
+        while live:
+            node=live.pop()
+            if not isinstance(node,ast.arguments):
+                parts.append(ast.unparse(node))
+            for sub in ast.walk(node):
+                if isinstance(sub,ast.Name) and isinstance(sub.ctx,ast.Load):
+                    if sub.id in {"globals","locals","eval","exec","vars"}:return code
+                    live.extend(funcs.pop(sub.id,[]))
+                if isinstance(sub,ast.arguments):
+                    for arg in sub.defaults+sub.kw_defaults:
+                        if arg is not None:parts.append(ast.unparse(arg))
+        return "\n".join(parts)
+    except (SyntaxError,ValueError,TypeError,RecursionError,OverflowError):
+        return code
+
 def mutation(editor,params):
     tool=params.get("name","")
     code=(params.get("arguments") or {}).get("code","")
     if not isinstance(code,str):return None
     if editor=="blender" and tool=="execute_blender_code":
         if "STUDIO_QA " in code or "STUDIO_RECOVERY" in code or "def studio_detail():" in code or "job.update(state=" in code:return None
-        if re.search(r"\.(?:remove|user_clear|clear_geometry|batch_remove|delete|read_factory_settings|read_homefile|open_mainfile)\s*\(",code):return "destructive"
-        if re.search(r"\b(?:drivers?_(?:add|remove)|keyframe_insert|from_pydata|primitive_\w+_add|link|unlink|new|transform|join|modifier_apply)\s*\(|\.(?:location|rotation_euler|scale|parent|data|matrix_world|co|vertices|materials|default_value|hide_render|position)\s*(?:\[[^]]+\])?\s*[+*/-]?=(?!=)",code):return "edit"
+        code=executable(code)
+        if re.search(r"\.(?:remove|user_clear|clear_geometry|batch_remove|user_remap|delete|read_factory_settings|read_homefile|open_mainfile)\s*\(",code):return "destructive"
+        if re.search(r"\b(?:drivers?_(?:add|remove)|keyframe_insert|from_pydata|primitive_\w+_add|link|unlink|new|transform|object\.join|modifier_apply)\s*\(|\.(?:location|rotation_euler|scale|parent|data|matrix_world|co|vertices|materials|default_value|hide_render|position)(?:\.[xyzw])?\s*(?:\[[^]]+\])?\s*[+*/-]?=(?!=)",code):return "edit"
     if editor=="unity" and tool in ("execute_code","manage_gameobject","manage_components","manage_ui","manage_scene","manage_material"):
         if "STUDIO_QA " in code or "STUDIO_RECOVERY" in code:return None
         action=str((params.get("arguments") or {}).get("action","")).lower()
@@ -133,6 +164,6 @@ def after_or_before(client,policy,before):
         r=qa_checks.parse(invoke(qa_checks.CODE[editor]))
         data=dict(task=policy.get("goal",""),technical={editor:r})
         notify(json.dumps(dict(editor=editor,checked=r["checked"],partial=r["partial"],
-                inspect=qa_checks.ranked(data,editor,r)[:4],method=qa_checks.METHODS[qa_checks.focus(data,editor)]),ensure_ascii=False))
+                resources=r.get("resources",{}),inspect=qa_checks.ranked(data,editor,r)[:4],method=qa_checks.METHODS[qa_checks.focus(data,editor)]),ensure_ascii=False))
     except Exception:
         notify("No fresh measurement. Inspect before claiming success.")

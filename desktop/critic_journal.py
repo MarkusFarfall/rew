@@ -246,10 +246,11 @@ def act(db, task, remark_id, do):
 
 def for_agent(db, task, only_new=False):
     """Released open remarks. Reading them counts as telling the agent."""
+    boundary,earlier=revision_boundary(db,task)
     where = "task=? AND state='open' AND released IS NOT NULL" + (" AND told=0" if only_new else "")
     rows = db.execute(f"SELECT * FROM critic_remarks WHERE {where} ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 ELSE 3 END,id", (task,)).fetchall()
     db.execute(f"UPDATE critic_remarks SET told=1,delivered=coalesce(delivered,?) WHERE {where}", (time.time(),task))
-    return [dict(id=r["id"], severity=r["severity"], **({"retry":"Defect persisted after correction. Test the cause, compare a different method against the best version under identical conditions."} if r["fails"] else {}), phase=r["phase"] or "delivered", frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
+    return [dict(id=r["id"], severity=r["severity"], **({"scope":"Predates a user change. Verify relevance before editing. Do not restore removed features."} if (r["created"] or 0)<boundary or r["check_id"] in earlier else {}), **({"retry":"Defect persisted after correction. Test the cause, compare a different method against the best version under identical conditions."} if r["fails"] else {}), phase=r["phase"] or "delivered", frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
 
 
 def untold(db, task):
@@ -270,7 +271,17 @@ def texts(db, task, *states, limit=12):
     return [r[0] for r in rows]
 
 
+def revision_boundary(db,task):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='messages'").fetchone():return 0,set()
+    for stamp,text in db.execute("SELECT created,body FROM messages WHERE task=? AND kind='message' ORDER BY seq DESC LIMIT 40",(task,)):
+        if re.search(r"(?i)\b(?:убери(?:те)?|убрать|удал(?:и|ите|ить)|замени(?:те|ть)?|переделай(?:те)?|вместо|отмен(?:и|ить)|оставь без|сделай без|давай без|не надо|не нужно|оставь пустым|remove|replace|instead|discard|no longer|drop)\b",text or ""):
+            # Requests can finish after a user correction. Their original input is already frozen.
+            earlier={r[0] for r in db.execute("SELECT DISTINCT r.check_id FROM critic_remarks r JOIN critiques c ON c.task=r.task AND c.id=r.check_id WHERE r.task=? AND c.created<? AND r.created>=?",(task,stamp,stamp))}
+            return stamp,earlier
+    return 0,set()
+
 def listing(db, task):
+    boundary,earlier=revision_boundary(db,task)
     rows = db.execute(
         "SELECT r.*,EXISTS(SELECT 1 FROM critic_frames f WHERE f.task=r.task AND f.name=r.frame AND f.role='result' AND (f.sha!=r.sha OR f.excluded)) stale FROM critic_remarks r WHERE task=? ORDER BY "
         "CASE state WHEN 'disputed' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 ELSE 3 END,id DESC LIMIT 100",
@@ -280,7 +291,7 @@ def listing(db, task):
         dict(
             id=r["id"],
             text=r["text"],
-            severity=r["severity"], stale=bool(r["stale"]),
+            severity=r["severity"], stale=bool(r["stale"]), prior_scope=(r["created"] or 0)<boundary or r["check_id"] in earlier,
             phase=r["phase"] if r["state"]=="open" else "",
             proof=r["proof"] or "",
             objection=r["objection"] or "",
