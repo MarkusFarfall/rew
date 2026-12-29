@@ -744,6 +744,7 @@ def command(q):
         if q.get("decision")=="keep":
             alerts.signal("mark",q["id"])
         info["timeline"]=services.timeline(DB,q["id"])
+        info["activityWindows"]=services.activity_windows(DB,q["id"])
         info["diagnostics"]=services.diagnostics(DB,q["id"])
         return info
     if action == "trace":

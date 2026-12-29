@@ -37,7 +37,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.9, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.10, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -242,7 +242,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.9"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.10"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -1100,6 +1100,22 @@ def run(cmd: str, args: list[str]) -> None:
         sys.exit(__doc__)
 
 
+def milestone_due(path, local, age, cmd):
+    """Best effort per-run reminder. Never touch session credentials or poll the bridge."""
+    if cmd in ("connect","session","skill","tools","describe") or not local.get("run"):
+        return False
+    state=path.with_name(".milestone-count.json")
+    anchor=[local.get("started"),local.get("marked")]
+    try:
+        previous=load_json(state,{})
+        count=1+(previous.get("count",0) if previous.get("anchor")==anchor else 0)
+        due=count==8 or count%20==0 or age>=7 and age>=previous.get("age",-7)+7
+        state.write_text(json.dumps(dict(anchor=anchor,count=count,age=age if due else previous.get("age",-7))),encoding="utf8")
+        return due
+    except (OSError,ValueError,TypeError,AttributeError):
+        return age>=7
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -1116,8 +1132,8 @@ def main() -> None:
                     local=load_json(RUN_PATH,{})
                     minutes=int((time.time()-local.get("started",time.time()))/60)
                     age=int((time.time()-local.get("marked",time.time()))/60)
-                    if age>=7:
-                        tip="Checkpoint verified changes and preserve authorized source files. Continue while useful"
+                    if milestone_due(RUN_PATH,local,age,args[0]):
+                        tip="Run session mark @progress.json with verified facts, plan, next and files. For visual work include review_stage and review_frames (current authorized result paths only). Auto activity is not a checkpoint. Continue while useful"
                         print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})

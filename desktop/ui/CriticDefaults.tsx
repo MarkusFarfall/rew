@@ -1,18 +1,18 @@
+import "./critic-defaults.css";
 import { useState } from "react";
 import { ScanEye } from "lucide-react";
 import { ApiRoute, type ApiState } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
-import "./critic-defaults.css";
 
 const key = "studio.critic.defaults.v1";
-type Choice = { enabled: boolean; references: boolean; budget: number; model?: Model };
+type Choice = { discover:boolean; enabled: boolean; references: boolean; budget: number; model?: Model };
 function read(): Choice {
-  const initial = {enabled:true,references:false,budget:100000};
+  const initial = {discover:true,enabled:true,references:false,budget:100000};
   try {
     const p = JSON.parse(localStorage.getItem(key) || "{}");
     return {
-      enabled:p.enabled !== false, references:p.references === true,
+      discover:p.discover!==false, enabled:p.enabled !== false, references:p.references === true,
       budget:Number.isInteger(p.budget) && p.budget>=1000 && p.budget<=10000000 ? p.budget : initial.budget,
       model:Object.hasOwnProperty.call(models,p.model) ? p.model : undefined,
     };
@@ -46,7 +46,7 @@ export function CriticDefaults({choice,options,available,update,persisted}:Retur
         {expanded?"Свернуть":"Лимит $"+price+" ▾"}
       </button>
     </div>
-    <small id="critic-new-state">{options.enabled ? models[options.model].title+" · этапы и финал. Кадры и контекст уйдут в Nyxos. Лимит на задачу."
+    <small id="critic-new-state">{options.enabled ? models[options.model].title+(choice.discover ? " · этапы, финал и до 4 кадров из renders при пропуске этапа." : " · этапы и финал.")+" Кадры и контекст уйдут в Nyxos в пределах бюджета."
       : choice.enabled ? "Без ключа критик не запустится. После подключения ключа включится для новых задач." : "Автопроверка выключена для новых задач."}</small>
     {expanded && <>
       <ModelSwitch label="Модель автокритика" value={options.model} onChange={model=>update({model})}/>
@@ -62,6 +62,9 @@ export function CriticDefaults({choice,options,available,update,persisted}:Retur
             else e.target.value=price;
           }}/>
       </label>
+      <label><input type="checkbox" checked={choice.discover} onChange={e=>update({discover:e.target.checked})}/>
+        Подхватывать кадры из папки задачи</label>
+      <small>Если агент пропустит этап, до 4 свежих кадров из renders этой задачи уйдут в Nyxos в пределах бюджета.</small>
       <label><input type="checkbox" checked={choice.references} onChange={e=>update({references:e.target.checked})}/>
         Разрешить фото агента</label>
       <small>До 6 референсов за этап попадут в Nyxos. Расход может вырасти.</small>

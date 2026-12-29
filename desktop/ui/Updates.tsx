@@ -83,7 +83,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "6.5.0"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "6.5.1"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />

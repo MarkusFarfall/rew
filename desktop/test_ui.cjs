@@ -154,7 +154,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.9.zip"));
+  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.10.zip"));
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");

@@ -70,6 +70,12 @@ def scan(path, root, previous):
             stable=files.intersection(previous.get(task,()))
             if not stable:
                 continue
+            import critic
+            try:
+                critic.discover(path,task,started,stable,time.time())
+            except (sqlite3.Error,OSError,ValueError,RuntimeError):
+                # Keep tracking local changes even when the review board is unavailable.
+                pass
             known=set(db.execute("SELECT path,bytes,modified FROM file_observations WHERE task=?",(task,)))
             stable.difference_update(known)
             if not stable:

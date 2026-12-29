@@ -1,3 +1,4 @@
+import "./critic.css";
 import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
 import { models, type Model } from "../../src/nyx";
@@ -19,7 +20,6 @@ import {
 import { call } from "./api";
 import { Attachments } from "./Attachments";
 import { Resume } from "./Resume";
-import "./critic.css";
 
 type Pref = {
   model: Model;
@@ -30,6 +30,7 @@ type Pref = {
   auto_send: boolean;
   cadence?: string;
   compare?: boolean;
+  discover?:boolean;
   agent_refs?:boolean;
   retry_paid?: boolean;
 };
@@ -638,6 +639,9 @@ export function Critic({
           onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
       </section>}
       {!off && state.focus && <div className="cr-coverage">
+        <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.discover}
+          onChange={e=>save({discover:e.target.checked})}/> Подхватывать кадры из renders этой задачи</label>
+        {p.discover && <small>{p.mode!=="auto" || p.cadence==="economy" ? "Кадры попадут в список без фоновой проверки." : p.cadence==="balanced" ? "После 8 вызовов и 90 с без новых кадров — одна проверка до 4 кадров в Nyxos за версию, если агент пропустил этап." : "Новые серии до 4 кадров отправляются в Nyxos после паузы в пределах бюджета."}</small>}
         <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.agent_refs}
           onChange={e=>save({agent_refs:e.target.checked})}/> Принимать референсы агента</label>
         <small>До 6 общедоступных изображений из отчёта агента отправятся в Nyxos с этапом агента. Вложения пользователя имеют приоритет. Расход может вырасти.</small>

@@ -70,6 +70,27 @@ def timeline(path,name):
         return [dict(r) for r in db.execute("""SELECT rev,ts,state,substr(json_extract(body,'$.verified'),1,500) verified,
         substr(json_extract(body,'$.next'),1,300) next FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 100""",(name,))]
 
+def activity_windows(path,name):
+    """Reconstruct five-minute windows from local evidence, never change revisions."""
+    with closing(sqlite3.connect(path)) as db:
+        groups={}
+        def group(ts):
+            return groups.setdefault(ts//300_000_000_000,dict(at=0,tools={},files=[],failed=0))
+        for ts,tool,count,failed in db.execute("""SELECT max(r.started),r.tool,count(*),sum(r.status IN ('failed','unknown'))
+              FROM receipts r JOIN runs s ON s.id=r.run WHERE s.task=?
+              GROUP BY r.started/300000000000,r.tool ORDER BY max(r.started) DESC LIMIT 100""",(name,)):
+            g=group(ts)
+            g["at"]=max(g["at"],ts//1000000)
+            g["tools"][tool]=count
+            g["failed"]+=failed
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='file_observations'").fetchone():
+            for file,ts in db.execute("""SELECT path,modified FROM file_observations WHERE task=?
+                    AND modified>=(SELECT min(started) FROM runs WHERE task=?) ORDER BY modified DESC LIMIT 64""",(name,name)):
+                g=group(ts)
+                g["at"]=max(g["at"],ts//1000000)
+                g["files"].append(Path(file).name)
+        return [groups[k] for k in sorted(groups,reverse=True)[:12]]
+
 def powershell(script,**env):
     subprocess.Popen([str(Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"),"-NoProfile","-NonInteractive","-Command",script],
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,**env})

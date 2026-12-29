@@ -22,7 +22,7 @@ MODEL = HAIKU
 MODES = ("off", "manual", "auto")
 LEVELS = ("Мягкий", "Обычный", "Строгий")
 ROLES = ("Авто", "Арт-директор", "Реализм", "Анимация", "Техническая проверка", "Геймдизайн", "Приёмка")
-DEFAULT = dict(agent_refs=False, cadence="strict", compare=False, model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True, retry_paid=False)
+DEFAULT = dict(discover=False, agent_refs=False, cadence="strict", compare=False, model=MODEL, mode="off", level="Обычный", role="Авто", budget=100000, auto_send=True, retry_paid=False)
 QUIET = 60
 WAIT = 15
 STALE = 600
@@ -86,7 +86,7 @@ def initialize_task(path, name, options, routes):
         return False
     auto=options.get("enabled") is True and bool(routes.get(model))
     prefs=dict(DEFAULT,mode="auto" if auto else "off",model=model,budget=budget,
-               cadence="balanced",agent_refs=options.get("references") is True and auto)
+               cadence="balanced",discover=options.get("discover") is True and auto,agent_refs=options.get("references") is True and auto)
     with connection(path) as db:
         db.execute("BEGIN IMMEDIATE")
         journal.ensure(db)
@@ -407,6 +407,8 @@ def result(db, name, rev):
         out = dict(state=job["state"], remarks=remarks)
     else:
         return dict(state="held", answer="Критик закончил, замечания ждут решения пользователя. Продолжай.")
+    if job and job["stage"]==AUTO_STAGE:
+        out["scope"]="Automatic sample only. Verify remaining views and behavior separately. Not a project checkpoint."
     if remarks:
         out["advice"] = ADVICE
     if any(r["severity"] in ("critical","major") for r in remarks):
@@ -448,7 +450,7 @@ def memory(db, name):
     prefs, _ = config(db, name)
     if prefs["mode"] == "off":
         return None
-    out = dict(mode=prefs["mode"],cadence=prefs["cadence"],compare=prefs["compare"],agent_refs=prefs["agent_refs"])
+    out = dict(discover=prefs["discover"],mode=prefs["mode"],cadence=prefs["cadence"],compare=prefs["compare"],agent_refs=prefs["agent_refs"])
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_focus'").fetchone():
         focus=focus_data(db,_latest(db,name)[1])
         out["review_profile"]=focus["profile"]
@@ -1030,7 +1032,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 with connection(path) as db:
                     db.execute("BEGIN IMMEDIATE")
                     current, spent = config(db, name)
-                    if current["agent_refs"] != prefs["agent_refs"] or current["compare"] != prefs["compare"] or current["cadence"] != prefs["cadence"] or current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
+                    if (job["stage"] == AUTO_STAGE and not current["discover"]) or current["agent_refs"] != prefs["agent_refs"] or current["compare"] != prefs["compare"] or current["cadence"] != prefs["cadence"] or current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
                         raise BeforeGeneration("Настройки проверки изменились")
                     if not secret or (model!=prefs["model"] and not getattr(secret,"alternate",None)):
                         raise BeforeGeneration("Нет ключа для этой модели")
@@ -1199,6 +1201,7 @@ def panel(path, q):
                 prefs["model"] not in (MODEL,GLM)
                 or prefs["cadence"] not in ("economy","balanced","strict")
                 or type(prefs["compare"]) is not bool
+                or type(prefs["discover"]) is not bool
                 or type(prefs["agent_refs"]) is not bool
                 or prefs["mode"] not in MODES
                 or prefs["role"] not in ROLES
@@ -1212,6 +1215,8 @@ def panel(path, q):
                 "INSERT INTO critic_settings(task,prefs) VALUES(?,?) ON CONFLICT(task) DO UPDATE SET prefs=excluded.prefs",
                 (name, json.dumps(prefs, ensure_ascii=False)),
             )
+            if not prefs["discover"]:
+                db.execute("UPDATE critiques SET state='skip',note='Автоподбор кадров выключен' WHERE task=? AND state='pending' AND stage=?",(name,AUTO_STAGE))
             if prefs["mode"]=="auto" and prefs["cadence"]!="strict":
                 db.execute("UPDATE critiques SET state='skip',note='Изменена частота проверок' WHERE task=? AND state='pending' AND (trigger_kind='image' OR (trigger_kind='mark' AND ?='economy'))",(name,prefs["cadence"]))
             if prefs["mode"] != "auto":
@@ -1358,6 +1363,82 @@ def recover_running(db, threshold):
         if not row["cost"]:
             db.execute("UPDATE critic_frames SET checked=NULL WHERE task=? AND checked=?", (row["task"], row["id"]))
     return stuck
+
+
+AUTO_STAGE = "Автопроверка · последние кадры"
+
+
+def discover(path, task, started, stable, now):
+    """Only this run's stable task previews. Never manufacture a project revision."""
+    with connection(path) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+            return
+        prefs, spent = config(db, task)
+        if not prefs["discover"] or prefs["mode"] == "off":
+            return
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}",task):
+            return
+        exch = exchange_root(db)
+        folder = exch / "renders" / task
+        allow_pairs = prefs["agent_refs"] is True
+        candidates = []
+        for raw, size, stamp in sorted(stable, key=lambda f:-f[2]):
+            p = Path(raw)
+            if p.parent != folder or not started <= stamp <= now*1e9 or p.suffix.lower() not in frames_store.IMAGE_EXTS:
+                continue
+            pair = re.fullmatch(r"m[0-9]+_ref[0-9]+",p.stem,re.I)
+            if pair and allow_pairs:
+                pass  # Agent's side-by-side sheet. The alpha companion stays private.
+            elif re.search(r"(?:^|[-_. ])(?:debug|mask|depth|normal|tmp|overlay|ref|reference|alpha|uv|test|wire|crop|sheet|compare|diff)\d*(?:[-_. ]|$)",p.name,re.I):
+                continue
+            rel = "renders/"+task+"/"+p.name
+            if not frames_store.valid(exch,rel):
+                continue
+            st = p.stat()
+            if (st.st_size,st.st_mtime_ns) != (size,stamp):
+                continue
+            candidates.append((rel,stamp))
+            if len(candidates)>=12:
+                break
+        if not candidates:
+            return
+        db.execute("BEGIN IMMEDIATE")
+        rev,data = _latest(db,task)
+        if data.get("state")!="active" or db.execute("SELECT max(started) FROM runs WHERE task=?",(task,)).fetchone()[0]!=started:
+            return
+        prefs,spent = config(db,task)
+        if not prefs["discover"] or prefs["mode"]=="off" or (allow_pairs and not prefs["agent_refs"]):
+            return
+        known={r["name"]:r["stamp"] for r in db.execute("SELECT name,stamp FROM critic_frames WHERE task=? AND role='result'",(task,))}
+        changed=[n for n,stamp in candidates if known.get(n,"").split(":")[-1]!=str(stamp)]
+        if changed:
+            frames_store.register(db,exchange_root(db),task,changed,"result")
+        if prefs["mode"]!="auto" or prefs["cadence"]=="economy" or spent>=prefs["budget"] or _job(db,task,"pending","running"):
+            return
+        anchor=max(started,db.execute("SELECT ts FROM revisions WHERE project=? AND rev=?",(task,rev)).fetchone()[0])
+        last=db.execute("SELECT created,state FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1",(task,)).fetchone()
+        balanced=prefs["cadence"]=="balanced"
+        if last and (last["state"]=="error" or last["created"]>=anchor/1e9 and balanced):
+            return
+        age=now-candidates[0][1]/1e9
+        if age>900 or age<(90 if balanced else 15):
+            return
+        if balanced and db.execute("SELECT count(*) FROM receipts r JOIN runs s ON r.run=s.id WHERE s.task=? AND r.started>?",(task,anchor)).fetchone()[0]<8:
+            return
+        # A previous iteration may still be fresh. Never mix distant batches.
+        cutoff=max(anchor/1e9, now-900, candidates[0][1]/1e9-90, last["created"] if last else 0)
+        fresh={f["name"]:f["sha"] for f in frames_store.fresh(db,task,limit=10000)}
+        scope={}
+        batch = re.match(r"([mv][0-9]+)_",Path(candidates[0][0]).name,re.I)
+        for n,stamp in candidates:
+            if batch and not Path(n).name.lower().startswith(batch[0].lower()):
+                continue
+            if stamp/1e9>cutoff and n in fresh and fresh[n] not in scope.values():
+                scope[n]=fresh[n]
+                if len(scope)==4:
+                    break
+        if scope:
+            queue(db,task,rev,data,"mark" if balanced else "image",AUTO_STAGE,scope)
 
 
 def monitor(path, root, key, notify=None):

@@ -93,6 +93,7 @@ type Thread = {
       reason: string | null;
     }[];
   };
+  activityWindows?: {at:number; tools:Record<string,number>; files:string[]; failed:number}[];
   timeline?: {
     rev: number;
     ts: number;
@@ -1401,6 +1402,17 @@ export default function Dialog({
                   ) : null}
                 </div>
                 <div className="timeline">
+                  {!!t.activityWindows?.length && <article>
+                    <h3>Активность · автоматически</h3>
+                    <p>По 5 минут. Вызовы и изменения файлов не подтверждают готовность.</p>
+                    {!!t.diagnostics?.since?.calls && <p>После {t.diagnostics.since.mark ? "отметки" : "старта"} · {t.diagnostics.since.calls} выз.</p>}
+                    {t.activityWindows.map(({at,tools,files,failed})=>
+                      <details key={at} style={{padding:"6px 0",overflowWrap:"anywhere"}}>
+                        <summary style={{cursor:"pointer"}}>{new Date(at).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} · {Object.values(tools).reduce((a,b)=>a+b,0)} выз. · {files.length} файл.{failed ? " · требуют проверки: "+failed : ""}</summary>
+                        {Object.entries(tools).map(([tool,n])=><p key={tool}>{tool} × {n}</p>)}
+                        {!!files.length && <p>{files.join(" · ")}</p>}
+                      </details>)}
+                  </article>}
                   {t.timeline?.map((r) => (
                     <article key={r.rev}>
                       <time>
