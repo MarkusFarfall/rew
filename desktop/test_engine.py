@@ -56,9 +56,27 @@ with tempfile.TemporaryDirectory() as t:
         src = Path(t) / "Notes.txt"
         src.write_text("asset")
         ask("import", group="references", paths=[str(src)])
-        time.sleep(0.2)
+        def wait_for_reference(name):
+            for _ in range(100):
+                if any(item["name"]==name and item["group"]=="references" for item in ask("files")):
+                    return
+                time.sleep(.05)
+            raise AssertionError("Reference import timed out: "+name)
+        wait_for_reference(src.name)
         assert len(ask("files")) == 1
         assert ask("preview", name=src.name, group="references")["text"] == "asset"
+        # Exercise Pillow inside the frozen engine, including builds without numpy.
+        import base64, struct
+        icon=(root/"icons"/"icon.png").resolve()
+        ask("import", group="references", paths=[str(icon)])
+        wait_for_reference(icon.name)
+        for thumb in (True,False):
+            value=ask("preview",name=icon.name,group="references",thumb=thumb)["image"]
+            assert value.startswith("data:image/png;base64,")
+            data=base64.b64decode(value.split(",",1)[1],validate=True)
+            width,height=struct.unpack(">II",data[16:24])
+            assert 0<width<=(110 if thumb else 1000) and 0<height<=(100 if thumb else 700)
+        print("Packaged PNG previews OK",flush=True)
         for act in ("start", "restart"):
             ask(act)
             for _ in range(160):
