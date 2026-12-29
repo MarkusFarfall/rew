@@ -14,7 +14,7 @@ export default defineConfig({
       if (!/\/src\/(?:prompts\/(?:build|shared)\.ts|tasks\.ts|NewTask\.tsx)$/.test(path)) return;
       const agent = "mcp-agent-v12.15.zip";
       const digest = createHash("sha256").update(readFileSync(resolve(agent))).digest("hex");
-      return code.replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v6.7.0/"+agent)
+      return code.replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v6.7.1/"+agent)
         .replace(/mcp-agent-v[\d.]+\.zip/g,agent)
         .replace(/(KIT_SHA256 = ")[a-f0-9]{64}/, "$1"+digest);
     },
