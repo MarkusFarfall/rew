@@ -27,6 +27,66 @@ class Measurements(Base):
         q=dict(op="summary",technical_scope=True,id="room",rev=self.rev,run=self.run_id)
         return self.journal.dispatch({**q,**kw})["probe"]
 
+    def test_defer_then_verify_on_same_receipt(self):
+        self.receipt(scan=observation())
+        d=self.mark(op="finish")["data"]
+        self.assertNotIn("close_request",d)
+        key,=d["review_required"]
+        check=dict(id=key,target="Panel",state="verified",evidence="checked")
+        self.assertIn("review_required",self.mark(op="finish",quality_checks=[check])["data"])
+        check.update(evidence="Panel is the deliberately overlapping guide, excluded from export.")
+        d=self.mark(op="finish",quality_checks=[check])["data"]
+        self.assertEqual(d["close_request"],"finish")
+        self.assertFalse(qa.needs_review(d["technical"]["blender"]))
+        self.receipt(scan=observation())
+        d=self.mark(op="finish",quality_checks=[check])["data"]
+        self.assertNotIn(key,d["review_required"])
+        self.assertEqual(d["technical"]["blender"]["delta"]["repeated"],1)
+        self.receipt(scan=observation(0))
+        d=self.mark(op="finish")["data"]
+        self.assertEqual(d["close_request"],"finish")
+        self.assertEqual(d["technical"]["blender"]["delta"]["absent"],1)
+
+    def test_partial_cannot_silently_clear(self):
+        self.receipt(scan=observation())
+        self.mark()
+        self.receipt(scan=dict(observation(0),partial=["dense-pair"]))
+        d=self.mark(op="finish")["data"]
+        self.assertIn("Panel",str(qa.concise(d)["blender"]["review"]))
+        self.assertIn("review_required",d)
+        self.assertEqual(self.mark(op="block")["data"]["close_request"],"block")
+
+    def test_ui_priority_and_unnamed_scene(self):
+        scan=dict(observation(3),mode="Edit",receipt=3,findings=[
+            [0,"penetration","Body","Ground",5],[1,"ui-outside","Buy","Shop",20],[1,"no-events","","",1]])
+        d=dict(task="Unity меню магазина, кнопка покупки",technical=dict(unity=scan))
+        qa.evaluate(d)
+        info=qa.concise(d)["unity"]
+        self.assertEqual(info["focus"],"ui")
+        self.assertEqual(info["inspect"][0][1],"ui-outside")
+        self.assertEqual(len(qa.outstanding(d)),2)
+        d["quality_checks"]=[dict(id=k,state="verified",evidence="Buy is in a scroll view. no-events is created during startup.") for k in qa.outstanding(d)]
+        qa.evaluate(d)
+        self.assertFalse(qa.outstanding(d))
+        self.assertEqual(qa.focus(dict(task="Сохранение инвентаря"),"unity"),"state")
+        self.assertEqual(qa.focus(dict(task="Анимация зверя"),"blender"),"motion")
+
+    def test_ui_dedup_and_mixed_model_focus(self):
+        fault=[1,"button-raycast","Item","Canvas",1]
+        d=dict(task="UI кнопки",technical=dict(unity=dict(receipt=4,findings=[fault,fault])))
+        qa.evaluate(d)
+        self.assertEqual(len(qa.outstanding(d)),1)
+        self.assertEqual(qa.focus(dict(task="Сделай модель с текстурами"),"blender"),"geometry")
+        self.assertEqual(qa.focus(dict(task="Исправь материал на стене"),"blender"),"surface")
+
+    def test_mismatched_claim_requires_new_observation(self):
+        check=dict(id="balance",target="Buy",state="verified",evidence="checked",
+                   comparisons=[dict(label="coins",expected=1,actual=2)])
+        out=self.mark(op="finish",quality_checks=[check])["data"]
+        self.assertEqual(out["review_required"],["balance"])
+        check["comparisons"][0]["actual"]=1
+        self.assertEqual(self.mark(op="finish",quality_checks=[check])["data"]["close_request"],"finish")
+
     def test_bound_zip_over_http(self):
         import bridge_proxy,dialog,http.server,threading,subprocess,zipfile,sys,os
         from pathlib import Path
@@ -56,7 +116,7 @@ class Measurements(Base):
         dialog.studio(self.db,dict(id="room",binding=dict(backend="blender",port=upstream.server_port,target=r"D:\Work\A.blend")))
         self.receipt()
         agent=self.root/"client"
-        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.15.zip")) as bundle:
+        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.16.zip")) as bundle:
             bundle.extractall(agent)
         (agent/".task-session.json").write_text(json.dumps(dict(id="room",run=self.run_id,rev=self.rev)))
         code="import mcp;mcp.load_env=lambda:('http://127.0.0.1:%s','test-only');mcp.run('session',['mark','{}'])" % proxy.server_port

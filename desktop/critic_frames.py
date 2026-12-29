@@ -268,3 +268,28 @@ def comparison(exch, results, refs, pairs, regions):
     buf=io.BytesIO()
     sheet.save(buf,"JPEG",quality=92)
     return base64.b64encode(buf.getvalue()).decode()
+
+
+def detail_sheet(exch,results):
+    """Only enlarge existing, selected, hash-matched imagery. No editor or renderer calls."""
+    from PIL import Image, ImageDraw
+    for i,f in enumerate(results,1):
+        try:
+            if not valid(exch,f["name"]):continue
+            image,sha=_load(exch/f["name"],(2200,2200))
+            if sha!=f["sha"] or max(image.size)<1000:continue
+            w,h=image.size
+            sheet=Image.new("RGB",(1280,1000),(21,22,27))
+            draw=ImageDraw.Draw(sheet)
+            for j in range(4):
+                x,y=j%2,j//2
+                l,t=round(x*w*.44),round(y*h*.44)
+                tile=image.crop((l,t,w if x else w-round(w*.44),h if y else h-round(h*.44)))
+                tile.thumbnail((636,470))
+                draw.text((x*640+8,y*500+4),f"DETAIL FRAME {i} / {('TL','TR','BL','BR')[j]}",fill="white")
+                sheet.paste(tile,(x*640+(640-tile.width)//2,y*500+24+(470-tile.height)//2))
+            buf=io.BytesIO()
+            sheet.save(buf,"JPEG",quality=92)
+            return base64.b64encode(buf.getvalue()).decode()
+        except (OSError,ValueError,Image.DecompressionBombError):
+            continue

@@ -4,15 +4,22 @@ import "./technical.css";
 type Finding=[number,string,string,string,number];
 type Slice={axis:string;at:number;objects:string[];a:number[][];b:number[][]};
 type Scan={revision?:number;scene?:string;mode?:string;checked?:number;objects?:number;ms?:number;total?:number;partial?:string[];
+ review?:{index:number;prior?:boolean;addressed:boolean;id:string}[];review_count?:number;delta?:{added:number;repeated:number;absent:number};
  stale?:boolean;findings?:Finding[];pending?:Finding[];section?:Slice;previous?:{total:number;revision:number;partial:boolean}};
 export type Technical=Record<string,Scan>;
+export const needsReview=(s:Scan)=>!!s.stale || (s.review ?
+  s.review.some(v=>!v.addressed)||(s.review_count??0)>s.review.length :
+  !!s.pending?.length || !!s.findings?.some(f=>f[0]===0));
 const description:Record<string,string>={
+ "ui-outside":"Кнопка за пределами Canvas","ui-clipped":"Кнопка частично за пределами Canvas",
+ "canvas-group":"CanvasGroup скрывает кнопку или блокирует нажатия","no-events":"Нет активного EventSystem",
+ "no-raycaster":"У Canvas нет активного GraphicRaycaster","invalid-driver":"Ошибка драйвера анимации",
  "contour":"Самопересечение контура",cross:"Пересекаются поверхности",rig:"Не задана арматура",
  "button-raycast":"У кнопки нет активной области нажатия","missing-script":"Отсутствует скрипт",animator:"Нет контроллера анимации","empty-collider":"Коллайдер без сетки",
  "no-collider":"У тела нет коллайдера","zero-ui":"Нулевая область UI",penetration:"Коллайдеры пересекаются"
 };
 const limits:Record<string,string>={
- "dense-contours":"сложные контуры","dense-pair":"плотные сетки","dense-mesh":"тяжёлые объекты",
+ "ui-toolkit":"UI Toolkit требует проверки в игре","scroll-view":"проверьте доступность после прокрутки","driver-budget":"часть драйверов", "dense-contours":"сложные контуры","dense-pair":"плотные сетки","dense-mesh":"тяжёлые объекты",
  "empty-or-dense":"пустые или тяжёлые сетки","pair-budget":"часть пар","scene-budget":"часть сцены",
  "contour-budget":"часть контуров","editor-busy":"редактор занят","edit-mode":"режим редактирования",
  "empty-scene":"нет активной геометрии","invalid-bounds":"неверные границы","contact-budget":"часть контактов"
@@ -45,24 +52,30 @@ function Diagram({slice:s}:{slice:Slice}){
 }
 function Panel({name,s,compact}:{name:string;s:Scan;compact?:boolean}){
  const rows=s.findings??[], [show,expand]=useState(false);
- const urgent=rows.some(f=>f[0]===0);
- const title=s.stale?"Нужен новый замер":urgent?"Сначала проверьте P0":s.total?"Проверить контакты и связи":s.partial?.length?"Проверена часть сцены":"В проверенной области замечаний нет";
+ const urgent=needsReview(s);
+ const queue=(s.review??[]).filter(v=>!v.addressed);
+ const ordered=rows.map((f,i)=>({f,entry:s.review?.find(x=>!x.prior&&x.index===i)}))
+   .sort((a,b)=>Number(b.entry?.addressed===false)-Number(a.entry?.addressed===false));
+ const title=s.stale?"Нужен новый замер":urgent?(queue.length?"К проверке · "+queue.length:"Нужна сверка"):s.total?(s.review?.length?"Агент пояснил замечания":"Сигналы проверки"):s.partial?.length?"Проверена часть сцены":"В проверенной области замечаний нет";
  return <details className="qa-box" open={!compact&&urgent&&!s.stale}>
    <summary><b>{name==="unity"?"Unity":"Blender"} · {s.mode||"Геометрия"}</b> <span data-urgent={urgent&&!s.stale}>{title}</span></summary>
    <div className="qa-content">
     <small>{s.scene||"Без имени"} · {s.revision?"Версия "+s.revision:"Нет замера"}{s.ms!=null?" · "+s.ms+" мс":""}</small>
     {s.revision && <div className="qa-counts"><span><b>{s.objects}</b> объектов</span><span><b>{s.checked}</b> пар</span>
      <span><b>{s.previous?s.previous.total+" → ":""}{s.total}</b> сигналов</span></div>}
+    {s.delta && <small>В выборке · новых {s.delta.added} · повторились {s.delta.repeated} · больше не видны {s.delta.absent}. Состав выборки может меняться.</small>}
+    {!!queue.length && !s.stale && <p>До завершения агент проверит отмеченные места или объяснит, почему оставил их.</p>}
+    {(s.review_count??0)>(s.review?.length??0) && <small>Приоритетная выборка из {s.review_count} сигналов. Остальные требуют отдельной проверки.</small>}
     {s.stale && <p>Данные прошлой проверки. Текущее состояние не подтверждено.</p>}
     {!!s.partial?.length && <p>Не всё проверено · {s.partial.map(l=>limits[l]||l).join(", ")}. {s.previous&&"Количество сигналов может меняться вместе с охватом."}</p>}
-    {!!s.pending?.length && <p>Требуют повторной проверки · {s.pending.map(f=>f[2]+(f[3]?" / "+f[3]:"")).join(", ")}</p>}
+    {s.pending?.some((_,i)=>!s.review?.some(v=>v.prior&&v.index===i&&v.addressed)) && <p>Требуют повторной проверки · {s.pending.filter((_,i)=>!s.review?.some(v=>v.prior&&v.index===i&&v.addressed)).map(f=>f[2]+(f[3]?" / "+f[3]:"")).join(", ")}</p>}
     {s.section && <Diagram slice={s.section}/>}
-    {rows.slice(0,show?rows.length:4).map(([p,kind,a,b,n],i)=><div className="qa-row" key={i}>
-      <b data-level={p}>P{p}</b><div>{description[kind]||kind}{kind==="contour"?" · "+n:kind==="penetration"?" · "+n/1000+" ед.":""}<code>{a}{b?" ↔ "+b:""}</code></div>
+    {ordered.slice(0,show?rows.length:4).map(({f:[p,kind,a,b,n],entry},i)=><div className="qa-row" key={i}>
+      <b data-level={p}>P{p}</b><div>{entry && !s.stale && (entry.addressed?"Пояснено · ":"Проверить · ")}{description[kind]||kind}{kind.startsWith("ui-")?" · "+n+" ед. Canvas":kind==="contour"?" · "+n:kind==="penetration"?" · "+n/1000+" ед.":""}<code>{a}{b?" ↔ "+b:""}</code></div>
     </div>)}
     {rows.length>4 && <button type="button" onClick={()=>expand(!show)}>{show?"Свернуть список":"Ещё "+(rows.length-4)}</button>}
     {(s.total??0)>rows.length && <small>Показана выборка по приоритету. Повторяющиеся контакты сгруппированы.</small>}
-    <small>{name==="unity"?"Активная сцена и динамические 3D-коллайдеры. Доступность действий, сохранение и загрузку проверяйте в игре.":"Проверена текущая поза. Пересечение не всегда ошибка. Сверьте крепления, одежду и анатомические соединения перед правкой."}</small>
+    <small>{name==="unity"?"В активной сцене проверяем кнопки uGUI и 3D-коллайдеры. UI Toolkit требует отдельного теста. Доступность действий, сохранение и загрузку проверяйте в игре.":"Проверена текущая поза. Пересечение не всегда ошибка. Сверьте крепления, одежду и анатомические соединения перед правкой."}</small>
    </div>
  </details>
 }

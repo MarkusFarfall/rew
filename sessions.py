@@ -241,6 +241,7 @@ def dispatch(db, name, q):
         data["state"] = "active"
         data.pop("visual_set",None)
         data.pop("finish_reason",None)
+        data.pop("review_required",None)
         for report in data.get("technical",{}).values():report["stale"]=True
         data["visual_boundary"]=row["rev"]+1
         if STUDIO_APPROVAL and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
@@ -349,6 +350,8 @@ def dispatch(db, name, q):
         else:
             data.pop("finish_reason",None)
         qa_checks.merge(db,run,data,row["rev"]+1)
+        qa_checks.evaluate(data)
+        data.pop("review_required",None)
         data["last_update"] = q.get("update") or secrets.token_hex(12)
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
         if STUDIO_APPROVAL and op in ("finish","block"):
@@ -404,12 +407,17 @@ def dispatch(db, name, q):
             require(previous and all(critic.frames_store.valid(critic.exchange_root(db),key)
                     and critic.hashlib.sha256((critic.exchange_root(db)/key).read_bytes()).hexdigest()==digest
                     for key,digest in previous.items()), "Previous frames changed or missing. Verify the current result.")
-        review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
+        if op!="finish" or not qa_checks.outstanding(data) or data.get("review_frames"):
+            review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
+    if STUDIO_APPROVAL and op=="finish" and qa_checks.outstanding(data):
+        # Save progress even when completion is premature. Never lose the run or force another paid review.
+        data.pop("close_request",None)
+        data.pop("finish_reason",None)
+        data["review_required"]=qa_checks.outstanding(data)
     body = json.dumps(data)
     if len(body)>=200000 and data.get("technical"):
         for scan in data["technical"].values():
             scan.pop("section",None)
-            if "findings" in scan:scan["findings"]=scan["findings"][:6]
         body=json.dumps(data)
     require(len(body) < 200000, "shorten progress")
     db.execute(
@@ -575,7 +583,7 @@ def cli(args, path, send, read):
     run = response.pop("run", local.get("run"))
     review=response.get("critic")
     requested=response.get("data",{}).get("close_request")
-    if q["op"] in ("finish", "block") and not requested and not review:
+    if q["op"] in ("finish", "block") and not requested and not review and not response.get("data",{}).get("review_required"):
         path.unlink(missing_ok=True)
     else:
         pending = path.with_suffix(".tmp")
@@ -594,6 +602,10 @@ def cli(args, path, send, read):
         if data.get("technical"):
             response["technical"]=qa_checks.concise(data)
             response["technical_action"]="Local editor measurements. Check P0 (0) before cosmetics, verify P1 contacts before changing geometry. Partial/stale is not clearance. Recheck after corrections. Never loop on intentional contacts."
+        if data.get("review_required"):
+            response["finish_deferred"]=data["review_required"]
+        if qa_checks.outstanding(data):
+            response["review_action"]="Before finish inspect technical.review IDs. Fix actual defects then mark for a fresh measurement. For intentional or unrelated contacts send quality_checks with exact id, target, state verified and evidence including object name and observed reason. Never mark unresolved faults verified. Use block if genuinely stuck. Reuse unchanged frames."
         if suggested:
             response["evidence_to_check"]=suggested
             response["assess"]="session assess lists suggested tests. Record relevant quality_checks with stable IDs and concrete results. Skip irrelevant checks."
@@ -636,6 +648,8 @@ def cli(args, path, send, read):
         response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new review_frames. Never idle or repeatedly poll."
         if review.get("remarks") or review.get("state") == "fix":
             response["next_action"] = "Inspect evidence. Repair confirmed issues within scope and verify with fresh frames. Continue remaining user work."
+    if response.get("finish_deferred"):
+        response["next_action"]="Checkpoint saved. Finish deferred. Inspect listed review IDs or correct measured mismatches, then finish with evidence. If blocked, report block. Do not resend unchanged images."
     if requested:
         response["studio"]="Report saved. Only the user closes Studio. Keep the session bound. Continue any remaining authorized work. No idle polling."
     print(json.dumps(response, ensure_ascii=False))

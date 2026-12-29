@@ -117,8 +117,14 @@ def merge(db,run,data,rev):
             same=old.get("scene")==r["scene"] and old.get("mode")==r["mode"]
             if same:
                 r["previous"]=dict(total=old["total"],revision=old["revision"],partial=bool(old.get("partial")))
+                def keys(scan):
+                    return {(k,*sorted((a,b))) for _,k,a,b,_ in scan.get("findings",[]) if a and a!="…" and b!="…"}
+                before,after=keys(old),keys(r)
+                r["delta"]=dict(added=len(after-before),repeated=len(before&after),absent=len(before-after))
             # Missing or truncated evidence must not silently clear severe unresolved flags.
-            prior=old.get("pending",[])+[item for item in old["findings"] if item[0]==0]
+            resolved={v["index"] for v in old.get("review",[]) if v["addressed"] and not v.get("prior")}
+            prior=[item for i,item in enumerate(old.get("pending",[])) if not any(v.get("prior") and v["index"]==i and v["addressed"] for v in old.get("review",[]))]
+            prior.extend(item for i,item in enumerate(old["findings"]) if i not in resolved and required(focus(data,editor),item))
             # A late budget cutoff for decorative pairs doesn't invalidate completed
             # high-priority tests. Changed visibility or objects require confirmation.
             confirmed=same and r.get("high_complete") and old.get("inventory")==r.get("inventory")
@@ -129,16 +135,105 @@ def merge(db,run,data,rev):
         reports[editor]=r
     if reports:data["technical"]=reports
 
+
+UI_SIGNALS={"ui-outside","ui-clipped","button-raycast","no-raycaster","no-events","canvas-group","zero-ui"}
+
+def focus(data,editor):
+    task=str(data.get("task",""))
+    if editor=="unity":
+        if re.search(r"\b(?:ui|hud|ugui|canvas|menu|button|layout|uitoolkit)\b|интерфейс|кноп|меню|экран|панел|вёрст|верст|навиг|окно|окна",task,re.I):
+            return "ui"
+        if re.search(r"сохран|списан|покуп|save|purchase|баланс|инвентар",task,re.I):
+            return "state"
+        return "runtime"
+    if re.search(r"аним|движ|поз[ауы]|риг|animation|rigg|motion",task,re.I):return "motion"
+    if (re.search(r"материал|текстур|шейдер|освещ|shader|material|texture|lighting",task,re.I)
+        and not re.search(r"модел|геометр|собер|форма|зазор|model|assembly|geometry|mesh",task,re.I)):
+        return "surface"
+    return "geometry"
+
+METHODS={
+    "ui":"For purchases, inventory and settings compare state before, after and on reload. Check layout at actual and smallest requested sizes, scrolling, occlusion, keyboard focus, one click → one expected action. Test in Play only if authorized. No UI Toolkit coverage from uGUI scans.",
+    "state":"Compare before → one action → after → reload before further input. Verify persistence and event count against expected values.",
+    "runtime":"Reproduce the requested behavior, observe state changes, check console and regressions. Static checks alone do not prove Play behavior.",
+    "motion":"Check rest, extremes and transitions. Measure independent world-space contacts and drift, not just driver expressions. Report unique samples separately from playback length.",
+    "surface":"Inspect UV seams, texture scale, shader inputs and lighting in a neutral preview. Report geometry separately from appearance.",
+    "geometry":"Check clearances and intended contacts from two directions. Prefer measurements or a targeted section, no beauty renders."
+}
+
+def ranked(data,editor,r):
+    mode=focus(data,editor)
+    def key(item):
+        priority,kind,a,b,_=item
+        relevant=kind in UI_SIGNALS if mode=="ui" else kind not in UI_SIGNALS
+        return (priority!=0,not relevant,priority,kind not in ("ui-outside","ui-clipped","contour","invalid-driver"))
+    rows=sorted(r.get("findings",[]),key=key)
+    # Show one example per distinct check before repeating contacts on the same assembly.
+    first=[];more=[];seen=set()
+    for row in rows:
+        group=(row[0],row[1],row[2].lower().split(" _ ")[0] if row[1]=="cross" else "")
+        (more if group in seen else first).append(row)
+        seen.add(group)
+    return sorted(first+more,key=lambda f:(not required(mode,f),f[0]!=0))
+
+def required(mode,item):
+    if mode=="ui":
+        return item[1] in UI_SIGNALS and item[0]<=1 or item[1]=="missing-script" and item[0]==0
+    if mode=="surface":return item[0]==0 and item[1]=="contour"
+    return item[0]==0
+
+def evaluate(data):
+    """Compute the review queue from trusted receipts. Acknowledgement never erases measurements."""
+    checks={c["id"]:c for c in data.get("quality_checks",[])}
+    for editor,r in data.get("technical",{}).items():
+        mode=focus(data,editor)
+        r["focus"]=mode
+        r["review"]=[]
+        if not r.get("receipt"):continue
+        # Duplicate object names can occur in Unity. Do not issue duplicate IDs for the same observation.
+        queue=[]
+        seen=set()
+        for prior,items in ((False,ranked(data,editor,r)),(True,r.get("pending",[]))):
+            for item in items:
+                signature=tuple(item)
+                if required(mode,item) and signature not in seen:
+                    queue.append((prior,item))
+                    seen.add(signature)
+        r["review_count"]=len(queue)
+        for prior,item in queue[:5]:
+            pr,kind,a,b,n=item
+            idx=r["pending" if prior else "findings"].index(item)
+            suffix=("prior" if prior else "")+str(idx)
+            key=f"qa_{editor}_{r['receipt']}_{suffix}"
+            claim=checks.get(key,{})
+            evidence=claim.get("evidence","").strip()
+            # Acknowledgements apply only to this measurement, never a later scene.
+            labels=[x for x in (a,b) if x and x!="…"] or [kind]
+            addressed=(claim.get("state")=="verified" and len(evidence)>=16 and
+                       any(label.casefold() in evidence.casefold() for label in labels) and
+                       not any(not x["match"] for x in claim.get("comparisons",[])))
+            r["review"].append(dict(id=key,index=idx,prior=prior,addressed=addressed))
+
+def outstanding(data):
+    signals=[v["id"] for r in data.get("technical",{}).values()
+             for v in r.get("review",[]) if not v["addressed"]]
+    return signals+[c["id"] for c in data.get("quality_checks",[]) if any(not x["match"] for x in c.get("comparisons",[]))]
+
+def needs_review(r):
+    if r.get("stale"):return True
+    if "review" not in r:return bool(r.get("pending") or any(f[0]==0 for f in r.get("findings",[])))
+    return r.get("review_count",0)>len(r["review"]) or any(not v["addressed"] for v in r["review"])
+
 def concise(data):
     summary={}
     for editor,r in data.get("technical",{}).items():
-        brief={k:r[k] for k in ("revision","scene","mode","objects","checked","total","stale","partial","previous","high_complete") if k in r}
-        rows=r.get("findings",[])
-        # Include distinct problem types even if one mirrored assembly creates many contacts.
-        first={}
-        for item in rows:first.setdefault(item[1],item)
-        brief["inspect"]=(list(first.values())+[v for v in rows if v not in first.values()])[:8]
+        brief={k:r[k] for k in ("revision","scene","mode","objects","checked","total","stale","partial","previous","high_complete","review_count","delta","focus") if k in r}
+        rows=ranked(data,editor,r)
+        brief["inspect"]=rows[:8]
+        brief["method"]=METHODS[focus(data,editor)]
+        if r.get("review"):
+            brief["review"]={v["id"]:r["pending" if v.get("prior") else "findings"][v["index"]][1:4] for v in r["review"]
+                             if not v["addressed"]}
         if r.get("pending"):brief["unconfirmed_previous"]=r["pending"][:4]
         summary[editor]=brief
     return summary
-

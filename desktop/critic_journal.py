@@ -25,6 +25,7 @@ EXTRA = dict(
         "started_at REAL",
         "progress TEXT DEFAULT ''",
         "remaining TEXT",
+        "batch_size INTEGER DEFAULT 8",
         "hashes TEXT",
         "scope TEXT",
         "source_rev INTEGER",

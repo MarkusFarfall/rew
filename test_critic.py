@@ -759,6 +759,40 @@ class LargeReviews(Base):
             jobs=dialog.studio(self.db,dict(id=name))["renders"]
             self.assertEqual([j["id"] for j in jobs],["job-"+tag*16])
 
+    def test_short_answer_retry_splits_remaining(self):
+        names=self.renders(5)
+        self.mark(names)
+        send=self.check(Mock(return_value=dict(stop_reason="length",content=[dict(type="text",text='{"views":[')])))
+        entry=self.panel()["history"][0]
+        self.assertEqual(send.call_count,1)
+        self.assertEqual(entry["state"],"error")
+        self.panel(check=True,retry=entry["id"])
+        def complete(n):
+            return dict(stop_reason="max_tokens",content=[dict(type="text",text=json.dumps(dict(
+                verdict="pass",views=[dict(frame=i+1,seen="Visible") for i in range(n)],new=[],old=[])))])
+        sent=self.check(Mock(side_effect=[complete(2),complete(2),complete(1)]))
+        self.assertEqual(sent.call_count,3)
+        self.assertEqual(self.panel()["history"][0]["state"],"pass")
+        self.assertEqual(len(self.panel()["history"][0]["views"]),5)
+
+    def test_dedup_preserves_location_and_severity(self):
+        one=remark("Кнопка покупки перекрыта панелью справа",1)
+        two=remark("Кнопка покупки перекрыта панелью слева",2)
+        merged=critic.merge_reports([(0,dict(new=[one,dict(one,frame=2,severity="critical"),two]))])
+        self.assertEqual(len(merged["new"]),2)
+        self.assertEqual(merged["new"][0]["severity"],"critical")
+
+    def test_detail_sheet_checks_current_bytes(self):
+        from PIL import Image
+        import hashlib
+        root=self.root/"exchange"
+        p=root/"renders"/"layout.png"
+        Image.new("RGB",(1440,900)).save(p)
+        frame=dict(name="renders/layout.png",sha=hashlib.sha256(p.read_bytes()).hexdigest())
+        self.assertTrue(critic.frames_store.detail_sheet(root,[frame]))
+        Image.new("RGB",(1400,900)).save(p)
+        self.assertIsNone(critic.frames_store.detail_sheet(root,[frame]))
+
     def test_short_answer_not_accepted(self):
         for i,reason in enumerate(["length",None]):
             self.mark(self.renders(2,str(i)))

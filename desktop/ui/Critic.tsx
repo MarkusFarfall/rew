@@ -1,4 +1,4 @@
-import { priority, TechnicalReview, type Technical } from "./Technical";
+import { priority, TechnicalReview, needsReview, type Technical } from "./Technical";
 import "./critic.css";
 import { useRoute } from "../../src/ApiRoute";
 import type { CriticTarget } from "./CriticDefaults";
@@ -76,6 +76,7 @@ type Review = {
   elapsedMs?: number;
   names: string[];
   retryNames?: string[];
+  retryCalls?: number;
   views?:Record<string,string>;
   ideas?:string[];
   cost: number;
@@ -433,12 +434,12 @@ export function Critic({
     );
   }
   const staleScan=Object.values(state.technical||{}).some(v=>v.stale);
-  const urgent=Object.values(state.technical||{}).some(v=>v.pending?.length||(!v.stale&&v.findings?.some(f=>f[0]===0)));
+  const urgent=Object.values(state.technical||{}).some(v=>!v.stale&&needsReview(v));
   const failed=!status.busy&&latest?.state==="error";
   const blocked=offline||!hasKey||exhausted||off;
   const headline=offline?"Нет связи со Studio":status.busy?status.text:off?"Визуальный критик выключен":
     !hasKey?"Нужен ключ API":exhausted?"Лимит проверки исчерпан":failed?status.text:
-    urgent?"Есть критические замечания к сцене":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
+    urgent?"Нужно сверить результаты проверки":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
     staleScan?"Нужен свежий замер":p.mode==="manual"?"Ручная проверка":status.text;
   const openSettings=()=>settings({id,focus:state.focus,linked:!!state.linked,mode:p.mode,budget:p.budget,model:p.model});
   const checked=latest?.state==="pass"&&!urgent&&!staleScan&&!pending.length&&!status.new;
@@ -465,7 +466,7 @@ export function Critic({
         {!off&&!blocked&&failed&&!canRetry&&<p className="cr-hint">Для повтора нужны те же выбранные кадры. Проверьте выбор в разделе «Кадры и референсы».</p>}
         {!off&&!status.busy&&canRetry&&latest&&<button className="cr-link" disabled={busy||blocked}
           onClick={()=>act({check:true,retry:latest.id})}>
-          Повторить оставшиеся · {remaining.length} · платно
+          Повторить оставшиеся · {remaining.length} · платно{(latest.retryCalls??0)>1 && ' · запросов '+latest.retryCalls}
         </button>}
         {latest?.summary&&<p className="cr-verdict">{(status.busy||!!status.new)&&<small>Прошлая проверка · </small>}{latest.summary}</p>}
       </section>

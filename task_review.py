@@ -84,7 +84,10 @@ def advice(report, final=False):
     for editor,scan in report.get("technical",{}).items():
         if scan.get("stale") or scan.get("pending"):
             reasons.append(editor+": earlier checks unconfirmed. Inspect changed parts before claiming fixes.")
-        if any(x[0]==0 for x in scan.get("findings",[])):
+        if scan.get("review"):
+            todo=[v["id"] for v in scan["review"] if not v["addressed"]]
+            if todo:reasons.append(editor+": check "+("P0 " if any(f[0]==0 for f in scan.get("findings",[])) else "")+", ".join(todo)+" before finish. Inspect the affected state. Use quality_checks for intentional contacts with observed evidence.")
+        elif any(x[0]==0 for x in scan.get("findings",[])):
             reasons.append(editor+": P0 candidates. Verify functional clearance or structural faults now. Repair confirmed faults before polishing. No global pass from a local image.")
     differences=[dict(id=c["id"],**x) for c in report.get("criteria",[]) for x in c.get("comparisons",[]) if not x["match"]]
     if differences:

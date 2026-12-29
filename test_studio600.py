@@ -209,4 +209,5 @@ class Studio6(Base):
         self.assertEqual(self.summary()["remarks"],[])
         self.check().assert_not_called()
         self.panel(check=True,retry=history["id"])
-        self.check().assert_called_once()
+        self.assertEqual(history["retryCalls"],3)
+        self.assertEqual(self.check().call_count,3)

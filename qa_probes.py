@@ -18,8 +18,9 @@ def assembly_review():
     sheet=[]
     roles=[
       ("decor",r"letter|decal|label|logo|эмблем|надпис|букв|строчк|side.?rib|stitch"),
-      ("tire",r"tyre|tire|tread|shoulder.?lug|шина|покрыш|протектор|резина"),
-      ("arch",r"fender|mudguard|fairing|wheel.?arch|арка|подкрыл|брызговик"),
+      ("tire",r"tyre|tire|tread|shoulder.?lug|(?<![а-яё])шина|покрыш|протектор|резина"),
+      ("drive",r"gearbox|transmission|driveshaft|crankshaft|\bgear\b|шестерн|кардан|коробка передач|вал кпп|коленвал"),
+      ("arch",r"крыло (?:перед|зад)|коляска . крыло|fender|mudguard|fairing|wheel.?arch|арка|подкрыл|брызговик"),
       ("wheel",r"wheel|колес|колёс|запаск"),
       ("door",r"door|drawer|двер|ящик"),
       ("clothing",r"cloth|shirt|jacket|dress|pants|skirt|sleeve|брюк|куртк|одежд|рукав|плать|юбк"),
@@ -79,6 +80,7 @@ def assembly_review():
     # A sweep avoids an all-pairs mesh test. Treat functional pairs before generic contact.
     def rank(a,b):
         pair={a,b}
+        if pair in ({"drive","arch"},{"drive","seat"},{"door","seat"},{"door","panel"},{"wing","body"},{"clothing","body"}):return 0
         if pair & {"wheel","tire"}:
             if pair & {"arch","door","panel","seat","body"}:return 0
             if pair & {"frame","plate"}:return 1
@@ -126,7 +128,7 @@ def assembly_review():
         n=(b-a).cross(c-a).normalized()
         vals=[n.dot(p-a) for p in u]
         return min(vals)<-eps and max(vals)>eps
-    def section(A,B,face,other):
+    def section(A,B,face,other,priority):
         # Cut through an actual edge/face intersection, not the centre of the bounds.
         from mathutils.geometry import intersect_ray_tri
         hits=[]
@@ -152,7 +154,7 @@ def assembly_review():
                 if len(line)==4 and line[:2]!=line[2:] and max(map(abs,line))<20000 and all(min(line[d::2])<145 and max(line[d::2])>-145 for d in (0,1)):seg.append(tuple(line))
             return sorted(set(seg),key=lambda l:min(l[0]**2+l[1]**2,l[2]**2+l[3]**2))[:120]
         aa,bb=lines(A),lines(B)
-        if aa and bb:sheet.append(dict(axis='XYZ'[axis],at=round(center[axis],5),a=aa,b=bb,objects=[aobj.name,bobj.name]))
+        if aa and bb:sheet[:]=[dict(priority=priority,axis='XYZ'[axis],at=round(center[axis],5),a=aa,b=bb,objects=[aobj.name,bobj.name])]
     for rank_value,aobj,bobj in sorted(candidates,key=lambda f:f[0]):
         if seconds()>3.0 or tests>=18000:
             if rank_value==0:high_complete=False
@@ -172,20 +174,26 @@ def assembly_review():
             one=[v[k] for k in f[i]];two=[u[k] for k in h[j]]
             if cuts(one,two,eps) and cuts(two,one,eps):
                 ra,rb=objects[aobj][2],objects[bobj][2]
-                p=0 if rank_value==0 and "tire" in (ra,rb) else 1 if rank_value<=1 else 2
+                p=0 if rank_value==0 and ("tire" in (ra,rb) or {ra,rb}=={"drive","arch"}) else 1 if rank_value<=1 else 2
                 if p==0 and "panel" in (ra,rb):
                     panel,tire=(aobj,bobj) if ra=="panel" else (bobj,aobj)
                     lower,upper,_=objects[tire]
                     # A support plane under a tyre can intentionally intersect a soft contact patch.
                     if objects[panel][1][2] < lower[2]+(upper[2]-lower[2])*.15:p=2
                 add(p,"cross",aobj.name,bobj.name)
-                if not sheet and (p!=0 or "arch" in (ra,rb)):section(A,B,one,two)
+                if not sheet or p<sheet[0]['priority']:section(A,B,one,two,p)
                 break
         else:
             if len(pairs)>2500:
                 if rank_value==0:high_complete=False
                 note("contact-budget")
     if not objects:note("empty-scene")
+    if seconds()<3.0:
+        for o in ctx.scene.objects:
+            if seconds()>3.1:note("driver-budget");break
+            if o.animation_data and o.visible_get():
+                for d in o.animation_data.drivers:
+                    if not d.mute and (not d.is_valid or not d.driver.is_valid):add(0,"invalid-driver",o.name,d.data_path)
     rows=sorted(issues.values(),key=lambda r:(r[0],r[1]!="contour",not re.search(r'fender|arch|mudguard|арка',r[2]+r[3],re.I),r[2],r[3]))
     # Reserve coverage across assemblies rather than repeating every lug, tooth or fastener.
     def family(s):return re.sub(r'(tyre|tread|shoulderlugs|[. _-]?\d+$)','',s.lower())
@@ -213,15 +221,27 @@ int count=0, checks=0, total=0;
 System.Func<string,string> esc = t => "\""+System.Text.RegularExpressions.Regex.Replace(t,@"[^\w .()\-]","_")+"\"";
 System.Action<int,string,string,string,int> add = (sev,kind,a,b,n)=>{
  total++;
- if(rows.Count<36 || sev==0){
+ if(rows.Count<36 || sev<=1){
     string row="["+sev+","+esc(kind)+","+esc(a)+","+esc(b)+","+n+"]";
-    if(sev==0)rows.Insert(0,row);else rows.Add(row);
+    if(sev==0)rows.Insert(0,row);
+    else if(sev==1){
+      int pos=rows.FindIndex(x=>x.StartsWith("[2,")||x.StartsWith("[3,"));
+      if(pos<0)rows.Add(row);else rows.Insert(pos,row);
+    }else rows.Add(row);
     if(rows.Count>36)rows.RemoveAt(36);
  }
 };
+var documentType=System.Type.GetType("UnityEngine.UIElements.UIDocument, UnityEngine.UIElementsModule");
+var scrollType=System.Type.GetType("UnityEngine.UI.ScrollRect, UnityEngine.UI");
 var buttonType=System.Type.GetType("UnityEngine.UI.Button, UnityEngine.UI");
 var graphicType=System.Type.GetType("UnityEngine.UI.Graphic, UnityEngine.UI");
 var raycast=graphicType==null?null:graphicType.GetProperty("raycastTarget");
+var eventsType=System.Type.GetType("UnityEngine.EventSystems.EventSystem, UnityEngine.UI");
+var raycasterType=System.Type.GetType("UnityEngine.UI.GraphicRaycaster, UnityEngine.UI");
+var interactable=buttonType==null?null:buttonType.GetMethod("IsInteractable",System.Type.EmptyTypes);
+var corners=new UnityEngine.Vector3[4];
+int buttons=0;
+bool hasEvents=false;
 var pending=new System.Collections.Generic.Stack<UnityEngine.Transform>();
 var colliders=new System.Collections.Generic.List<UnityEngine.Collider>();
 if(!scene.isLoaded || UnityEditor.EditorApplication.isCompiling || UnityEditor.EditorApplication.isUpdating)
@@ -242,13 +262,58 @@ while(pending.Count>0){
  if(mesh!=null && mesh.enabled && mesh.sharedMesh==null)add(1,"empty-collider",go.name,"",1);
  var body=go.GetComponent<UnityEngine.Rigidbody>();
  if(body!=null && !body.isKinematic && body.detectCollisions && go.GetComponentInChildren<UnityEngine.Collider>()==null)add(1,"no-collider",go.name,"",1);
- if(buttonType!=null && raycast!=null && go.GetComponent(buttonType)!=null){
-    bool receives=false;
-    foreach(var graphic in go.GetComponentsInChildren(graphicType,false)){
-      var behaviour=graphic as UnityEngine.Behaviour;
-      if(behaviour!=null && behaviour.isActiveAndEnabled && (bool)raycast.GetValue(graphic,null)){receives=true;break;}
+ if(eventsType!=null){
+    var events=go.GetComponent(eventsType) as UnityEngine.Behaviour;
+    if(events!=null && events.isActiveAndEnabled)hasEvents=true;
+ }
+ if(documentType!=null && go.GetComponent(documentType)!=null && !flags.Contains(esc("ui-toolkit")))flags.Add(esc("ui-toolkit"));
+ var button=buttonType==null?null:go.GetComponent(buttonType) as UnityEngine.Behaviour;
+ var rect=tr as UnityEngine.RectTransform;
+ if(button!=null && button.isActiveAndEnabled && rect!=null && raycast!=null &&
+    (interactable==null || (bool)interactable.Invoke(button,null))){
+    var canvas=go.GetComponentInParent<UnityEngine.Canvas>();
+    if(canvas!=null && canvas.isActiveAndEnabled){
+      var rootCanvas=canvas.rootCanvas;
+      var area=rootCanvas.transform as UnityEngine.RectTransform;
+      buttons++;
+      bool receives=false;
+      foreach(var graphic in go.GetComponentsInChildren(graphicType,false)){
+        var behaviour=graphic as UnityEngine.Behaviour;
+        if(behaviour!=null && behaviour.isActiveAndEnabled && (bool)raycast.GetValue(graphic,null)){receives=true;break;}
+      }
+      if(!receives)add(1,"button-raycast",go.name,canvas.name,1);
+      var caster=raycasterType==null?null:canvas.GetComponent(raycasterType) as UnityEngine.Behaviour;
+      if(raycasterType!=null && (caster==null || !caster.isActiveAndEnabled))add(1,"no-raycaster",go.name,canvas.name,1);
+      bool stopGroups=false;
+      for(var parent=tr;parent!=null && !stopGroups;parent=parent.parent){
+        foreach(var group in parent.GetComponents<UnityEngine.CanvasGroup>()){
+          if(!group.isActiveAndEnabled)continue;
+          if(!group.blocksRaycasts || group.alpha<=0.001f){
+            add(1,"canvas-group",go.name,parent.name,1);stopGroups=true;break;
+          }
+          if(group.ignoreParentGroups)stopGroups=true;
+        }
+      }
+      if(area!=null && rootCanvas.renderMode!=UnityEngine.RenderMode.WorldSpace && area.rect.width>0 && area.rect.height>0){
+        checks++;
+        rect.GetWorldCorners(corners);
+        var bounds=area.rect;
+        float left=float.MaxValue,right=float.MinValue,top=float.MinValue,bottom=float.MaxValue;
+        foreach(var point in corners){
+          var local=area.InverseTransformPoint(point);
+          left=UnityEngine.Mathf.Min(left,local.x); right=UnityEngine.Mathf.Max(right,local.x);
+          bottom=UnityEngine.Mathf.Min(bottom,local.y); top=UnityEngine.Mathf.Max(top,local.y);
+        }
+        bool outside=right<=bounds.xMin || left>=bounds.xMax || top<=bounds.yMin || bottom>=bounds.yMax;
+        float spill=UnityEngine.Mathf.Max(bounds.xMin-left,right-bounds.xMax,bounds.yMin-bottom,top-bounds.yMax);
+        if(spill>0.5f || outside){
+          var scroll=scrollType==null?null:go.GetComponentInParent(scrollType) as UnityEngine.Behaviour;
+          if(scroll!=null && scroll.isActiveAndEnabled){
+            if(!flags.Contains(esc("scroll-view")))flags.Add(esc("scroll-view"));
+          }else add(1,outside?"ui-outside":"ui-clipped",go.name,rootCanvas.name,UnityEngine.Mathf.Clamp(UnityEngine.Mathf.CeilToInt(spill),1,1000000));
+        }
+      }
     }
-    if(!receives)add(2,"button-raycast",go.name,"",1);
  }
  var rt=tr as UnityEngine.RectTransform;
  if(rt!=null && (rt.rect.width<=0 || rt.rect.height<=0) && go.GetComponent<UnityEngine.CanvasRenderer>()!=null)add(2,"zero-ui",go.name,"",1);
@@ -256,6 +321,8 @@ while(pending.Count>0){
    if(c.enabled && !c.isTrigger)colliders.Add(c);
  }
 }
+if(buttons>0 && !hasEvents && eventsType!=null && pending.Count==0 && UnityEngine.SceneManagement.SceneManager.sceneCount==1)
+ add(1,"no-events",scene.name.Length>0?scene.name:"EventSystem","",buttons);
 int tries=0;
 var seen=new System.Collections.Generic.HashSet<UnityEngine.Collider>();
 foreach(var a in colliders){

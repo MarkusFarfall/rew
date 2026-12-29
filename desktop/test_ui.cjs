@@ -58,7 +58,7 @@ async function check(browser) {
           if(q.prefs)window.reviewPrefs=q.prefs;
           if(q.do==="reopen")window.reopened=q.remark;
           const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
-          return {linked:!!window.linked,technical:{blender:{scene:"Test",revision:3,objects:22,checked:17,total:1,partial:["dense-pair"],findings:[[0,"contour","Rear panel","",7]],section:{axis:"X",at:1.5,objects:["Panel","Tire"],a:[[-50,-20,50,20]],b:[[-30,30,30,-30]]}}},focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
+          return {linked:!!window.linked,technical:{unity:{scene:"Shop",revision:3,mode:"Edit",objects:9,checked:2,total:2,partial:["scroll-view"],review:[{index:1,id:"qa_unity_3_1",addressed:false}],delta:{added:1,repeated:1,absent:2},findings:[[2,"animator","Decor","",1],[1,"ui-outside","Buy","Shop",220]]},blender:{scene:"Test",revision:3,objects:22,checked:17,total:1,partial:["dense-pair"],findings:[[0,"contour","Rear panel","",7]],section:{axis:"X",at:1.5,objects:["Panel","Tire"],a:[[-50,-20,50,20]],b:[[-30,30,30,-30]]}}},focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
             coverage:{stage:"v6",rev:24,expected:17,submitted:8,matching:8,described:8,missing:9},selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
             status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
             history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
@@ -221,7 +221,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.15.zip"]);
+  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.16.zip"]);
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true,compare:true,mode:"auto",auto_send:true,retry_paid:false,cadence:"balanced",role:"Авто",level:"Обычный"});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
@@ -369,7 +369,13 @@ async function check(browser) {
   await click("Сохранить и подключить задачу",defaults);
   await page.waitForFunction(()=>window.lastApply?.include==="sample");
   await click("К задаче",defaults);
-  await local.locator("summary").click();
+  const shop=local.locator("details").filter({hasText:"Unity"});
+  await shop.locator("summary").click();
+  await shop.getByText(/Кнопка за пределами Canvas/).waitFor();
+  assert.match(await shop.locator(".qa-row").first().innerText(),/Buy/);
+  assert.match(await shop.innerText(),/повторились 1/);
+  await shop.locator("summary").click();
+  await local.locator("summary").filter({hasText:"Blender"}).click();
   await local.getByText(/Самопересечение контура/).waitFor();
   const zoom=local.locator(".qa-cut");
   await zoom.click();

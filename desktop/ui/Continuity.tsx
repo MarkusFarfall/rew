@@ -1,4 +1,4 @@
-import { TechnicalReview, type Technical } from "./Technical";
+import { TechnicalReview, needsReview, type Technical } from "./Technical";
 import { useState } from "react";
 import { ClipboardCheck, ArrowRight, X } from "lucide-react";
 import { Resume } from "./Resume";
@@ -26,7 +26,7 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
     r.no_evidence.length?"Нужны подтверждения":"Сверка с планом";
   const rethink=!!r.rethink?.length;
   const mismatches=r.criteria?.flatMap(c=>c.comparisons?.filter(x=>!x.match)??[])??[];
-  const technicalRisk=Object.values(r.technical??{}).some(s=>s.stale || s.pending?.length || s.findings?.some(f=>f[0]===0));
+  const technicalRisk=Object.values(r.technical??{}).some(needsReview);
   const warnings=[
     technicalRisk && "Проверьте замеры в разделе «Этапы». Отметка агента не снимает технические замечания.",
     !!mismatches.length && "Есть расхождения в замерах агента.",
