@@ -199,6 +199,7 @@ def coverage(db, name, data):
                     (len(names)==1 and report.get("verdict") in ("pass","fix"))):
                 seen.add(n)
     return dict(rev=batch["rev"],stage=batch["stage"],focus=stage_focus(batch["stage"]),expected=total,submitted=len(selected),
+                unmatched=data.get("unmatched_pairs",0),
                 matching=len(matching),described=len(seen),missing=max(0,total-len(seen)))
 
 
@@ -236,6 +237,7 @@ def checkpoint(db, name, rev, data, op, stage):
     scope = {}
     if requested is not None or stage:
         data.pop("critic_originals",None)
+        data.pop("unmatched_pairs",None)
     if requested is not None:
         if config(db,name)[0]["agent_refs"] and re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             cp=data.get("checkpoints")
@@ -244,6 +246,7 @@ def checkpoint(db, name, rev, data, op, stage):
             if isinstance(pairs,dict):
                 originals={}
                 pairs = match_result_pairs(pairs, requested)
+                declared=len(review["pairs"])
                 review["pairs"] = pairs
                 for after,before in pairs.items():
                     upload=isinstance(before,str) and re.fullmatch(r"[a-f0-9]{64}\.(?:png|jpe?g|webp)",before,re.I)
@@ -262,6 +265,9 @@ def checkpoint(db, name, rev, data, op, stage):
                     originals[before]=digest
                     if len(originals)==frames_store.REFERENCES:
                         break
+                unmatched=declared-sum(v in originals for v in pairs.values())
+                if unmatched:
+                    data["unmatched_pairs"]=unmatched
                 if originals:
                     data["critic_originals"]=originals
         accepted = frames_store.register(db, exchange_root(db), name, requested, "result")
@@ -403,6 +409,10 @@ def result(db, name, rev):
         return dict(state="held", answer="Критик закончил, замечания ждут решения пользователя. Продолжай.")
     if remarks:
         out["advice"] = ADVICE
+    if any(r["severity"] in ("critical","major") for r in remarks):
+        out["next_check"]="Prioritize the affected region before dependent work. Return a targeted proof; continue independent tasks."
+    elif out["state"]=="unknown":
+        out["next_check"]="Unverified stage. Inspect missing evidence locally before relying on it. Do not repeat a paid review or render unchanged views."
     return out
 
 
@@ -420,6 +430,8 @@ def note(db, name):
             lines.append(prefix + FAILED_REVIEW)
         elif last["sent"] and config(db, name)[0]["auto_send"]:
             lines.append(prefix + last["state"] + " · " + (last["summary"] or "")[:500])
+            if last["state"]=="unknown":
+                lines.append("Этап не подтверждён. Проверь недостающие данные локально, без повторной отправки прежних кадров.")
     if len(lines)==1 and not journal.untold(db,name):
         return None
     for r in journal.for_agent(db, name, only_new=True):
@@ -440,6 +452,7 @@ def memory(db, name):
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_focus'").fetchone():
         focus=focus_data(db,_latest(db,name)[1])
         out["review_profile"]=focus["profile"]
+        out["quality_checks"]=focus["workflow"]
 
         if focus["note"]:
             out["user_checks"]=focus["note"]
@@ -459,6 +472,8 @@ def memory(db, name):
     elif last and prefs["auto_send"] and last["sent"]:
         out["last"] = dict(verdict=last["state"], stage=last["stage"])
         out["last"]["summary"] = last["summary"]
+    if remarks or (out.get("last") or {}).get("verdict")=="unknown":
+        out["next_check"]="Reconcile unresolved items against the current editor. Verify affected areas first; prior unknown is not approval."
     return out or None
 
 
@@ -581,14 +596,45 @@ PROFILES = (
 )
 
 
+def exact_visual(task):
+    if re.search(r"дуэл|pvp|мультипле|multiplayer|матч|бой\b|битв|соотношени|формат кадра|aspect ratio|квадратн\w* кадр",str(task),re.I) and not re.search(r"копи|оригинал|replica|референс",str(task),re.I):
+        return False
+    return bool(re.search(r"(?<!\d)1\s*[:кkв]\s*1(?!\d)|точн\w* копи|как в оригинале|exact replica|pixel.perfect|один в один",str(task),re.I))
+
+
+def quality_rule(data, stage=""):
+    spec=data.get("spec") or {}
+    task=str(data.get("task") or spec.get("task",""))
+    engine=str(spec.get("engine","")).lower()
+    rules=[]
+    if exact_visual(task):
+        rules.append("Для копии сравни одинаковые ракурсы по ориентирам и локальным различиям. Совпадение габаритов не доказывает сходство. Сначала силуэт и пропорции, затем поверхности и узнаваемые узлы, потом отделка. Не подтверждай скрытые детали.")
+    if re.search(r"интерфейс|меню|кнопк|\bui\b|hud|layout",task+" "+stage,re.I):
+        rules.append("UI: проверь отступы, контраст, длинный текст, разные размеры окна и состояния. Для нажатий нужен тест перехода.")
+    if re.search(r"gameplay|геймпле|физик|скрипт|ошибк|механик|логик|code|physics",task+" "+stage,re.I):
+        rules.append("Проверка поведения: сопоставь сценарий, ожидаемое и фактическое состояние, крайний случай и регрессию. Кадр подтверждает только видимое. Не требуй эталон внешности для проверки логики.")
+    if "unity" in engine or re.search(r"\bunity\b",task,re.I):
+        rules.append("Unity: отделяй вид Game View от работы в Play Mode. Для поведения нужны воспроизведение, ожидаемый и фактический результат, ошибки Console и повторный запуск.")
+    if "babylon" in engine or re.search(r"babylon|бабилон",task,re.I):
+        rules.append("Babylon.js: проверь активную камеру, масштаб и ориентацию импорта, материалы, перекрытия. Для интерактива нужны проверка ввода, resize и повторное открытие сцены.")
+    if re.search(r"реалис|фотореал|photoreal|realistic",task,re.I) and not re.search(r"blockout|блокаут|блокинг",stage,re.I):
+        rules.append("Реализм: ищи конкретные причины игрушечности — плоские поверхности, одинаковые блики, неверная толщина кромок, отсутствие контакта, повтор деталей. Учитывай масштаб кадра. Не навязывай реализм стилизованной задаче.")
+    return " ".join(rules)
+
+
 def focus_data(db, data):
     spec=data.get("spec") or {}
     task=str(data.get("task") or (spec.get("task") if isinstance(spec,dict) else "") or "")
-    label,_,rule=next(p for p in PROFILES if re.search(p[1],task,re.I|re.S))
+    profiles=PROFILES
+    if re.search(r"интерфейс|меню|кнопк|\bui\b|hud|layout",task,re.I):
+        profiles=(PROFILES[1],*PROFILES)
+    label,_,rule=next(p for p in profiles if re.search(p[1],task,re.I|re.S))
+    if label=="Предметы" and re.search(r"скрипт|исправь ошибк|логик|fix bug|refactor",task,re.I):
+        label,rule="Логика","Проверь только видимые проявления ошибки. Не требуй рендера для невизуальной задачи."
     if label=="Автомобили":
         rule+=" Для финала при наличии оригинала приоритеты: сходство 30%, геометрия и конструкция 25%, детали 20%, материалы 15%, технические дефекты 10%. Не выставляй баллы без данных."
     row=db.execute("SELECT note FROM critic_focus WHERE profile=?", (label,)).fetchone()
-    return dict(profile=label,rule=rule,note=row[0] if row else "")
+    return dict(profile=label,rule=rule,note=row[0] if row else "",workflow=quality_rule(data))
 
 
 def review_evidence(data):
@@ -601,7 +647,13 @@ def review_evidence(data):
     for key in ("features","tests"):
         items=review.get(key)
         if isinstance(items,list):
-            out[key]=[redact(v.strip()[:180]) for v in items[:12] if isinstance(v,str) and v.strip()]
+            out[key]=[]
+            for v in items[:12]:
+                if isinstance(v,dict):
+                    v=" · ".join(f"{k}={v[k]}" for k in ("requirement","view","status","test","expected","actual","result","source")
+                               if isinstance(v.get(k),(str,int,float)))
+                if isinstance(v,str) and v.strip():
+                    out[key].append(redact(v.strip()[:260]))
     return out
 
 
@@ -614,6 +666,9 @@ def stage_focus(stage):
         (r"surfaces|поверхност|кузов", "Плавность поверхностей, стыки, профиль и блики. Отложи оценку микродеталей и материалов."),
         (r"details|детализац|детали", "Форма узлов крупно, крепления, зазоры, сохранность общего силуэта."),
         (r"materials|материал|текстур", "Масштаб фактур, отражения, прозрачность, читаемость формы, сохранность геометрии."),
+        (r"layout|\bui\b|hud|интерфейс|меню", "Оцени иерархию, масштабирование, читаемость, переполнение и показанные состояния."),
+        (r"rigging|animation|риг\b|анимац", "Сопоставь позы, опору, деформации. Плавность по статичному кадру не проверяется."),
+        (r"import|импорт|export|экспорт", "Сравни исходник и целевой редактор: оси, масштаб, материалы, прозрачность и пропавшие узлы."),
         (r"gameplay|геймплей|игровой цикл", "Понятность действия и видимая обратная связь. По статичному кадру не подтверждай работу управления."),
     ):
         if re.search(pattern,label):
@@ -665,6 +720,7 @@ def _prompt(db, name, prefs, job, results, refs):
         "" if any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
         "Этап: " + job["stage"],
         stage_focus(job["stage"]),
+        quality_rule(frozen if revision else info,job["stage"]),
         f"Результат: {len(results)} кадров. Заполни views для каждого номера 1…{len(results)}.",
         "Кадры результата: " + ", ".join(f"{i}: {f['name']}" for i, f in enumerate(results, 1)),
     ]
@@ -688,7 +744,7 @@ def _prompt(db, name, prefs, job, results, refs):
         parts.append(
             "Открытые замечания: " + "; ".join(f"#{r['id']} {r['text']} (проверка: {r['how']})" for r in opened)
         )
-    parts.append("В summary отдельно оцени применимые аспекты: сходство с оригиналом, конструкция и геометрия, материалы, детализация. Для каждого дай видимый признак или укажи, чего не видно. Не требуй новых кадров без конкретного риска. Невидимость сама по себе не дефект. По перспективе не измеряй размеры.")
+    parts.append("Для заявленных пар укажи в views номера кадра и R, совпадающий признак и конкретное расхождение или ограничение. Если ракурсы несовместимы, не выдавай точное сходство. В summary отдельно оцени применимые аспекты: сходство с оригиналом, конструкция и геометрия, материалы, детализация. Для каждого дай видимый признак или укажи, чего не видно. Не требуй новых кадров без конкретного риска. Невидимость сама по себе не дефект. По перспективе не измеряй размеры.")
     for issue in opened:
         if issue["proof_sha"]:
             index = next((i for i,f in enumerate(results,1) if f["name"]==issue["proof"] and f["sha"]==issue["proof_sha"]),None)
@@ -888,12 +944,24 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         with connection(path) as db:
             _, data = _latest(db, name)
             refs = frames_store.references(db, exch, name, data)
-            needs_original=bool(re.search(r"1\s*[:кk]\s*1|точн\w* копи|как в оригинале|exact replica",str(data.get("task","")),re.I))
+            needs_original=exact_visual(data.get("task",""))
             pairs={}
+            aligned=set()
+            expected_pairs={}
+            unresolved=False
             if (prefs["compare"] or prefs["agent_refs"]) and kind!="manual":
                 frozen=db.execute("SELECT body FROM revisions WHERE project=? AND rev=?",(name,job["source_rev"] or job["rev"])).fetchone()
                 if frozen and prefs["agent_refs"]:
                     saved=json.loads(frozen[0])
+                    unresolved=bool(saved.get("unmatched_pairs"))
+                    evidence_block=saved.get("checkpoints")
+                    mappings=evidence_block.get("review") if isinstance(evidence_block,dict) else None
+                    raw=mappings.get("pairs") if isinstance(mappings,dict) else None
+                    if isinstance(raw,dict):
+                        expected_pairs=match_result_pairs(raw,[f["name"] for f in results])
+                        keys=mappings.get("aligned")
+                        if isinstance(keys,list):
+                            aligned=set(match_result_pairs({k:"mask" for k in keys[:24] if isinstance(k,str)},[f["name"] for f in results]))
                     existing={r["name"] for r in refs}
                     for filename,digest in (saved.get("critic_originals") or {}).items():
                         if len(refs)>=frames_store.REFERENCES:
@@ -911,7 +979,7 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         batches = [results[i:i+8] for i in range(0,len(results),8)]
         traces = []
         fallback_used = False
-        original_missing=False
+        original_missing=needs_original and unresolved
         for index, group in enumerate(batches,1):
             if kind!="manual":
                 with connection(path) as db:
@@ -922,7 +990,12 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                         return finish("skip","Новый этап уже начался. Дальнейшие запросы отменены.",cost=reserve)
             phase = "Подготовка кадров"
             before=[pairs[f["name"]] for f in group if f["name"] in pairs and frames_store.valid(exch,pairs[f["name"]]["name"])]
-            jpegs, part, guides, missing = frames_store.sheets(exch, group, refs+before)
+            preferred={expected_pairs.get(f["name"]) for f in group}
+            ordered=sorted(refs,key=lambda f:f["name"] not in preferred)
+            jpegs, part, guides, missing = frames_store.sheets(exch, group, ordered+before)
+            originals={r["name"] for r in guides if not r.get("after")}
+            if needs_original and any(pair and pair not in originals for pair in preferred):
+                original_missing=True
             if needs_original and not any(not ref.get("after") for ref in guides):
                 original_missing=True
             skipped.extend(missing)
@@ -930,6 +1003,19 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 continue
             with connection(path) as db:
                 text = _prompt(db, name, prefs, job, part, guides)
+            if aligned:
+                import technical
+                for index_in_group,frame in enumerate(part,1):
+                    if frame["name"] not in aligned:continue
+                    ref=next((g for g in guides if not g.get("after") and g["name"]==expected_pairs.get(frame["name"])),None)
+                    if not ref:continue
+                    try:
+                        blobs=[(exch/f["name"]).read_bytes() for f in (ref,frame)]
+                        if any(hashlib.sha256(b).hexdigest()!=f["sha"] for b,f in zip(blobs,(ref,frame))):continue
+                        metrics=technical.silhouette(*blobs)
+                        text+=f"\nКадр {index_in_group}: пересечение совмещённых масок относительно объединения {metrics}. Проверь выравнивание, это не оценка качества всей модели."
+                    except (ValueError,OSError,ImportError):
+                        text+=f"\nКадр {index_in_group}: маски несопоставимы, не называй процент совпадения."
             blocks = [dict(type="text", text=text)] + [
                 dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=j)) for j in jpegs
             ]
@@ -1245,6 +1331,7 @@ def panel(path, q):
             )
         return dict(
             agentOriginals=list(data.get("critic_originals") or {}) if prefs["agent_refs"] else [],
+            quality=[c for c in data.get("quality_checks",[]) if c["state"]!="verified"],
             focus=focus, evidence=review_evidence(data), coverage=coverage(db,name,data),
             prefs=prefs,
             spent=spent,

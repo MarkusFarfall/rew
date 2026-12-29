@@ -70,7 +70,9 @@ def inspect(db, name, data):
     receipts = db.execute("""SELECT tool,status FROM receipts JOIN runs ON runs.id=receipts.run
         WHERE runs.task=? ORDER BY receipts.id DESC LIMIT 8""", (name,))
     unknown = [text(r[0]) for r in receipts if r[1] in ("unknown","running")]
-    return dict(unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
+    quality=[dict(id=c["id"],state=c["state"],target=text(c["target"]),evidence=text(c["evidence"]))
+             for c in data.get("quality_checks",[]) if c["state"]!="verified"]
+    return dict(quality=quality,unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
                 no_evidence=unproven[:6], removed=missing[:4], repeated=repeated,
                 unanswered=pending[:10], uncertain=unknown[:5],
                 verified=text(data.get("verified"),400), next=text(data.get("next"),320))
@@ -79,6 +81,8 @@ def inspect(db, name, data):
 def advice(report, final=False):
     # Compact and advisory only. Never turn a stale checklist into an instruction to undo edits.
     reasons = []
+    if report.get("quality"):
+        reasons.append("Unresolved checks: verify the affected prerequisite before dependent polish. Continue independent work. Never mark the affected stage complete without evidence.")
     if report["repeated"]:
         reasons.append("Three identical checkpoints. Check the current obstacle, then cover another independent open item if feasible.")
     if report["removed"]:
@@ -100,5 +104,5 @@ def advice(report, final=False):
             reasons.append("Check inbox and reply to pending user messages.")
     if not reasons:
         return None
-    return dict(advice=" ".join(reasons), **{k: report[k][:3] for k in
+    return dict(advice=" ".join(reasons),quality=report.get("quality",[])[:8], **{k: report[k][:3] for k in
         ("removed","blocked","uncertain","no_evidence","unanswered","open","unlinked") if report[k]})

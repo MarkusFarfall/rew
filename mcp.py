@@ -36,7 +36,8 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.8, rerun to resume
+  review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.9, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -241,7 +242,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.8"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.9"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -579,6 +580,14 @@ def run(cmd: str, args: list[str]) -> None:
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
     if scope and scope not in SUPPORTED:
         raise BridgeError("Expected --backend blender|unity|babylon")
+    if cmd=="review" and args[:1]==["overlay"]:
+        import technical
+        if len(args)!=4:raise ValueError("review overlay REF_MASK RESULT_MASK NEW.png")
+        try:
+            print(json.dumps(technical.silhouette(Path(args[1]).read_bytes(),Path(args[2]).read_bytes(),args[3])))
+        except ImportError:
+            raise ValueError("Local overlay needs Pillow. Use Studio aligned masks or inspect manually.")
+        return
     if cmd=="skill" and args==["babylon-editor"]:
         return print((HERE/"BABYLON.md").read_text("utf8"))
     if cmd=="babylon" or (cmd in ("call","describe") and args and args[0].startswith("babylon.")):

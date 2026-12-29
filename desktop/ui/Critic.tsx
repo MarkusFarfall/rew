@@ -76,13 +76,14 @@ type Review = {
   ideas?:string[];
   cost: number;
 };
-type Focus = {profile:string;rule:string;note:string};
+type Focus = {profile:string;rule:string;note:string;workflow?:string};
 type Data = {
   focus?: Focus;
+  quality?:{id:string;state:string;target:string;evidence:string}[];
   agentOriginals?:string[];
   evidence?: {features?:string[];tests?:string[]};
   prefs: Pref;
-  coverage?:{rev:number;stage:string;focus?:string;expected:number;submitted:number;matching:number;described:number;missing:number};
+  coverage?:{unmatched?:number;rev:number;stage:string;focus?:string;expected:number;submitted:number;matching:number;described:number;missing:number};
   spent: number;
   selected: number;
   references: number;
@@ -221,6 +222,7 @@ function ReviewFocus({focus,evidence,busy,save}:{focus:Focus;evidence:Data["evid
   return <details className="cr-coverage cr-priorities">
     <summary style={{cursor:"pointer"}}>Что проверяем · <b>{focus.profile}</b> {focus.note && "· Свои критерии"}</summary>
     <p>{focus.rule}</p>
+    {focus.workflow && <p>{focus.workflow}</p>}
     <label>На что обратить особое внимание
       <textarea style={{display:"block",width:"100%",margin:"8px 0",minHeight:72}} maxLength={600}
         placeholder="Например, сверить глубину посадки деталей и крепления с оригиналом"
@@ -618,9 +620,17 @@ export function Critic({
       {state.focus && !off && <ReviewFocus key={JSON.stringify([id,state.focus.profile,state.focus.note])}
         focus={state.focus} evidence={state.evidence} busy={busy||offline}
         save={focusNote=>act({focusNote,profile:state.focus?.profile})}/>}
+      {!!state.quality?.length && <details className="cr-coverage cr-priorities" open>
+        <summary>Осталось проверить · {state.quality.length}</summary>
+        {state.quality.map(item=><div key={item.id}>
+          <b>{item.state==="blocked"?"Заблокировано":"В работе"} · {item.target}</b>
+          <p>{item.evidence}</p>
+        </div>)}
+      </details>}
       {state.coverage && !off && <section className="cr-coverage">
         <div className="cr-line"><b>{state.coverage.stage} · версия {state.coverage.rev}</b>
         <span>Описано {state.coverage.described} из {state.coverage.expected}</span></div>
+        {!!state.coverage.unmatched && <p role="status">Не удалось связать с оригиналом: {state.coverage.unmatched}. Проверьте имена кадров и доступность эталонов.</p>}
         {state.coverage.focus && <p>{state.coverage.focus}</p>}
         <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
         <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>

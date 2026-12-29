@@ -288,6 +288,19 @@ def dispatch(db, name, q):
                 data[field] = update[field]
         if "checkpoints" not in update and isinstance(data.get("checkpoints"),dict):
             data["checkpoints"].pop("review",None)
+        if "quality_checks" in update:
+            changes=update["quality_checks"]
+            require(isinstance(changes,list) and len(changes)<=32,"Use up to 32 quality checks per checkpoint")
+            checks={c["id"]:c for c in data.get("quality_checks",[])}
+            for item in changes:
+                require(isinstance(item,dict) and isinstance(item.get("id"),str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,48}",item["id"])
+                        and item.get("state") in ("open","verified","blocked")
+                        and all(isinstance(item.get(k),str) and 0<len(item[k].strip())<=300 for k in ("target","evidence")),
+                        "quality_checks require id, target, state open|verified|blocked, evidence")
+                checks[item["id"]]={k:item[k] for k in ("id","state","target","evidence")}
+            pending_checks=[v for v in checks.values() if v["state"]!="verified"]
+            require(len(pending_checks)<=64,"Resolve earlier checks before adding more")
+            data["quality_checks"]=pending_checks+[v for v in checks.values() if v["state"]=="verified"][-12:]
         if "plan" in update:
             plan=update["plan"]
             require(isinstance(plan,list) and len(plan)<=50 and all(isinstance(item,dict) and
@@ -526,6 +539,8 @@ def cli(args, path, send, read):
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
         if scope:
             response["coverage_at_checkpoint"]=scope
+            if scope.get("unmatched"):
+                response["reference_gap"]="Missing or ambiguous reference pairs. Check exact exchange paths and permission. No automatic paid retry."
             if scope["matching"]<scope["expected"]:
                 response["review_gap"]="Incomplete current frame set. Submit missing authorized final frames or explain omissions. Never claim full review."
         if guidance:

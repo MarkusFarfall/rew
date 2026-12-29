@@ -174,3 +174,36 @@ def verify(ws, scope, show, measure=None):
                 incomplete.append(label+" "+type(exc).__name__)
     if incomplete:
         raise ValueError("Inspection incomplete: "+", ".join(incomplete))
+
+def silhouette(reference, result, output=None):
+    """Aligned alpha or binary masks only. No camera inference or automatic warping."""
+    import io
+    from PIL import Image, ImageChops, ImageOps
+    def mask(raw):
+        with Image.open(io.BytesIO(raw),formats=["PNG","WEBP"]) as im:
+            if im.width*im.height>12000000:
+                raise ValueError("Reduce mask size")
+            im=ImageOps.exif_transpose(im)
+            if "A" in im.getbands() and im.getchannel("A").getextrema()==(0,255):
+                channel=im.getchannel("A")
+            elif im.mode in ("L","1") and len(im.getcolors(2) or [])==2:
+                channel=im.convert("L")
+                if channel.getextrema()!=(0,255):
+                    raise ValueError("Use black and white masks")
+            else:
+                raise ValueError("Use transparent background or black background with white foreground")
+            return channel.point(lambda p:255 if p>=128 else 0)
+    a,b=mask(reference),mask(result)
+    if a.size!=b.size:
+        raise ValueError("Align camera, crop, scale and pixel dimensions before comparing masks")
+    missing=ImageChops.subtract(a,b)
+    extra=ImageChops.subtract(b,a)
+    common=ImageChops.darker(a,b)
+    union=ImageChops.lighter(a,b).histogram()[255]
+    if output:
+        # White overlap, red missing, cyan excess.
+        overlay=Image.merge("RGB",(a,b,b))
+        with open(output,"xb") as stream:
+            overlay.save(stream,format="PNG")
+    return dict(iou=round(common.histogram()[255]/union,4),missing_px=missing.histogram()[255],
+                extra_px=extra.histogram()[255],missing_box=missing.getbbox(),extra_box=extra.getbbox())
