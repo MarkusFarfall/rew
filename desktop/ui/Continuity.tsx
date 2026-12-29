@@ -7,6 +7,9 @@ export type ContinuityReport = {
   unlinked?:{id:string;text:string}[]; total:number; done:number; open:string[]; blocked:string[]; removed:string[];
   no_evidence:string[]; repeated:boolean; unanswered:number[]; uncertain:string[];
   verified:string; next:string;
+  criteria?:{id:string;title:string;test:string;state?:"verified"|"open"|"blocked"|"unproven";evidence?:string}[];
+  similar?:string; rethink?:string[];
+  attempts?:{id:string;previous:string;current:string}[];
 };
 
 export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspect}:{
@@ -17,14 +20,16 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
   const heading=r.repeated?"Три отметки без изменений":r.blocked.length?"В плане есть препятствия":
     r.open.length?"Остались пункты плана":!r.total?"Агент ещё не передал план":
     r.no_evidence.length?"Нужны подтверждения":"Сверка с планом";
+  const rethink=!!r.rethink?.length;
   const warnings=[
+    rethink && "Повторная проблема. Стоит проверить причину и сравнить другой способ с лучшей версией.",
     r.uncertain.length>0 && "Сначала проверьте результат незавершённых вызовов.",
     r.unanswered.length>0 && "Есть сообщения без ответа.",
     !!r.unlinked?.length && "Есть пожелания без связи с планом.",
     r.removed.length>0 && "Из плана исчезли открытые пункты.",
   ].filter(Boolean);
   const signature=JSON.stringify([idle,pendingReport,heading,r.done,r.total,r.next,warnings]);
-  if(!detailed && (!idle && !pendingReport && !r.repeated || hidden===signature))return null;
+  if(!detailed && (!idle && !pendingReport && !rethink && !r.repeated || hidden===signature))return null;
   return <section className={"continuity"+(detailed?" detailed":"")} aria-label="Сверка задачи">
     <div className="continuity-title"><ClipboardCheck size={17}/>
       <b>{idle?"Пауза · проверьте состояние агента":heading}</b>
@@ -38,6 +43,20 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
       {idle && <Resume id={id} ready={ready}/>}
       {!detailed && <button onClick={inspect}>Сверить пункты <ArrowRight size={14}/></button>}
     </div>
+    {detailed && r.similar && <p><b>{r.similar}</b> · три версии одного ракурса выглядят похоже. Для мелких правок проверьте изменённый участок.</p>}
+    {detailed && !!r.criteria?.length && <div className="review-criteria">
+      <strong>Как проверить результат</strong>
+      <p>Предложенные проверки зависят от задачи. Отметки заполняет агент.</p>
+      {r.criteria.map(c=>{
+        const attempt=r.attempts?.find(a=>a.id===c.id);
+        return <details key={c.id} open={attempt?true:undefined} style={{padding:"7px 0",borderBottom:"1px solid var(--border)"}}>
+          <summary style={{cursor:"pointer"}}>{c.title} · <span style={{color:attempt?"#f6ae61":"var(--accent)"}}>{attempt?"Сменить подход":c.state==="verified"?"Есть отчёт":c.state==="open"?"В работе":c.state==="blocked"?"Препятствие":c.state==="unproven"?"Нет конкретного результата":"Предложено"}</span></summary>
+          <p>{c.test}</p>
+          {attempt && <p>Раньше · {attempt.previous}</p>}
+          {c.evidence && <p>Сейчас · {c.evidence}</p>}
+        </details>
+      })}
+    </div>}
     {r.next && detailed && <p><b>Дальше</b> · {r.next}</p>}
     {warnings.length>0 && <p>{warnings.join(" ")}</p>}
     {detailed && ([

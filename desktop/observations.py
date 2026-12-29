@@ -53,6 +53,70 @@ def inspect(root, task, base, jobs):
             continue
 
 
+def similar_views(db, root, task, started, changed):
+    """Local advisory only. Compare three versions of one named view in the current run."""
+    import json
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
+        return
+    row=db.execute("SELECT prefs FROM critic_settings WHERE task=?",(task,)).fetchone()
+    if not row:
+        return
+    prefs=json.loads(row[0])
+    if not isinstance(prefs,dict) or not prefs.get("discover") or prefs.get("mode")!="auto":
+        return
+    import critic
+    import critic_frames
+    from PIL import Image,ImageChops,ImageStat
+    exch=root/"exchange"
+    folder=exch/"renders"/task
+    newest=sorted((f for f in changed if Path(f[0]).parent==folder),key=lambda f:-f[2])
+    labels={}
+    for raw,_,stamp in newest:
+        if stamp>=started:
+            key=critic.version_key(Path(raw).name)
+            if key and re.search(r"\.(?:jpg|jpeg|png|webp)$",key[1],re.I):
+                labels.setdefault(key[:2],key[2])
+    if not labels:
+        return
+    rows=db.execute("SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND excluded=0 AND added>=? ORDER BY added DESC LIMIT 80",(task,started/1e9)).fetchall()
+    db.execute("""CREATE TABLE IF NOT EXISTS review_signals(
+        task TEXT PRIMARY KEY, started INTEGER, sample TEXT, similar INTEGER, told INTEGER)""")
+    for (prefix,suffix),version in list(labels.items())[:3]:
+        found=[]
+        for name,digest in rows:
+            if (exch/name).parent!=folder:
+                continue
+            key=critic.version_key(Path(name).name)
+            if key and key[:2]==(prefix,suffix) and key[2]<=version:
+                found.append((key[2],name,digest))
+        group=sorted(found,reverse=True)[:3]
+        if len(group)<3 or group[0][0]!=version or len({f[0] for f in group})<3:
+            continue
+        # Never send paths, local pixels or inferred defects to an external model.
+        images=[]
+        for _,name,digest in group:
+            if not critic_frames.valid(exch,name):
+                break
+            try:
+                im,actual=critic_frames._load(exch/name,(128,128))
+                if actual!=digest or (images and im.size!=images[0].size):
+                    break
+                images.append(im)
+            except (OSError,ValueError,Image.DecompressionBombError):
+                break
+        if len(images)!=3:
+            continue
+        delta=max(sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3 for a,b in zip(images,images[1:]))
+        sample=" → ".join("v"+str(v) for v,_,_ in group[::-1])
+        with db:
+            db.execute("""INSERT INTO review_signals VALUES(?,?,?,?,0)
+                ON CONFLICT(task) DO UPDATE SET started=excluded.started, sample=excluded.sample,
+                similar=excluded.similar, told=CASE WHEN started=excluded.started THEN told ELSE 0 END""",
+                (task,started,sample,int(delta<4)))
+        if delta<4:
+            break
+
+
 def scan(path, root, previous):
     settings=output_policy.status(root)
     base=None if settings.get("error") else Path(settings["base"])
@@ -80,6 +144,10 @@ def scan(path, root, previous):
             stable.difference_update(known)
             if not stable:
                 continue
+            try:
+                similar_views(db,root,task,started,stable)
+            except (sqlite3.Error,ImportError,OSError,ValueError):
+                pass
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if not db.execute("SELECT 1 FROM runs WHERE task=? AND started=?",(task,started)).fetchone():

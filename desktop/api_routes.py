@@ -179,6 +179,13 @@ class Routes:
                     self.vault(dict(action="nyx_delete", slot=slot))
             return dict(group=group, count=len(ids), models=[m for m in MODELS if ROUTE[m]==group])
 
+    STUDIO_METHOD = """
+Work from evidence. In plan.checks give concrete acceptance conditions for this actual request in Russian.
+Name the smallest discriminating test and an observable failure for each outcome. Use production.checks only if present in the schema.
+Test the most uncertain assumption early, before dependent work. Give an alternative method if the same defect persists.
+When references are listed but pixels are unavailable here, tell the executor to inspect them. Do not infer species anatomy, measurements, topology or object counts from generic templates. A reference match needs comparable poses and distinctive local features. Behavior needs an input and resulting state. Motion needs a sequence. Avoid renders for logic-only work. Respect scope and output limits.
+"""
+
     def plan(self, body):
         model = body.get("model")
         if body.get("max_tokens") not in (1350,4096,8192) or len(json.dumps(body,ensure_ascii=False)) > 95000:
@@ -191,6 +198,9 @@ class Routes:
                     token = self._slot(group)
                     if token and token in payload:
                         raise ValueError("Уберите ключ из текста задания")
+        system=body.get("system")
+        if isinstance(system,str) and system.startswith("Stage 2.") and len(payload)+len(self.STUDIO_METHOD)<94500:
+            body=dict(body,system=system.replace("Return exactly one JSON object",self.STUDIO_METHOD+"Return exactly one JSON object",1))
         result = self.for_model(model)(body)
         return {k: result.get(k) for k in ("content", "usage", "route", "stop_reason", "studio_model", "studio_cost")}
 

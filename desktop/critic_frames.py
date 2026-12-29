@@ -217,3 +217,54 @@ def sheets(exch, results, refs):
             jpegs.append(_sheet(cells[start : start + PER_SHEET], prefix, start + 1))
         used.append(kept)
     return jpegs, used[0], used[1], skipped
+
+
+def comparison(exch, results, refs, pairs, regions):
+    """One bounded, side-by-side detail sheet from images already in this request."""
+    from PIL import Image, ImageDraw
+    rows=[]
+    for i,result in enumerate(results,1):
+        name=result["name"]
+        j=next((k for k,r in enumerate(refs,1) if not r.get("after") and r["name"]==pairs.get(name)),None)
+        if not j:
+            continue
+        ref=refs[j-1]
+        if ref["sha"]==result["sha"]:
+            continue
+        boxes=regions.get(name)
+        if not (isinstance(boxes,list) and len(boxes)==2 and all(
+            isinstance(b,list) and len(b)==4 and all(type(v) in (int,float) and 0<=v<=1 for v in b)
+            and b[2]-b[0]>=.05 and b[3]-b[1]>=.05 for b in boxes)):
+            boxes=[[0,0,1,1]]*2
+        cells=[]
+        for f,box in zip((result,ref),boxes):
+            try:
+                if not valid(exch,f["name"]):
+                    break
+                im,sha=_load(exch/f["name"],(1800,1800))
+                if sha!=f["sha"]:
+                    break
+                rect=tuple(round(v*side) for v,side in zip(box,im.size*2))
+                if rect[2]<=rect[0] or rect[3]<=rect[1]:
+                    break
+                im=im.crop(rect)
+                im.thumbnail((600,580))
+                cells.append(im)
+            except (OSError,ValueError,Image.DecompressionBombError):
+                break
+        if len(cells)==2:
+            rows.append((i,j,cells))
+        if len(rows)>=2:
+            break
+    if not rows:
+        return None
+    sheet=Image.new("RGB",(1220,612*len(rows)),(21,22,27))
+    draw=ImageDraw.Draw(sheet)
+    for row,(i,j,cells) in enumerate(rows):
+        for col,im in enumerate(cells):
+            x,y=610*col,612*row
+            draw.text((x+10,y+5),("FRAME "+str(i)) if not col else "R"+str(j),fill="white")
+            sheet.paste(im,(x+(610-im.width)//2,y+26+(580-im.height)//2))
+    buf=io.BytesIO()
+    sheet.save(buf,"JPEG",quality=92)
+    return base64.b64encode(buf.getvalue()).decode()

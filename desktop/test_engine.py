@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.10.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.11.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.10.zip")
+                    agent=agent.with_name("mcp-agent-v12.11.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):
@@ -106,6 +106,10 @@ with tempfile.TemporaryDirectory() as t:
                     env={**os.environ,"PYTHONUTF8":"1"},capture_output=True,timeout=120)
                 assert previous.returncode==0,"12.3 compatibility"
                 assert "doors" in invoke("session","resume","hub","--brief")
+                assessment=json.loads(invoke("session","assess"))
+                assert assessment["assessment"]["criteria"][0]["id"]=="outcome"
+                assert json.loads(invoke("session","assess"))["rev"]==assessment["rev"]
+                print("Packaged session assess OK",flush=True)
                 assert "since_checkpoint" in invoke("session","recover")
                 if "--babylon" in sys.argv:
                     assert status["babylonMode"]=="read"

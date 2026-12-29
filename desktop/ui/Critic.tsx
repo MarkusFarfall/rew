@@ -641,7 +641,7 @@ export function Critic({
       {!off && state.focus && <div className="cr-coverage">
         <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.discover}
           onChange={e=>save({discover:e.target.checked})}/> Подхватывать кадры из renders этой задачи</label>
-        {p.discover && <small>{p.mode!=="auto" || p.cadence==="economy" ? "Кадры попадут в список без фоновой проверки." : p.cadence==="balanced" ? "После 8 вызовов и 90 с без новых кадров — одна проверка до 4 кадров в Nyxos за версию, если агент пропустил этап." : "Новые серии до 4 кадров отправляются в Nyxos после паузы в пределах бюджета."}</small>}
+        {p.discover && <small>{p.mode!=="auto" || p.cadence==="economy" ? "Кадры попадут в список без фоновой проверки." : p.cadence==="balanced" ? "Если агент пропустил этап, Studio проверит до 4 кадров один раз за версию после 90 с тишины или 2 мин потока. Нужны два разных вида и два вызова. После 8 вызовов достаточно одного вида." : "Новые серии до 4 кадров отправляются в Nyxos после паузы в пределах бюджета."}</small>}
         <label><input type="checkbox" disabled={busy||status.busy||offline} checked={!!p.agent_refs}
           onChange={e=>save({agent_refs:e.target.checked})}/> Принимать референсы агента</label>
         <small>До 6 общедоступных изображений из отчёта агента отправятся в Nyxos с этапом агента. Вложения пользователя имеют приоритет. Расход может вырасти.</small>

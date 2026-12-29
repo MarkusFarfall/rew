@@ -51,6 +51,19 @@ class Routing(unittest.TestCase):
             self.assertNotIn("private",result["error"])
             self.send.assert_called_once()
 
+    def test_method_only_in_second_stage(self):
+        self.connect()
+        for n,model in enumerate((HAIKU,GLM)):
+            for stage in (1,2):
+                system=f"Stage {stage}. Return exactly one JSON object"
+                body=dict(model=model,max_tokens=8192 if stage==2 else 1350,system=system)
+                self.routes.plan(body)
+                sent=self.send.call_args.args[1]
+                self.assertEqual(body["system"],system)
+                self.assertEqual(self.send.call_count,2*n+stage)
+                self.assertEqual("observable failure" in sent["system"],stage==2)
+                self.assertTrue(sent["system"].endswith("Return exactly one JSON object"))
+
     def test_migration(self):
         self.slots["legacy"]="mock-test-key-v2"
         self.routes.verify(dict(slot="legacy"))

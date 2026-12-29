@@ -248,7 +248,7 @@ def for_agent(db, task, only_new=False):
     where = "task=? AND state='open' AND released IS NOT NULL" + (" AND told=0" if only_new else "")
     rows = db.execute(f"SELECT * FROM critic_remarks WHERE {where} ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 ELSE 3 END,id", (task,)).fetchall()
     db.execute(f"UPDATE critic_remarks SET told=1,delivered=coalesce(delivered,?) WHERE {where}", (time.time(),task))
-    return [dict(id=r["id"], severity=r["severity"], phase=r["phase"] or "delivered", frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
+    return [dict(id=r["id"], severity=r["severity"], **({"retry":"Defect persisted after correction. Test the cause, compare a different method against the best version under identical conditions."} if r["fails"] else {}), phase=r["phase"] or "delivered", frame=r["frame"], text=r["text"], check=r["how"]) for r in rows]
 
 
 def untold(db, task):

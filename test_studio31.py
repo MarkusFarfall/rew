@@ -3,7 +3,7 @@ import json, subprocess, tempfile, unittest, zipfile, sys
 class Skills(unittest.TestCase):
     def test_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with zipfile.ZipFile("mcp-agent-v12.10.zip") as z:
+            with zipfile.ZipFile("mcp-agent-v12.11.zip") as z:
                 z.extractall(tmp)
                 cards=json.loads(z.read("cards.json"))
                 self.assertEqual(len(cards),140)

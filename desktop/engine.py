@@ -561,7 +561,7 @@ def delete_project(project_id):
         db.execute("DELETE FROM revisions WHERE project=?", (project_id,))
         if "job_tasks" in tables and "jobs" in tables:
             db.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM job_tasks WHERE task=?)",(project_id,))
-        for tbl in ("editor_bindings","job_tasks","file_observations", "task_renders", "companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
+        for tbl in ("review_windows","review_signals","editor_bindings","job_tasks","file_observations", "task_renders", "companion", "analyses", "critic_settings", "critiques", "critic_remarks", "critic_frames"):
             if tbl in tables:
                 db.execute(f"DELETE FROM {tbl} WHERE task=?", (project_id,))
     with alerts.lock:

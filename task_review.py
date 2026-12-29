@@ -72,7 +72,7 @@ def inspect(db, name, data):
     unknown = [text(r[0]) for r in receipts if r[1] in ("unknown","running")]
     quality=[dict(id=c["id"],state=c["state"],target=text(c["target"]),evidence=text(c["evidence"]))
              for c in data.get("quality_checks",[]) if c["state"]!="verified"]
-    return dict(quality=quality,unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
+    return dict(similar=similar(db,name),**assessment(data,marks),quality=quality,unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
                 no_evidence=unproven[:6], removed=missing[:4], repeated=repeated,
                 unanswered=pending[:10], uncertain=unknown[:5],
                 verified=text(data.get("verified"),400), next=text(data.get("next"),320))
@@ -81,6 +81,8 @@ def inspect(db, name, data):
 def advice(report, final=False):
     # Compact and advisory only. Never turn a stale checklist into an instruction to undo edits.
     reasons = []
+    if report.get("rethink"):
+        reasons.append(RETHINK)
     if report.get("quality"):
         reasons.append("Unresolved checks: verify the affected prerequisite before dependent polish. Continue independent work. Never mark the affected stage complete without evidence.")
     if report["repeated"]:
@@ -94,6 +96,8 @@ def advice(report, final=False):
     if report["unlinked"] and (final or report["total"]):
         reasons.append("Some user requests have no plan link. Compare them to current scope before adding covers IDs. Ignore superseded items.")
     if final:
+        if any(c.get("state")=="unproven" for c in report.get("criteria",[])):
+            reasons.append("Generic pass claims need observed evidence. State the actual outcome or report it unverified.")
         if not report["total"]:
             reasons.append("No checklist. Compare the request and later messages with verified outcomes.")
         if report["no_evidence"]:
@@ -104,5 +108,114 @@ def advice(report, final=False):
             reasons.append("Check inbox and reply to pending user messages.")
     if not reasons:
         return None
-    return dict(advice=" ".join(reasons),quality=report.get("quality",[])[:8], **{k: report[k][:3] for k in
+    return dict(advice=" ".join(reasons),attempts=report.get("attempts",[]),quality=report.get("quality",[])[:8], **{k: report[k][:3] for k in
         ("removed","blocked","uncertain","no_evidence","unanswered","open","unlinked") if report[k]})
+
+
+# Compose independent checks. Existing tasks and non-AI workflows use the same contract.
+RULES = (
+    ("identity",r"копи[яию]|референс|по фото|как на фото|replica|ликенесс|likeness|reference image|один в один",
+     "Сходство", "Сопоставить позу и ракурс. Сверить силуэт и отличительные детали крупно, указать оставшиеся различия."),
+    ("anatomy",r"\b(?:попуга|волнисти[кч]|птиц|животн|кошк|собак|лошад|звер|ворон[ауые]|bird|budgie|parrot|animal|dog\b|cat\b)\w*",
+     "Анатомия", "Уточнить вид по исходникам. Проверить профиль головы, глаза, опору, суставы и направление покрова по зонам."),
+    ("portrait",r"портрет|челове[кч]|лицо|лица\b|portrait|human face",
+     "Лицо", "Сравнить профиль, посадку глаз, веки и характерные пропорции при близком выражении и перспективе."),
+    ("surface",r"реалис|фотореал|pbr|материал|оперени|шерст|texture|фактур|photoreal|realistic",
+     "Материалы", "При сопоставимом свете проверить масштаб структуры, переходы, отражения, повторы и контактные тени."),
+    ("motion",r"\bриг(?:ом|а|у|е|и|гинг\w*)?\b|анимац|морган|движени|скелет|взмах|\brig(?:ged|ging)?\b|animation|blink",
+     "Движение", "Сравнить покой, промежуточную и крайнюю позы, контакт, деформации и возврат. Проверить последовательность во времени."),
+    ("ui",r"интерфейс|меню|кнопк|адаптив|вёрстк|верстк|\bui\b|\bhud\b|layout|button|screen size",
+     "Интерфейс", "Проверить размеры окна, длинный текст, фокус и доступность действия. Пройти изменённый сценарий и выход из него."),
+    ("behavior",r"геймпле|механик|игр[ауыое]\b|управлени|логик|физик|клик|сохранени|gameplay|\bgame\b|click|physics|input|script|скрипт",
+     "Поведение", "Зафиксировать исходное состояние, действие, ожидаемый и фактический результат. Повторить после сброса и проверить крайний случай."),
+    ("transfer",r"импорт|экспорт|пере[вн]е[зс]ти|перенос|\b(?:glb|gltf)\b|fbx|import|export",
+     "Перенос", "Открыть результат в разрешённой целевой среде, сверить масштаб, оси, материалы, ссылки и сохранность нужных свойств."),
+    ("regression",r"исправ|почин|баг|ошибк|не работа|доработ|fix\b|bug\b|regression|repair",
+     "Регрессия", "Воспроизвести исходную проблему. Проверить тот же случай после изменения и соседний рабочий сценарий."),
+)
+
+
+def criteria(data):
+    spec=data.get("spec")
+    spec=spec if isinstance(spec,dict) else {}
+    hints=spec.get("hints")
+    hints=hints if isinstance(hints,dict) else {}
+    plan=hints.get("plan")
+    goal=str(data.get("task") or spec.get("task") or "")
+    engine=str(spec.get("engine","")).lower()
+    if engine=="auto":
+        engine=str(hints.get("editor","")).lower()
+    if spec.get("mode")=="audit":
+        return [dict(id="audit",title="Анализ",test="Проверять только чтением. Отделить наблюдения от предположений, указать источник и ограничения.")]
+    tests={}
+    def add(key,title,test):
+        tests[key]=dict(id=key,title=title,test=test)
+    if isinstance(plan,dict) and text(plan.get("checks")):
+        add("brief","Критерии задания",text(plan["checks"],300))
+    for key,pattern,title,check in RULES:
+        subject=re.sub(r"\b(?:резервн|запасн|страховочн)\w*\s+копи\w*","",goal,flags=re.I) if key=="identity" else goal
+        if re.search(pattern,subject,re.I):
+            add(key,title,check)
+    if re.search(r"(?<!\d)1\s*[:кkв]\s*1(?!\d)",goal,re.I) and not re.search(r"дуэл|бой\b|pvp|матч|aspect|соотношени|формат",goal,re.I):
+        add("identity",*RULES[0][2:])
+    if "identity" in tests and "anatomy" in tests:
+        add("markings","Индивидуальные признаки","Сверить форму и расположение отметин, рельеф вокруг глаз и границы покрова. Совпадения вида и цветов недостаточно.")
+    if "unity" in engine and ("behavior" in tests or "ui" in tests or "motion" in tests):
+        add("unity","Unity","Проверить в Play Mode при разрешении, сравнить Console до и после, повторить вход. Отделить ошибки компиляции от поведения.")
+    if "babylon" in engine:
+        add("babylon","Babylon.js","Проверить сцену в рантайме, камеру и загрузку ресурсов после повторного открытия. Для интерактива проверить ввод и resize.")
+    if "blender" in engine and spec.get("save") and not ("behavior" in tests and len(tests)==1):
+        add("blender","Blender","Проверить сохранённую копию без потери открытой сцены. Проверить внешние зависимости и изменённые объекты.")
+    if not tests:
+        add("outcome","Результат","Проверить запрошенное изменение в целевой среде и записать конкретное наблюдение.")
+    return list(tests.values())
+
+
+def assessment(data,marks):
+    """A receipt is evidence of an attempt. No local heuristic certifies a deliverable."""
+    tests={r["id"]:r for r in criteria(data)}
+    retry=[]
+    attempts=[]
+    for check in data.get("quality_checks",[]):
+        key=check["id"]
+        e=text(check.get("evidence"),300)
+        row=tests.setdefault(key,dict(id=key,title=text(check["target"],80),test=text(check["target"])))
+        weak=not e or re.fullmatch(r"(ok|pass(ed)?|done|готово|да|проверено|работает|test passed|успешно|[-—.]+)[.! ]*",e,re.I)
+        row.update(state="unproven" if weak and check["state"]=="verified" else check["state"],evidence=e)
+        if check["state"]!="open":
+            continue
+        # Count distinct attempts only. Carrying the same issue through a mark is free.
+        history=[]
+        for snapshot in marks:
+            old=next((v for v in snapshot.get("quality_checks",[]) if v["id"]==key),None)
+            if not old or old["state"]!="open" or old["target"]!=check["target"]:
+                break
+            note=text(old.get("evidence"),240)
+            if note and note not in history:
+                history.append(note)
+        if len(history)>=2:
+            retry.append(key)
+            attempts.append(dict(id=key,previous=history[1],current=history[0]))
+    return dict(criteria=list(tests.values()),rethink=retry,attempts=attempts[:4])
+
+
+RETHINK = ("Repeated unresolved result. Isolate the cause with a discriminating test. "
+           "If the same defect persists, keep the best working version and try a different method on a copy. "
+           "Compare under identical conditions and keep the safer improvement. Do not repeat identical edits or paid submissions.")
+
+def similar(db,name,notify=False):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='review_signals'").fetchone():
+        return ""
+    row=db.execute("""SELECT sample,told,prefs FROM review_signals JOIN critic_settings USING(task)
+        WHERE task=? AND similar=1 AND started=(SELECT max(started) FROM runs WHERE task=?)""",(name,name)).fetchone()
+    if not row or (notify and row[1]):
+        return ""
+    try:
+        prefs=json.loads(row[2])
+        if prefs.get("mode")!="auto" or not prefs.get("discover") or (notify and not prefs.get("auto_send")):
+            return ""
+    except (AttributeError,ValueError,TypeError):
+        return ""
+    if notify:
+        db.execute("UPDATE review_signals SET told=1 WHERE task=?",(name,))
+    return row[0]

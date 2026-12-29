@@ -154,6 +154,11 @@ def dispatch(db, name, q):
         result = overview(db, name)
         result["handoff"] = handoff(db, name)
         return result
+    if op == "summary" and q.get("assess") is True:
+        require(row,"unknown task")
+        import task_review
+        status=task_review.inspect(db,name,json.loads(row["body"]))
+        return dict(rev=row["rev"],assessment=status,advice=task_review.advice(status,True))
     if op == "summary":
         if q.get("reference_permission"):
             if not STUDIO_APPROVAL or not row:
@@ -312,7 +317,7 @@ def dispatch(db, name, q):
             data["finish_reason"]=reason[:600]
         else:
             data.pop("finish_reason",None)
-        data["last_update"] = q.get("update")
+        data["last_update"] = q.get("update") or secrets.token_hex(12)
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
         if STUDIO_APPROVAL and op in ("finish","block"):
             data["close_request"]=op
@@ -380,7 +385,11 @@ def dispatch(db, name, q):
         if data.get("visual_set"):
             import critic
             result["coverage"]=critic.coverage(db,name,data)
-        guidance=task_review.advice(task_review.inspect(db,name,data),op!="mark")
+        status=task_review.inspect(db,name,data)
+        guidance=task_review.advice(status,op!="mark")
+        remaining=[v["id"] for v in status["criteria"] if v.get("state")!="verified"]
+        if remaining:
+            result["suggested_checks"]=remaining[:15]
         if guidance:
             result["checklist_review"]=guidance
     if review:
@@ -497,6 +506,9 @@ def cli(args, path, send, read):
             q = dict(op="handoff", id=name) if local.get("id")==name and local.get("run") else dict(op="resume", id=name, run=secrets.token_hex(16))
         case ["handoff"]:
             q = dict(op="handoff", id=local.get("id"))
+        case ["assess"]:
+            require(local.get("id"),"no session selected")
+            return print(json.dumps(send(dict(op="summary",id=local["id"],assess=True)),ensure_ascii=False))
         case ["status" | "elapsed" | "requirements" | "artifacts"]:
             q = dict(op="summary", id=local.get("id"))
         case ["mark" | "finish" | "block" as op, source]:
@@ -534,9 +546,13 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         data = response["data"]
+        suggested=response.get("suggested_checks")
         guidance = response.get("checklist_review")
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if suggested:
+            response["evidence_to_check"]=suggested
+            response["assess"]="session assess lists suggested tests. Record relevant quality_checks with stable IDs and concrete results. Skip irrelevant checks."
         if scope:
             response["coverage_at_checkpoint"]=scope
             if scope.get("unmatched"):

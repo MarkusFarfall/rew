@@ -64,7 +64,10 @@ async function check(browser) {
           id:project, data:{state:"active",task:"Тест",spec:{history:true}},
           critic:{open:0,disputed:window.reopened?0:1,busy:false,disputes:window.reopened?[]:[{id:7,text:"Щель в столе",reason:"Проверено снизу"}]},
           renders:[{state:"running",age:2,camera:"Стол",done:2,total:5,id:"job-123456789abcdef0"}],
-          continuity:{total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
+          continuity:{criteria:[{id:"behavior",title:"Поведение",test:"Проверить повторный вход",state:"open",evidence:"Первая попытка"},
+              {id:"ui",title:"Интерфейс",test:"Сверить окно",state:"open",evidence:"Обрезка при 950 px"}],
+              rethink:["ui"],attempts:[{id:"ui",previous:"Обрезка при 900 px",current:"Обрезка при 950 px"}],
+              similar:"v1 → v2 → v3",total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
               unanswered:[],uncertain:[],verified:"Модель готова",next:"Проверить открывание двери",unlinked:[{id:"r2",text:"Проверить окно"}]},
           timeline:[],pending:[],messages:[1,2].map(seq=>({
             seq,kind:"image",body:"renders/view"+seq+".png",created:Date.now()/1000
@@ -99,7 +102,7 @@ async function check(browser) {
   await page.goto("http://studio.test/");
   await nav("Новая задача");
   const defaults = page.locator(".review-defaults");
-  await defaults.getByText(/этапы и финал/).waitFor();
+  await defaults.getByText(/этапы,? (?:и )?финал/).waitFor();
   assert(await defaults.getByLabel("Автокритик",{exact:true}).isChecked());
   await defaults.getByText(/Лимит .*0.10/).click();
   await defaults.getByRole("button",{name:/GLM/}).click();
@@ -110,7 +113,7 @@ async function check(browser) {
   await nav("Новая задача");
   assert(!(await defaults.getByLabel("Автокритик",{exact:true}).isChecked()));
   await defaults.getByLabel("Автокритик",{exact:true}).check();
-  await defaults.getByText(/GLM.*этапы и финал/).waitFor();
+  await defaults.getByText(/GLM.*этапы,? (?:и )?финал/).waitFor();
   await text.fill("Текст из буфера");
   await text.press("Control+a");
   await text.press("Control+c");
@@ -154,8 +157,8 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.10.zip"));
-  assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true});
+  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.11.zip"));
+  assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender-unity"'));
@@ -235,6 +238,18 @@ async function check(browser) {
   await page.waitForFunction(()=>window.reopened===7);
   const visible=await page.locator(".continuity-actions").evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom);
   assert(visible,"Continuation buttons clipped");
+  await click("Этапы",page.locator(".dm-tabs"));
+  await page.locator(".review-criteria summary").first().click();
+  await page.getByText("Проверить повторный вход",{exact:true}).waitFor();
+  await page.locator(".review-criteria").getByText("Сменить подход").waitFor();
+  await page.getByText("Раньше · Обрезка при 900 px").waitFor();
+  await page.getByText("Сейчас · Обрезка при 950 px").waitFor();
+  await page.getByText("v1 → v2 → v3").waitFor();
+  for(const width of [900,1280,1920]){
+    await page.setViewportSize({width,height:720});
+    assert(await page.locator(".review-criteria").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.setViewportSize({width:900,height:640});
   await click("Диагностика",page.locator(".dm-tabs"));
   await page.getByText(/Закрепить редактор за задачей/).click();
   await page.locator(".binding-row input[type=number]").first().fill("8099");

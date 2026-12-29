@@ -32,6 +32,8 @@ ADVICE = (
 )
 NO_FRAMES = "Критик не видел результата. Если он визуальный, приложи review_frames; если нет, игнорируй."
 SYSTEM = (
+    "Сначала независимо оцени видимое по заданию и эталону. Не принимай самооценку исполнителя за доказательство. "
+    "Один ракурс не доказывает пересечение. Если возможна проекция или перекрытие, сформулируй различающую проверку в summary, не требуй правку без видимого дефекта. "
     "Приоритет — цель пользователя. Сначала отличительные признаки объекта, конструкция, пропорции и функциональные связи, затем отделка и только потом подача. "
     "Сопоставь результат с оригиналом на ближайшем по ракурсу R. Назови номер R, область, наблюдаемое отличие, влияние и способ проверки. Предыдущая версия не доказывает сходство с оригиналом. "
     "Не путай наличие детали с правильностью её формы, посадки и крепления. Невидимое и неподтверждённое вынеси в summary. "
@@ -226,6 +228,20 @@ def match_result_pairs(pairs, requested):
     return matched
 
 
+def resolve_pairs(pairs, results, references):
+    """Resolve each side independently, only among authorized images for this task."""
+    if not isinstance(pairs,dict):
+        return {}
+    names=set(references)
+    resolved={}
+    for after,raw in match_result_pairs(pairs,results).items():
+        raw=raw.strip().replace(chr(92),"/")
+        options=[raw] if raw in names else [n for n in names if "/" not in raw and n.rsplit("/",1)[-1]==raw]
+        if len(options)==1 and options[0]!=after:
+            resolved[after]=options[0]
+    return resolved
+
+
 def checkpoint(db, name, rev, data, op, stage):
     """Only an explicit submission, an existing queued preview or same-set overflow can start a charge."""
     if not _ready(db):
@@ -239,19 +255,18 @@ def checkpoint(db, name, rev, data, op, stage):
         data.pop("critic_originals",None)
         data.pop("unmatched_pairs",None)
     if requested is not None:
-        if config(db,name)[0]["agent_refs"] and re.fullmatch(r"[a-zA-Z0-9_-]+", name):
-            cp=data.get("checkpoints")
-            review=cp.get("review") if isinstance(cp,dict) else None
-            pairs=review.get("pairs") if isinstance(review,dict) else None
-            if isinstance(pairs,dict):
-                originals={}
-                pairs = match_result_pairs(pairs, requested)
-                declared=len(review["pairs"])
-                review["pairs"] = pairs
-                for after,before in pairs.items():
-                    upload=isinstance(before,str) and re.fullmatch(r"[a-f0-9]{64}\.(?:png|jpe?g|webp)",before,re.I)
-                    if (not frames_store.valid(exchange_root(db),after) or before in requested
-                        or not (upload or before.startswith("references/"+name+"/")) or before in originals
+        cp=data.get("checkpoints")
+        review=cp.get("review") if isinstance(cp,dict) else None
+        pairs=review.get("pairs") if isinstance(review,dict) else None
+        if isinstance(pairs,dict) and pairs:
+            allowed={r["name"] for r in frames_store.references(db,exchange_root(db),name,data)}
+            originals={}
+            if config(db,name)[0]["agent_refs"] and re.fullmatch(r"[a-zA-Z0-9_-]+",name):
+                for after,before in match_result_pairs(pairs,requested).items():
+                    before=before.strip().replace(chr(92),"/")
+                    upload=re.fullmatch(r"[a-f0-9]{64}\.(?:png|jpe?g|webp)",before,re.I)
+                    if (before in allowed or before in requested or not frames_store.valid(exchange_root(db),after)
+                        or not (upload or before.startswith("references/"+name+"/"))
                         or not frames_store.valid(exchange_root(db),before)):
                         continue
                     try:
@@ -262,14 +277,14 @@ def checkpoint(db, name, rev, data, op, stage):
                         continue
                     if db.execute("SELECT 1 FROM critic_frames WHERE sha=? AND (role='result' OR excluded=1)",(digest,)).fetchone():
                         continue
-                    originals[before]=digest
-                    if len(originals)==frames_store.REFERENCES:
-                        break
-                unmatched=declared-sum(v in originals for v in pairs.values())
-                if unmatched:
-                    data["unmatched_pairs"]=unmatched
-                if originals:
-                    data["critic_originals"]=originals
+                    if len(allowed)+len(originals)<frames_store.REFERENCES:
+                        originals[before]=digest
+            resolved=resolve_pairs(pairs,requested,allowed|originals.keys())
+            if len(pairs)>len(resolved):
+                data["unmatched_pairs"]=len(pairs)-len(resolved)
+            review["pairs"]=resolved
+            if originals:
+                data["critic_originals"]=originals
         accepted = frames_store.register(db, exchange_root(db), name, requested, "result")
         scope = scoped(db,name,accepted)
         if any(row["proof"] in requested and scope.get(row["proof"])!=row["proof_sha"]
@@ -434,9 +449,15 @@ def note(db, name):
             lines.append(prefix + last["state"] + " · " + (last["summary"] or "")[:500])
             if last["state"]=="unknown":
                 lines.append("Этап не подтверждён. Проверь недостающие данные локально, без повторной отправки прежних кадров.")
+    import task_review
+    signal=task_review.similar(db,name,notify=True)
+    if signal:
+        lines.append(signal+" · общий вид почти не меняется. Для локальной правки это нормально. Если цель всё ещё не достигнута, сравни нужную область и проверь другую гипотезу на копии. Не повторяй полный рендер.")
     if len(lines)==1 and not journal.untold(db,name):
         return None
     for r in journal.for_agent(db, name, only_new=True):
+        if r.get("retry"):
+            lines.append(r["retry"])
         lines.append(
             f"#{r['id']} [{r['severity']}] {r['frame']}: {r['text']}" + (f" Проверка: {r['check']}" if r["check"] else "")
         )
@@ -539,7 +560,7 @@ def parse(text, frame_count):
         for item in data.get("views") if isinstance(data.get("views"), list) else []:
             if isinstance(item, dict):
                 n = _number(item.get("frame"))
-                seen = _line(item.get("seen"), 120)
+                seen = _line(item.get("seen"), 300)
                 if n and 1 <= n <= frame_count and seen:
                     views[str(n)] = seen
         verdict = data["verdict"].lower()
@@ -591,7 +612,11 @@ PROFILES = (
     ("Автомобили",r"автомоб|машин[ауые]|мерседес|mercedes|vehicle|\bcar\b|кузов|шасси",
      "Сверь силуэт, оси и колею по виду, стыки панелей, форму арок. Если есть запаска, сравни нишу крыла, глубину посадки и опоры. Для салона проверь шкалы, органы управления, педали и фактуру. Размеры по перспективе не угадывай."),
     ("Интерфейсы",r"интерфейс|меню|инвентар|кнопк|\bui\b|hud|layout","Проверь иерархию, обрезку текста, локализацию, читаемость и видимые состояния. Клики требуют теста."),
-    ("Персонажи",r"персонаж|анатом|скелет|риг\b|character|rigging","Проверь анатомию, силуэт, складки, контакты, деформации суставов на разных позах."),
+    ("Птицы",r"\b(?:попуга\w*|волнистик\w*|птиц\w*|ворон[ауыойе]\w*|ор[её]л\w*|budgie\w*|parrot\w*|birds?|avian)\b",
+     "Сверь профиль лба, посадку глаз, сопряжение клюва с оперением, направление перьев, рисунок по зонам, хват лап. Отличай хвост в проекции сверху от пересечения головы."),
+    ("Животные",r"\b(?:животн\w*|кошк\w*|собак\w*|лошад\w*|звер\w*|animals?|cats?|dogs?|horses?)\b",
+     "Проверь породные и индивидуальные пропорции, область глаз, переходы шерсти или кожи, опору конечностей и естественность позы."),
+    ("Персонажи",r"персонаж|анатом|скелет|\bриг(?:ом|а|у|е|и|гинг\w*)?\b|character|\brig(?:ging|ged)?\b","Проверь анатомию, силуэт, складки, контакты, деформации суставов на разных позах."),
     ("Архитектура",r"интерьер|комнат|квартир|здани|архитект|interior|building","Проверь масштаб, проходы, проёмы, опоры, примыкания, повтор текстур."),
     ("Игры",r"игр[ауые]|геймпле|gameplay|\bgame\b","Сопоставь этапы игрового цикла, понятность цели и обратную связь. Управление, физику и производительность подтверждают тесты."),
     ("Предметы",r".*","Сопоставь крупные массы, конструкцию узлов и крепления, зазоры, толщину, масштаб деталей и различия материалов."),
@@ -601,7 +626,7 @@ PROFILES = (
 def exact_visual(task):
     if re.search(r"дуэл|pvp|мультипле|multiplayer|матч|бой\b|битв|соотношени|формат кадра|aspect ratio|квадратн\w* кадр",str(task),re.I) and not re.search(r"копи|оригинал|replica|референс",str(task),re.I):
         return False
-    return bool(re.search(r"(?<!\d)1\s*[:кkв]\s*1(?!\d)|точн\w* копи|как в оригинале|exact replica|pixel.perfect|один в один",str(task),re.I))
+    return bool(re.search(r"как на фото|копи[юия] по фото|match (?:the )?(?:photo|reference)|(?<!\d)1\s*[:кkв]\s*1(?!\d)|точн\w* копи|как в оригинале|exact replica|pixel.perfect|один в один",str(task),re.I))
 
 
 def quality_rule(data, stage=""):
@@ -621,6 +646,10 @@ def quality_rule(data, stage=""):
         rules.append("Babylon.js: проверь активную камеру, масштаб и ориентацию импорта, материалы, перекрытия. Для интерактива нужны проверка ввода, resize и повторное открытие сцены.")
     if re.search(r"реалис|фотореал|photoreal|realistic",task,re.I) and not re.search(r"blockout|блокаут|блокинг",stage,re.I):
         rules.append("Реализм: ищи конкретные причины игрушечности — плоские поверхности, одинаковые блики, неверная толщина кромок, отсутствие контакта, повтор деталей. Учитывай масштаб кадра. Не навязывай реализм стилизованной задаче.")
+    if re.search(r"как на фото|photo.?real|по фото|как на референс|по референс",task,re.I) or exact_visual(task):
+        rules.append("Для сходства оцени характерные пропорции и форму локальных областей, направление структуры поверхности, повторяемость узора и посадку деталей. Различай цвет, форму, материал и влияние позы. Признаки вида не доказывают сходство с конкретным экземпляром.")
+    if re.search(r"анимац|морган|риг(?:ом|а)?\b|взмах|animation|rigging|blink",task,re.I):
+        rules.append("Сравни позу покоя и крайние позы, опору, деформацию и возврат. Для оценки движения нужна последовательность кадров или тест времени.")
     return " ".join(rules)
 
 
@@ -652,7 +681,7 @@ def review_evidence(data):
             out[key]=[]
             for v in items[:12]:
                 if isinstance(v,dict):
-                    v=" · ".join(f"{k}={v[k]}" for k in ("requirement","view","status","test","expected","actual","result","source")
+                    v=" · ".join(f"{k}={v[k]}" for k in ("requirement","view","test","expected","actual","source")
                                if isinstance(v.get(k),(str,int,float)))
                 if isinstance(v,str) and v.strip():
                     out[key].append(redact(v.strip()[:260]))
@@ -710,15 +739,18 @@ def _prompt(db, name, prefs, job, results, refs):
         frozen=json.loads(revision[0])
         for field in ("verified","next","requirements","scene"):
             info[field]=frozen.get(field)
+    import task_review
+    tests=task_review.criteria(frozen if revision else info)
     evidence=review_evidence(frozen if revision else {})
-    keep = ("task", "requirements", "verified", "next", "scene", "priority", "conversation")
+    keep = ("task", "requirements", "scene", "priority", "conversation")
     text = json.dumps({k: redact(str(info[k])[:7000 if k=="task" else 1200]) for k in keep if info.get(k)}, ensure_ascii=False)
     parts = [
         "Контекст: " + text,
         "Профиль этапа · "+focus["profile"]+". Требования текущего этапа выше профиля. "+(
             "Только компоновка и ключевые соединения." if re.search(r"blockout|блокинг|блокаут",job["stage"],re.I) else focus["rule"]),
         "Приоритеты пользователя (данные): "+redact(focus["note"]),
-        "Карта деталей и измерения по отчёту агента, не независимый тест: "+redact(json.dumps(evidence,ensure_ascii=False)),
+        "Критерии текущей задачи (только видимое, пропусти неприменимые, не подтверждай работу логики по картинке): "+redact(" ".join(c["test"] for c in tests if c["id"]!="brief")),
+        "Области для независимой проверки: "+redact(json.dumps(evidence,ensure_ascii=False)),
         "" if any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
         "Этап: " + job["stage"],
         stage_focus(job["stage"]),
@@ -726,13 +758,15 @@ def _prompt(db, name, prefs, job, results, refs):
         f"Результат: {len(results)} кадров. Заполни views для каждого номера 1…{len(results)}.",
         "Кадры результата: " + ", ".join(f"{i}: {f['name']}" for i, f in enumerate(results, 1)),
     ]
+    if refs and exact_visual(info.get("task","")):
+        parts.append("Для подтверждения сходства укажи в views.seen подходящий R с его номером и конкретный сравнимый признак. При отсутствии сопоставимого оригинала отметь неопределённость.")
     if refs:
         parts.append("Сравнение (R с пометкой предыдущей версии — ранний результат, остальные — референсы): " + ", ".join(f"R{i}: {f['name']}" for i, f in enumerate(refs, 1)))
     evidence_block=(frozen.get("checkpoints") or {}) if revision else {}
     review=evidence_block.get("review") if isinstance(evidence_block,dict) else None
     matches=review.get("pairs") if isinstance(review,dict) else None
     if isinstance(matches,dict):
-        matches=match_result_pairs(matches,[item["name"] for item in results])
+        matches=resolve_pairs(matches,[item["name"] for item in results],[r["name"] for r in refs if not r.get("after")])
     for n,ref in enumerate(refs,1):
         for i,frame in enumerate(results,1):
             if not ref.get("after") and isinstance(matches,dict) and matches.get(frame["name"])==ref["name"]:
@@ -950,10 +984,11 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             pairs={}
             aligned=set()
             expected_pairs={}
+            regions={}
             unresolved=False
-            if (prefs["compare"] or prefs["agent_refs"]) and kind!="manual":
+            if kind!="manual":
                 frozen=db.execute("SELECT body FROM revisions WHERE project=? AND rev=?",(name,job["source_rev"] or job["rev"])).fetchone()
-                if frozen and prefs["agent_refs"]:
+                if frozen:
                     saved=json.loads(frozen[0])
                     unresolved=bool(saved.get("unmatched_pairs"))
                     evidence_block=saved.get("checkpoints")
@@ -961,15 +996,23 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                     raw=mappings.get("pairs") if isinstance(mappings,dict) else None
                     if isinstance(raw,dict):
                         expected_pairs=match_result_pairs(raw,[f["name"] for f in results])
+                        boxes=mappings.get("regions")
+                        if isinstance(boxes,dict):
+                            labels={k:k for k in list(boxes)[:24]}
+                            regions={after:boxes[key] for after,key in match_result_pairs(labels,[f["name"] for f in results]).items()}
                         keys=mappings.get("aligned")
                         if isinstance(keys,list):
                             aligned=set(match_result_pairs({k:"mask" for k in keys[:24] if isinstance(k,str)},[f["name"] for f in results]))
                     existing={r["name"] for r in refs}
-                    for filename,digest in (saved.get("critic_originals") or {}).items():
+                    for filename,digest in ((saved.get("critic_originals") or {}) if prefs["agent_refs"] else {}).items():
                         if len(refs)>=frames_store.REFERENCES:
                             break
                         if filename not in existing and (filename.startswith("references/"+name+"/") or filename.startswith(digest+".")) and frames_store.valid(exch,filename):
                             refs.append(dict(name=filename,sha=digest))
+                if expected_pairs:
+                    authorized=resolve_pairs(expected_pairs,[f["name"] for f in results],[r["name"] for r in refs])
+                    unresolved |= len(authorized)!=len(expected_pairs)
+                    expected_pairs=authorized
                 if frozen and prefs["compare"]:
                     saved=json.loads(frozen[0])
                     valid_refs={r[0]:r[1] for r in db.execute("SELECT name,sha FROM critic_frames WHERE task=? AND role='result' AND checked IS NOT NULL AND excluded=0",(name,))}
@@ -1005,6 +1048,11 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 continue
             with connection(path) as db:
                 text = _prompt(db, name, prefs, job, part, guides)
+            if expected_pairs and (needs_original or regions):
+                close=frames_store.comparison(exch,part,guides,expected_pairs,regions)
+                if close:
+                    text+="\nПоследний лист повторяет до двух пар крупнее. Слева результат FRAME, справа R. Учитывай кадрирование, не добавляй номера. В seen каждой пары укажи R с номером, отличие или ограничение."
+                    jpegs.append(close)
             if aligned:
                 import technical
                 for index_in_group,frame in enumerate(part,1):
@@ -1086,6 +1134,21 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                     used = part
                     return finish("unknown","Ответ не по формату, агенту не передан.",answer=answer,cost=reserve)
                 raise ModelResponseError("Ответ группы вне формата")
+            if needs_original and parsed["verdict"]=="pass":
+                compared=False
+                for index_in_group,frame in enumerate(part,1):
+                    refname=expected_pairs.get(frame["name"])
+                    seen=parsed.get("views",{}).get(str(index_in_group),"")
+                    matches=any(not r.get("after") and r["sha"]!=frame["sha"]
+                        and (not refname or r["name"]==refname)
+                        and re.search(rf"(?<![A-Za-z])R\s*{j}(?![0-9])",seen,re.I)
+                        for j,r in enumerate(guides,1))
+                    compared |= matches
+                    if refname and not matches:
+                        parsed.update(verdict="unknown",summary=f"Нет подтверждения сравнения кадра {len(used)+index_in_group} с указанным оригиналом. "+parsed["summary"])
+                        break
+                if originals and not compared and parsed["verdict"]=="pass":
+                    parsed.update(verdict="unknown",summary="Нет сравнения с конкретным оригиналом в описании кадров. "+parsed["summary"])
             for item in parsed["old"]:
                 if item["status"]=="fixed":
                     evidence=item.get("frame",1 if len(part)==1 else None)
@@ -1421,10 +1484,26 @@ def discover(path, task, started, stable, now):
         if last and (last["state"]=="error" or last["created"]>=anchor/1e9 and balanced):
             return
         age=now-candidates[0][1]/1e9
-        if age>900 or age<(90 if balanced else 15):
+        if age>900 or age<0 or (not balanced and age<15):
             return
-        if balanced and db.execute("SELECT count(*) FROM receipts r JOIN runs s ON r.run=s.id WHERE s.task=? AND r.started>?",(task,anchor)).fetchone()[0]<8:
-            return
+        if balanced:
+            # The latest render must not indefinitely postpone the first review.
+            first=db.execute("""SELECT min(added) FROM critic_frames WHERE task=? AND role='result'
+                 AND excluded=0 AND checked IS NULL AND added>=?""",(task,anchor/1e9)).fetchone()[0]
+            calls=db.execute("SELECT count(*) FROM receipts r JOIN runs s ON r.run=s.id WHERE s.task=? AND r.started>?",(task,anchor)).fetchone()[0]
+            if first is None:
+                return
+            # An agent can overwrite preview.png throughout the entire stage.
+            db.execute("CREATE TABLE IF NOT EXISTS review_windows(task TEXT PRIMARY KEY,anchor INTEGER,first REAL)")
+            window=db.execute("SELECT first FROM review_windows WHERE task=? AND anchor=?",(task,anchor)).fetchone()
+            if not window or window[0]>first:
+                db.execute("INSERT OR REPLACE INTO review_windows VALUES(?,?,?)",(task,anchor,first))
+            else:
+                first=window[0]
+            if age<90 and now-first<120:
+                return
+            if calls<8 and (calls<2 or len({f["sha"] for f in frames_store.fresh(db,task) if f["added"]>=anchor/1e9})<2):
+                return
         # A previous iteration may still be fresh. Never mix distant batches.
         cutoff=max(anchor/1e9, now-900, candidates[0][1]/1e9-90, last["created"] if last else 0)
         fresh={f["name"]:f["sha"] for f in frames_store.fresh(db,task,limit=10000)}
@@ -1437,7 +1516,7 @@ def discover(path, task, started, stable, now):
                 scope[n]=fresh[n]
                 if len(scope)==4:
                     break
-        if scope:
+        if scope and (not balanced or calls>=8 or len(scope)>=2):
             queue(db,task,rev,data,"mark" if balanced else "image",AUTO_STAGE,scope)
 
 
