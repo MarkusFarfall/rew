@@ -235,9 +235,15 @@ async function check(browser) {
   await click("GLM 5.3 Flash");
   assert.equal(await page.locator("input[type=password]:visible").count(),0);
   await click("Подобрать через ИИ");
-  await page.getByText("Подбор завершён",{exact:true}).waitFor();
+  const inlineCopy=page.locator(".nt-planner").getByRole("button",{name:"Скопировать задание",exact:true});
+  await inlineCopy.waitFor();
+  await page.evaluate(()=>window.copied="");
+  await inlineCopy.click();
+  await page.waitForFunction(()=>window.copied?.includes("Verify the aircraft profile"));
+  const inlinePrompt=await page.evaluate(()=>window.copied);
   assert.equal(await page.evaluate(()=>window.plan.model),"glm-5.3-flash");
   const planned=await copySpec();
+  assert.equal(inlinePrompt,planned.prompt);
   await click("Просмотр");
   const preview=page.locator(".nt-preview pre").filter({hasText:"Проверка плана"});
   await preview.waitFor();

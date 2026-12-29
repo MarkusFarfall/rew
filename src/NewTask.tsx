@@ -340,7 +340,11 @@ export default function NewTask(p: Props) {
           {p.connection&&<button onClick={()=>p.setConnection?.("")}>Забыть</button>}
         </div>
       </div>}
-      <div className="nt-planner">{ai.panel}</div>
+      <div className="nt-planner">{ai.panel(p.desktop && <button type="button"
+        className="nyx-run" disabled={blocked} onClick={send} title="Ctrl + Enter">
+        {success?<Check/>:<Copy/>}{success?"Скопировано":copyLabel}
+      </button>)}
+      {p.desktop && h && msg && !success && <p role="alert">{msg}</p>}</div>
       {task.trim() && !ai.pending && (
         <details className="nt-route">
           <summary><Sparkles/>

@@ -27,7 +27,7 @@ export function DialoguePlanner(p:{id:string;settings?:Partial<Settings>;title:s
    <div className="nt-row"><b>Задание для агента</b><button onClick={p.close}>Закрыть</button></div>
    <label>Что доработать в проекте?<textarea rows={4} disabled={ai.busy} value={request} onChange={e=>write(e.target.value)}/></label>
    {summary&&<details><summary>Сводка проекта · по желанию</summary><p>{summary}</p><button disabled={ai.busy} onClick={()=>ai.appendContext(summary)}>Добавить в контекст ИИ</button></details>}
-   <div className="nt-planner">{ai.panel}</div>
+   <div className="nt-planner">{ai.panel()}</div>
    {!!request.trim()&&!ai.pending&&<label>Черновик сообщения<textarea rows={9} value={value} onChange={e=>setEdit({source:generated,text:e.target.value})}/></label>}
    <p>Заменит текст черновика. Вложения останутся. Отправка вручную.</p>
    {request.trim()&&!ai.pending&&<p role="status">{value.trim().length} / {p.limit} символов {value.trim().length>p.limit?"· Сократите текст":sensitive(value)?"· Уберите секреты":""}</p>}

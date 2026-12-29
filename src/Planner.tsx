@@ -137,7 +137,7 @@ export function usePlanner(
       setBusy(false);
     }
   }
-  const panel = (
+  const panel = (copyAction?:React.ReactNode) => (
     <div className="nt-card nyx">
       {contextNote&&<p role="status">{contextNote}</p>}
       {vault&&projectId&&<QualityMemory vault={vault} id={projectId} add={v=>appendContext(v)}/>}
@@ -205,7 +205,7 @@ export function usePlanner(
           </div>}
           {!vault&&<p role="status">{notice || "Нужен ключ AUTO-" + groupFor(choice).toUpperCase() + ". Хранится только в памяти окна."}</p>}
           <div className="nyx-key">
-            <button
+            {current && copyAction ? copyAction : <button
               className="nyx-run"
               onClick={run}
               disabled={
@@ -217,7 +217,7 @@ export function usePlanner(
                 : current
                   ? "Подбор завершён"
                   : pass?"Повторить только проработку":error?"Повторить подбор":"Подобрать через ИИ"}
-            </button>
+            </button>}
             <small>
               {current
                 ? current.bill == null
