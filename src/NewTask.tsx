@@ -14,6 +14,8 @@ import {
   makeId,
   route,
   specification,
+  studioTask,
+  readOnlyRequest,
   journalSize,
   brief,
   Settings,
@@ -106,6 +108,7 @@ export default function NewTask(p: Props) {
   }
   const [removed,restore]=useState("")
   const preview=useRef<HTMLDialogElement>(null)
+  const [review,setReview]=useState({signature:"",prefix:"",error:false})
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [manual, chooseGuides] = useState<string[]>();
@@ -114,41 +117,53 @@ export default function NewTask(p: Props) {
   const pool = availableFor(o.engine);
   const visibleGuides = pool.filter(g=>(!topic || g.engine===topic) &&
     (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
+  // Read-only intent must reach both planner stages before the task is compiled.
+  const autoAudit=p.desktop && o.mode==="auto" && readOnlyRequest(task);
   const inputSpec = specification(
     task,
-    { ...o, history: o.history && p.canRemember },
+    { ...o, mode:autoAudit?"audit":o.mode, history: o.history && p.canRemember },
     p.source,
     refs,
     manual,
   );
   const ai = usePlanner(inputSpec, p.vault);
   const h = ai.hints;
-  const spec={...inputSpec,hints:h??inputSpec.hints,guides:ai.selected?.ids??inputSpec.guides};
+  const merged={...inputSpec,hints:h??inputSpec.hints,guides:ai.selected?.ids??inputSpec.guides};
+  const spec=p.desktop?studioTask(merged):merged;
   const activeGuides=h?.production?.ids ?? ai.selected?.ids ?? spec.guides;
-  const plan = h
+  const plan = h || p.desktop
       ? {
-          engine: h.editor,
-          mode: h.mode,
+          engine: spec.hints.editor,
+          mode: spec.hints.mode,
           candidates: routes.filter((r) =>
-            r.skills.some((k) => h.skills.includes(k)),
+            r.skills.some((k) => spec.hints.skills.includes(k)),
           ),
         }
-      : route(task, {...o,engine:spec.engine}),
-    audit = o.mode === "audit";
+      : route(task, {...o,engine:spec.engine,mode:spec.mode}),
+    audit = spec.mode === "audit";
   const signature = JSON.stringify(spec);
   useEffect(() => {
     change(makeId());
     notify("");
   }, [signature,p.connected,p.connection,p.en]);
+  const reviewNeeded=!!(p.desktop&&p.vault&&p.connected&&show);
   useEffect(()=>{
     if(show)preview.current?.showModal()
     else preview.current?.close()
   },[show]);
+  useEffect(()=>{
+    if(!reviewNeeded||!p.vault)return;
+    let active=true;
+    void p.vault("task_preview",{spec:JSON.parse(signature)}).then(prefix=>{
+      if(active)setReview({signature,prefix,error:false});
+    }).catch(()=>{if(active)setReview({signature,prefix:"",error:true})});
+    return ()=>{active=false};
+  },[reviewNeeded,signature]);
   function toggle(k: keyof Settings, v: unknown) {
     if (k === "web") {
       try { localStorage.setItem("studio.webSearch", v ? "on" : "off") } catch {}
     }
-    if(k==="engine"){chooseGuides(undefined);filterGuides("");searchGuides("")}
+    if(k==="engine" && o.engine!==v){chooseGuides(undefined);filterGuides("");searchGuides("")}
     set((prev) => ({ ...prev, [k]: v }));
   }
   function buttons(
@@ -156,6 +171,13 @@ export default function NewTask(p: Props) {
     name: string,
     opts: Record<string, string>,
   ) {
+    if(p.desktop)return <label className="nt-choice">
+      <span>{name}</span>
+      <select aria-label={name} value={k==="engine"&&o.engine.startsWith("babylon")?"babylon":String(o[k])}
+        onChange={e=>toggle(k,e.target.value)}>
+        {Object.entries(opts).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+      </select>
+    </label>;
     return (
       <div className="nt-row">
         <b>{name}</b>
@@ -186,6 +208,10 @@ export default function NewTask(p: Props) {
       </label>
     );
   }
+  function promptText(masked=false){
+    const connection=!p.connected?"":masked?"•••":p.desktop?"{{BRIDGE_CONNECT}}":p.connection||"";
+    return brief(spec,id,connection,p.en,false,"",!!p.desktop);
+  }
   async function send() {
     if (!task.trim() || ai.pending || busy || pasting) return;
     if(spec.history&&journalSize(spec)>=96000)
@@ -213,20 +239,7 @@ export default function NewTask(p: Props) {
     }
     wait(true);
     try {
-      await p.submit(
-        brief(
-          spec,
-          id,
-          p.connected
-            ? p.desktop
-              ? "{{BRIDGE_CONNECT}}"
-              : p.connection || ""
-            : "",
-          p.en,
-        ),
-        id,
-        spec,
-      );
+      await p.submit(promptText(),id,spec);
       notify(
         p.connected ? "Скопировано. Вставьте задание в новый чат с агентом." : "Скопировано без подключения. Для работы в редакторе передайте агенту адрес моста.",
       );
@@ -239,18 +252,29 @@ export default function NewTask(p: Props) {
   const copyLabel = busy?"Копирую…":p.connected?"Скопировать задание":"Копировать без моста"
   const blocked = pasting || busy || !task.trim() || ai.pending
   const success=msg.startsWith("Скопировано")
+  const actions=<>
+        {ai.pending?<div className="nt-plan-help">
+        <span>{ai.busy?"Идёт подбор навыков…":!task.trim()?"Сначала опишите задачу.":"Для копирования запустите подбор через ИИ или выберите бесплатный режим."}</span>
+        {!ai.busy&&<button onClick={ai.local}>Продолжить без ИИ</button>}</div>:
+        <div className="nt-actions">
+          <button disabled={blocked} onClick={send} title="Скопировать · Ctrl + Enter">{success?<Check/>:<Copy/>}{copyLabel}</button>
+          <button disabled={!task.trim()||ai.containsKey||sensitive(task)} onClick={()=>view(true)}><Eye/>Просмотр</button>
+          {!p.desktop&&<button onClick={p.archive} title="Скачать архив агента"><Package/>ZIP агента</button>}
+        </div>}
+        <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
+  </>;
   return (
     <div className="newtask">
       <div className="nt-top">
         <div>
-         <h2>{p.source?"Что изменить в результате?":"Что нужно сделать?"}</h2>
-         <p>Опишите задачу своими словами. Агент получит один готовый промт.</p>
+         {(!p.desktop||p.source)&&<h2>{p.source?"Что изменить в результате?":"Что нужно сделать?"}</h2>}
+         <p>{p.desktop?"Опишите результат, ограничения и то, что важно сохранить.":"Опишите задачу своими словами. Агент получит один готовый промт."}</p>
         </div>
-        <button onClick={p.manual}>
+        {!p.desktop && <button onClick={p.manual}>
           <Layers3 />
           Выбрать профиль
           <ArrowUpRight />
-        </button>
+        </button>}
       </div>
       <div className="nt-layout">
       <div className="nt-write">
@@ -281,7 +305,10 @@ export default function NewTask(p: Props) {
         />
         <div className="nt-tools">
           {!task && removed&&<button onClick={()=>{write(removed);restore("");textarea.current?.focus()}}><Undo2/>Вернуть текст</button>}
-          {!removed&&!task&&examples.slice(p.source ? 3 : 0, p.source ? 4 : 3).map(([n, t]) => (
+          {p.desktop&&!removed&&!task&&<select aria-label="Примеры задач" value="" onChange={e=>{write(e.target.value);textarea.current?.focus()}}>
+            <option value="" disabled>Примеры задач</option>{examples.slice(p.source?3:0,p.source?4:3).map(([n,t])=><option key={n} value={t}>{n}</option>)}
+          </select>}
+          {!p.desktop&&!removed&&!task&&examples.slice(p.source ? 3 : 0, p.source ? 4 : 3).map(([n, t]) => (
             <button
               key={n}
               onClick={() => {
@@ -330,11 +357,12 @@ export default function NewTask(p: Props) {
             ))}
           </div>
           <p>Агент уточнит выбор по открытой сцене.</p>
-          <ul>{[...new Set(h?.skills||spec.hints.skills)].map(v=><li key={v}>{v}</li>)}</ul>
+          <ul>{[...new Set(spec.hints.skills)].map(v=><li key={v}>{v}</li>)}</ul>
         </details>
       )}
       </div>
       <div className="nt-card nt-options">
+        {p.desktop&&<div className="nt-commit">{actions}</div>}
         <h3><Settings2/>Параметры</h3>
         {buttons("engine", "Редакторы", {
           auto: "Авто",
@@ -351,7 +379,7 @@ export default function NewTask(p: Props) {
               toggle("engine",["babylon",...others].join("-"))
             }}/>{k==="blender"?"Модели из Blender":"Также Unity"}</label>)}</div>
           <p>{!p.desktop?"Для подключения используйте Bridge Studio 6.1 или новее.":p.babylonMode==="edit"?"Редактирование разрешено настройками моста.":p.babylonMode==="read"?"Мост разрешает только просмотр.":"Включите Babylon.js в настройках подключения и перезапустите мост."}</p>
-          <button type="button" onClick={p.archive}>{p.desktop?"Открыть папку агента":"Скачать ZIP агента"}</button>
+          {!p.desktop&&<button type="button" onClick={p.archive}>{p.desktop?"Открыть папку агента":"Скачать ZIP агента"}</button>}
           <p>Если агент не может скачать архив, приложите mcp-agent-v12.7.zip к сообщению.</p>
         </div>}
         {buttons("quality", "Проработка", {
@@ -359,6 +387,12 @@ export default function NewTask(p: Props) {
           standard: "Стандарт",
           maximum: "Максимум",
         })}
+        {p.desktop&&<p className="nt-quality-note">{{
+          quick:"Основной результат и проверка самого опасного сбоя.",
+          standard:"Проверка каждого требования и связанных функций.",
+          maximum:"Детальная сверка и повторные проверки без лишних рендеров."
+        }[o.quality]}</p>}
+        {!p.desktop && <>
         <div className="nt-flags">
           {flag("save", "Сохранить результат", audit)}
           {flag("history", "История и диалог", audit || !p.canRemember)}
@@ -374,10 +408,15 @@ export default function NewTask(p: Props) {
                   : "Агент сохранит прогресс в истории моста."
                 : "Разовая задача без сохранения истории."}
         </p>
-        {p.desktop && !audit && spec.history && p.criticControls}
+        </>}
+        {p.desktop && <p className="nt-overview">{audit?"Только анализ · без правок и записи":
+          [task.trim()&&labels[spec.hints.editor],task.trim()&&labels[spec.mode],spec.history?"История и диалог":"Без истории",spec.save?"С сохранением":"Только в памяти",!spec.web&&"Без поиска",spec.paid&&"Платные сервисы"].filter(Boolean).join(" · ")}</p>}
+        {p.desktop && !audit && spec.history && spec.save && p.criticControls}
+        {p.desktop && !audit && p.canRemember && (!spec.history || !spec.save) &&
+          <p className="nt-quality-note">{!spec.history?"Без истории не будет диалога и автоматической критики.":"Без сохранения агент работает в памяти. Снимки, экспорт и автокритика отключены."}</p>}
         <details>
           <summary>
-            {o.mode!==initial.mode || o.freedom!==initial.freedom || o.paid!==initial.paid || o.web!==initial.web || o.backup!==initial.backup ? "Настройки изменены" : "Ещё настройки"} <ChevronDown />
+            {(p.desktop && (!o.history||!o.save)) || o.mode!==initial.mode || o.freedom!==initial.freedom || o.paid!==initial.paid || o.web!==initial.web || o.backup!==initial.backup ? "Настройки изменены" : "Ещё настройки"} <ChevronDown />
           </summary>
           {buttons("mode", "Режим", {
             auto: "Авто",
@@ -385,30 +424,29 @@ export default function NewTask(p: Props) {
             edit: "Доработать",
             audit: "Анализ",
           })}
-          {buttons("freedom", "Самостоятельность", {
+          {(!p.desktop||!audit)&&buttons("freedom", "Самостоятельность", {
             strict: "По заданию",
             balanced: "Баланс",
             creative: "Творчески",
           })}
           <div className="nt-flags">
-            {flag("backup", "Резервная копия", !spec.save)}
+            {p.desktop&&!audit&&flag("save","Сохранить результат")}
+            {p.desktop&&!audit&&flag("history","История и диалог",!p.canRemember)}
+            {(!p.desktop||spec.save)&&flag("backup", "Резервная копия", !spec.save)}
             {flag("web", "Поиск референсов в сети")}
-            {flag("paid", "Разрешить платные сервисы", audit)}
+            {(!p.desktop||!audit)&&flag("paid",p.desktop?"Платные сервисы для агента":"Разрешить платные сервисы",audit)}
           </div>
+          {p.desktop&&<><p>{!p.canRemember?"Для истории и критика нужен мост. ":""}Лимит критика и оплата планировщика настраиваются отдельно.</p>
+            <div className="nt-more">
+              <button type="button" onClick={p.manual}>Выбрать профиль <ArrowUpRight/></button>
+              <button type="button" onClick={p.archive} title="Показать архив в Проводнике"><Package/>ZIP агента</button>
+            </div></>}
         </details>
       </div>
       <div className="nt-end">
-        {ai.pending?<div className="nt-plan-help">
-        <span>{ai.busy?"Идёт подбор навыков…":!task.trim()?"Сначала опишите задачу.":"Для копирования запустите подбор через ИИ или выберите бесплатный режим."}</span>
-        {!ai.busy&&<button onClick={ai.local}>Продолжить без ИИ</button>}</div>:
-        <div className="nt-actions">
-          <button disabled={blocked} onClick={send} title="Скопировать · Ctrl + Enter">{success?<Check/>:<Copy/>}{copyLabel}</button>
-          <button disabled={!task.trim()||ai.containsKey||sensitive(task)} onClick={()=>view(true)}><Eye/>Просмотр</button>
-          <button onClick={p.archive} title={p.desktop?"Показать архив в Проводнике":"Скачать архив агента"}><Package/>ZIP агента</button>
-        </div>}
-        <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
+        {!p.desktop&&actions}
       <details className="guide-shelf">
-        <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small></summary>
+        <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small>{p.desktop&&<ChevronDown/>}</summary>
         <p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
         <div className="guide-tools">
           <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>
@@ -438,7 +476,8 @@ export default function NewTask(p: Props) {
       {show&&<dialog ref={preview} className="nt-preview" aria-label="Готовое задание" onClose={()=>view(false)} onClick={e=>{if(e.target===preview.current)view(false)}}>
         <div><div className="nt-preview-title"><strong>Готовое задание</strong><button title="Закрыть" onClick={()=>view(false)}><X/></button></div>
         <p>{p.connected?"Строка подключения скрыта в просмотре.":"Задание без подключения к редакторам."}</p>
-        <pre>{brief(spec,id,p.connected?"•••":"",p.en)}</pre>
+        <pre>{reviewNeeded&&review.signature!==signature?"Сверяю задание…":
+          (reviewNeeded?(review.error?"Не удалось показать локальную сверку.\n\n":review.prefix):"")+promptText(true)}</pre>
         <div className="nt-actions"><button disabled={blocked} onClick={send}><Copy/>{copyLabel}</button><button onClick={()=>view(false)}>К редактированию</button></div>
         {msg&&<p role="status">{msg}</p>}</div>
       </dialog>}

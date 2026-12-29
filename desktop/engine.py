@@ -786,6 +786,9 @@ def command(q):
         return start()
     if action == "refresh":
         return refresh()
+    if action == "task_preview":
+        import task_review
+        return task_review.apply_plan_review("", q["spec"])
     if action == "task":
         conn=line()
         if q["spec"].get("history"):

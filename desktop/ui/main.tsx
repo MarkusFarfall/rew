@@ -34,11 +34,12 @@ import "./style.css";
 import "./workspace.css";
 import "./studio.css";
 import "./usability.css";
+import "./navigation.css";
 import { Alerts, AgentStatus } from "./Alerts";
 import { Desk, useTasks } from "./Desk";
 import Dialog from "./Dialog";
 import { Updates } from "./Updates";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, Search, CornerDownLeft, X } from "lucide-react";
 
 const Builder = lazy(() => import("./builder"));
 const pages = [
@@ -51,6 +52,76 @@ const pages = [
   ["Настройки", SlidersHorizontal],
   ["Диалог", MessageCircle],
 ] as const;
+const preferences = [["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["critic","Критик"],["alerts","Уведомления"],["updates","Обновления"]] as const;
+function QuickJump({tasks,visit,configure,open}:{
+  tasks:ReturnType<typeof useTasks>["tasks"],visit:(page:number)=>void,
+  configure:(pref:string)=>void,open:(id:string)=>void
+}){
+  const modal=useRef<HTMLDialogElement>(null);
+  const [shown,setShown]=useState(false);
+  const [query,setQuery]=useState("");
+  const [index,highlight]=useState(0);
+  const show=()=>{
+    if(document.querySelector("dialog[open],.backdrop,[aria-modal=true]"))return;
+    setQuery("");highlight(0);setShown(true);
+    modal.current?.showModal();
+    modal.current?.querySelector("input")?.focus();
+  };
+  useEffect(()=>{
+    function shortcut(e:KeyboardEvent){
+      if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.code==="KeyK"){
+        e.preventDefault();
+        if(modal.current?.open)modal.current.close();
+        else show();
+      }
+    }
+    document.addEventListener("keydown",shortcut);
+    return ()=>document.removeEventListener("keydown",shortcut);
+  },[]);
+  const q=query.trim().toLocaleLowerCase();
+  const results=shown?[
+    ...tasks.map(t=>({title:t.title||t.project,category:"Диалог",Icon:MessageCircle,run:()=>open(t.project),keywords:t.project})),
+    ...pages.map(([title,Icon],i)=>({title,category:"Раздел",Icon,run:()=>visit(i),keywords:""})),
+    ...preferences.map(([key,title])=>({title,category:"Настройки",Icon:SlidersHorizontal,run:()=>configure(key),keywords:key}))
+  ].filter(item=>(item.title+" "+item.keywords+" "+item.category).toLocaleLowerCase().includes(q))
+   .filter((item,i)=>q||item.category!=="Диалог"||i<4).slice(0,60):[];
+  const active=Math.max(0,Math.min(index,results.length-1));
+  useEffect(()=>{if(shown)modal.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:"nearest"})},[shown,active,query]);
+  function pick(i:number){
+    if(!results[i])return;
+    modal.current?.close();
+    results[i].run();
+  }
+  return <>
+    <button className="jump-button" aria-label="Быстрый поиск" title="Поиск задач, разделов и настроек · Ctrl+K" onClick={show}>
+      <Search/><span>Поиск</span><kbd>Ctrl K</kbd>
+    </button>
+    <dialog className="quick-jump" aria-label="Быстрый переход" ref={modal}
+      onClose={()=>setShown(false)} onClick={e=>{if(e.target===modal.current)modal.current.close()}}
+      onKeyDown={e=>{
+        e.stopPropagation();
+        if(e.key==="Enter" && e.target instanceof HTMLInputElement){e.preventDefault();pick(active)}
+        if(["ArrowDown","ArrowUp"].includes(e.key)&&results.length){
+          e.preventDefault();highlight((active+(e.key==="ArrowDown"?1:-1)+results.length)%results.length);
+        }
+      }}>
+      <div className="jump-head"><Search/>
+        <input role="combobox" aria-label="Найти в Studio" aria-expanded={shown} aria-controls="jump-items"
+          aria-activedescendant={results.length?"jump-"+active:undefined}
+          placeholder="Задача, раздел или настройка" value={query}
+          onChange={e=>{setQuery(e.target.value);highlight(0)}}/>
+        <button onClick={()=>modal.current?.close()} aria-label="Закрыть поиск"><X/></button>
+      </div>
+      <div id="jump-items" role="listbox" aria-label="Результаты">
+        {!results.length&&<p>Совпадений нет. Попробуйте часть названия.</p>}
+        {results.map(({Icon,title,category},i)=><button key={i} role="option" tabIndex={-1} id={"jump-"+i}
+          aria-selected={i===active} onClick={()=>pick(i)}><Icon/><b>{title}</b><span>{category}</span></button>)}
+      </div>
+      <div className="jump-help">↑ ↓ Выбрать <CornerDownLeft/> Открыть <span>Esc · Закрыть</span></div>
+    </dialog>
+  </>;
+}
+
 const Wave = memo(function Wave({ on }: { on: boolean }) {
   return (
     <svg
@@ -182,6 +253,7 @@ function App() {
   const [focus, focusTask] = useState("");
   const [jump, setJump] = useState({revision:0, tab:"Диалог"});
   const opened=useRef(0);
+  const content=useRef<HTMLElement>(null);
   function openAlert(id:string,kind=""){
     if(!id){ if(kind==="lost")go(0); else settings("alerts"); return }
     setJump(j=>({revision:j.revision+1,tab:kind.startsWith("critic_")?"Критик":kind==="image"?"Превью":"Диалог"}));
@@ -246,6 +318,7 @@ function App() {
     settings("critic");
   }
   useEffect(()=>{if(page!==6)trackCritic(undefined)},[page]);
+  useEffect(()=>{content.current?.scrollTo(0,0)},[page,pref,manual]);
   function settings(group: string) {
     setPref(group);
     go(6);
@@ -283,14 +356,14 @@ function App() {
       : local
         ? "Локальный режим"
         : online
-          ? "Мост работает"
+          ? (s.tunnelPending?"Проверяем внешний доступ":"Мост работает")
           : "Ожидание редактора";
   const hint = !s.active
     ? "Соедините агента с Blender и Unity, чтобы он мог работать в открытых редакторах."
     : !ready
       ? "Проверяем серверы и получаем адрес подключения."
       : s.tunnelPending
-        ? "Адрес можно скопировать. Cloudflare пока не ответил. Если агент не подключается, дождитесь подтверждения перед отправкой."
+        ? "Локальный мост работает. Дождитесь ответа Cloudflare перед отправкой задания. Если адрес недоступен, нажмите «Проверить»."
       : local
         ? "Подключение доступно только на этом компьютере."
         : online
@@ -302,7 +375,7 @@ function App() {
       <button
         key={i}
         title={label}
-        aria-label={label}
+        aria-label={label} data-short={["Обзор","Работы","Файлы","Запросы","Создать","Скиллы","Настройки","Диалог"][i]}
         aria-current={page === i ? "page" : undefined}
         className={page === i ? "active" : ""}
         onClick={() => go(i)}
@@ -337,10 +410,10 @@ function App() {
           <span>v6.7.0</span>
         </div>
       </aside>
-      <main className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
+      <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
         <header>
           <h1>{pages[page][0]}</h1>
-          <div className="flex" />
+          <QuickJump tasks={desk.tasks} visit={go} configure={settings} open={openAlert}/>
           {external && (
             <span className="external">
               <ExternalLink />
@@ -375,7 +448,7 @@ function App() {
           )}
         </header>
         {page===6 && <nav className="pref-switch" aria-label="Раздел настроек">
-          {[["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["critic","Критик"],["alerts","Уведомления"],["updates","Обновления"]].map(([key,title])=>
+          {preferences.map(([key,title])=>
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
         </nav>}
         <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
@@ -567,7 +640,7 @@ function App() {
             }
             attachments={(value,commit)=><Attachments value={value} commit={commit} active={page===4&&!manual}/>}
             submit={async (text, id, spec) => {
-              if (ready) await call("task", { text, id, spec, criticDefaults: !external && spec.history ? criticDefaults.options : undefined });
+              if (ready) await call("task", { text, id, spec, criticDefaults: !external && spec.history && spec.save ? criticDefaults.options : undefined });
               else await call("copy", { text, connect: false });
             }}
           />

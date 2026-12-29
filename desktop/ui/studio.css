@@ -1228,3 +1228,30 @@ main.compose-page>header{max-width:940px}
   .dm-tabs{padding-inline:8px;gap:1px}
   .dm-room .dm-tabs button,.dm-room .dm-tabs button[aria-pressed=true]{padding-inline:6px;font-size:12px}
 }
+
+.compose-page .nt-options .nt-choice{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:6px;font-weight:600}
+.compose-page .nt-choice select,.compose-page .nt-tools select{
+ color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:9px;
+ padding:9px 12px;font:inherit;font-weight:400;min-width:0;max-width:100%
+}
+.compose-page .nt-choice select{width:100%}
+.compose-page .nt-tools select{padding:5px 9px;font-size:12px;color:var(--muted)}
+.compose-page .nt-choice select:focus-visible{outline:2px solid var(--accent)}
+.compose-page .nt-options .nt-overview{line-height:1.5;font-size:12px;color:var(--muted)}
+.compose-page .nt-options details[open] .nt-choice{margin-top:10px}
+
+.compose-page .nt-commit{border-bottom:1px solid var(--border);padding-bottom:14px}
+.compose-page .nt-commit .nt-actions button{font-size:13px;padding:10px 9px}
+.compose-page .nt-commit p{font-size:12px;line-height:1.45;margin:9px 0 0}
+.compose-page .nt-commit p[data-state=ok]{color:var(--sub)}
+.compose-page .nt-commit p[data-state=error]{color:#eb864d}
+.compose-page .nt-more{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.compose-page .nt-more button{font-size:12px}
+.compose-page .nt-end{position:static;z-index:auto}
+.compose-page .nt-layout{grid-template-rows:auto auto}
+.compose-page .nt-options{align-self:start}
+.compose-page .nt-options select{font-size:14px}
+.compose-page .nt-options .nt-actions button:first-child{min-width:150px}
+@container(min-width:766px){
+  .compose-page .nt-layout{grid-template-rows:min-content 1fr}
+}

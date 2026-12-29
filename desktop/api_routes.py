@@ -186,13 +186,22 @@ Ground the plan AND the brief in supplied facts. Never invent tolerances, percen
 """
     @staticmethod
     def _task_rules(payload):
+        rules=[]
+        if payload.get("web") is False:
+            rules.append("No external research. Use only authorized project and user inputs. Flag anything that cannot be verified.")
         if payload.get("mode")=="audit":
-            return """
+            return "\n".join(rules)+"""
 Strict read-only source audit. The procedure and checks are static evidence only. Trace data flow from definitions to call sites and serialized references. Cite paths, evidence, impact, uncertainty and proposed repairs in the report. No play, simulation, launches, test runs, writing files or actions requiring consent, even on copies. Do not present excluded tests as conflicts. Do not ask questions.
 """
-        rules=[]
+        if payload.get("save") is False:
+            rules.append("Reversible inspection and in-memory changes only. No file writes, captures, exports or uploads. Do not plan to save results or submit new images.")
+        if payload.get("quality")=="quick":
+            rules.append("Keep the procedure focused on essential deliverables and high-risk checks. Omit optional polish.")
+        if payload.get("freedom")=="strict":
+            rules.append("Strict execution. Do not add design features or expand the brief.")
         editor=str(payload.get("editor",""))
         if editor in ("both","blender","babylon-blender","babylon-blender-unity","auto",""):
+            rules.append("""Never introduce unprovided model numbers, chassis aliases or made-up variants, even as examples. Do not suggest candidate codes from memory. Never invent a typical part count. Before blocking out a replica require a verified inventory from the exact variant, user references or sources. Treat occluded parts as unknown. For vehicles verify axle layout, driven and steering positions, road wheels and spares separately. Unless the user explicitly supplied counts, use 'each verified road wheel' rather than specifying a number in the plan, text or checks. No default four-wheel layout. Use confirmed inventory as a gate before dependent details.""")
             rules.append("""For Blender assembly tasks derive specific pairs of parts that must stay clear and joints that should touch from the brief and real structure. Verify both sides on the blockout, after structure changes and before completion. Read technical at session mark. Resolve confirmed P0 before polish. Check actual moving clearances only if relevant. For Blender modeling QA use blender detail on risky joints first. Separate intersecting surfaces from projection, occlusion and intentional fastening. For unreadable lettering check the obstruction and viewing angle BEFORE changing glyphs. Preserve the inscription. For a local edit compare before and after from the same relevant angle. No Cycles or final renders for review. No camera quotas. A no-render task uses measurements or geometry inspection only.
 In both Russian and English never promise matches to missing views. Distinguish what is visible from unobserved sides, and only check those for plausibility. Plan only from supplied evidence. Match the model to each reference from its actual pose and perspective. A single photo proves only visible features. Never require unseen front, side, rear or top views to match it. Other angles are internal consistency checks only. The executor inspects actual pixels before identifying features. Do not invent species, anatomy, topology or counts.""")
         if editor in ("unity","both","auto","") or editor.startswith("babylon"):

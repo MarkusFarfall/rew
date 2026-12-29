@@ -34,6 +34,9 @@ with tempfile.TemporaryDirectory() as t:
         return out["value"]
 
     try:
+        preview = ask("task_preview", spec=dict(task="Проверить перезапуск", engine="unity",
+                                                 mode="edit", hints=dict(plan=dict(goal="Проверить баланс"))))
+        assert "Записать состояние до действия" in preview
         routes = ask("nyx_api")
         assert routes["slots"] == dict(v2="empty",v3="empty",legacy="empty")
         assert not any(routes["routes"].values())

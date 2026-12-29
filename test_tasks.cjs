@@ -91,6 +91,48 @@ new Function(
   }).outputFiles[0].text,
 )(ai);
 const { cost, requestFor, parseHints, sensitive } = ai.exports;
+
+// Studio applies permissions and skill constraints before delivery.
+{
+  const {studioTask,studioSkills,verifyAssemblyPlan,readOnlyRequest}=m.exports;
+  const task=specification("Исправь меню",{...initial,paid:true});
+  assert(readOnlyRequest("Только анализ проекта Unity"));
+  assert(readOnlyRequest("Проверь, ничего не меняй."));
+  assert(!readOnlyRequest("Обнови текст без правок других файлов"));
+  assert(!readOnlyRequest("Ничего не меняй кроме меню"));
+  const audit=studioTask({...task,hints:{...task.hints,mode:"audit"}});
+  assert.equal(audit.mode,"audit");
+  assert(!audit.save&&!audit.paid&&!audit.history&&!audit.backup);
+  for(const quality of ["quick","standard","maximum"]){
+    const text=brief(studioTask({...task,quality,freedom:"creative"}),"test","",false,false,"",true);
+    assert(text.includes("Creative latitude"));
+    assert(text.includes({quick:"Quick pass",standard:"Standard pass",maximum:"Maximum craftsmanship"}[quality]));
+  }
+  const rig="В Blender доработай риг попугая. Никаких рендеров.";
+  const wrong=["blender-lighting-lookdev","blender-rendering","blender-mcp"];
+  assert.deepEqual(studioSkills(rig,"blender",wrong),["blender-character-rigging","blender-mcp"]);
+  assert.deepEqual(studioSkills("Измени освещение без рендера","blender",wrong),["blender-lighting-lookdev","blender-mcp"]);
+  assert.deepEqual(studioSkills(rig,"unity",["unity-animation"]),["unity-animation"]);
+  const spec=specification(rig,{...initial,engine:"blender"},undefined,["refs/private.png"]);
+  const local=studioTask(spec);
+  assert(local.hints.skills.includes("blender-character-rigging"));
+  assert(!local.hints.skills.includes("blender-rendering"));
+  const prompt=brief(local,"test","",false,false,"",true);
+  assert(prompt.includes("Do not launch renders")&&!prompt.includes("12 samples"));
+  const detail=ai.exports.detailRequest(local,"claude-haiku-5-5","",{...local.hints,ids:[]},false,true);
+  assert(detail.system.includes("Attachment count: 1"));
+  assert(!JSON.stringify(detail).includes("private.png"));
+  const check=(task,text)=>{
+    const hints={editor:"blender",mode:"create",production:{ids:["car"],text,checks:""}};
+    verifyAssemblyPlan({task},hints,[],"");
+    return hints.production.text;
+  };
+  assert.equal(check("Модель по фото","Fit all four wheels"),"Fit all verified road wheels");
+  assert.equal(check("Машина на четырёх колёсах","Fit four wheels"),"Fit four wheels");
+  assert.equal(check("Модель по фото","Inspect all four corners of the panel"),"Inspect all four corners of the panel");
+  assert(check("Модель по фото","Model W131").includes("Unverified identifiers"));
+  assert.equal(check("Модель W131","Model W131"),"Model W131");
+}
 const fixed = specification(
   "fix",
   { ...initial, engine: "unity", mode: "edit" },

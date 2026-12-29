@@ -12,7 +12,7 @@ import {
   groupFor,
   Model,
 } from "./nyx";
-import type { Spec } from "./tasks";
+import { verifyAssemblyPlan, type Spec } from "./tasks";
 type Choice = Model | "local";
 type Result = Awaited<ReturnType<typeof analyze>> & { signature: string };
 export function usePlanner(
@@ -87,6 +87,7 @@ export function usePlanner(
     spec.save,
     spec.web,
     spec.paid,
+    vault&&!projectId?spec.refs?.length:undefined,
     visible,
     sourceKey,
     choice,
@@ -122,7 +123,10 @@ export function usePlanner(
         clearTimeout(timeout);timeout=setTimeout(()=>c.abort("timeout"),235000);
         if(!c.signal.aborted)rememberFirst({signature,pass:stage});
       },pass,!!projectId);
-      if(!c.signal.aborted) save({...data,signature});
+      if(!c.signal.aborted) {
+        if(vault)verifyAssemblyPlan(spec,data.hints,data.notes,visible);
+        save({...data,signature});
+      }
     } catch (e) {
       if(!(e instanceof Error))e=Error(String(e));
       if (!c.signal.aborted && e instanceof PlannerError) details(e.raw);
@@ -136,19 +140,20 @@ export function usePlanner(
   const panel = (
     <div className="nt-card nyx">
       {contextNote&&<p role="status">{contextNote}</p>}
-      {vault&&<QualityMemory vault={vault} id={projectId} add={v=>appendContext(v)}/>}
+      {vault&&projectId&&<QualityMemory vault={vault} id={projectId} add={v=>appendContext(v)}/>}
       <div className="nt-row">
         <b>Планировщик</b>
         <ModelSwitch label="Модель планировщика" local value={choice} onChange={choose} disabled={busy} />
       </div>
       {choice !== "local" && (
         <>
-          <p>
-            Два платных запроса к Nyxos. Сначала отправим задачу, настройки, контекст и названия материалов. Затем отправим задачу с контекстом и выбранными инструкциями. Уберите секреты.
-          </p>
+          {(!current||!vault)&&<p>
+            Два платных запроса к Nyxos. Сначала отправим задачу, настройки, контекст и названия материалов. Затем отправим задачу с контекстом и выбранными инструкциями. Уберите секреты.{vault&&!projectId?" Из вложений передаётся только их количество.":""}
+          </p>}
           <details className="nt-context">
             <summary>{visible?"Контекст добавлен · "+visible.length+" симв.":"Добавить контекст проекта"}</summary>
             <div className="nt-plan">
+            {vault&&!projectId&&<QualityMemory vault={vault} add={v=>appendContext(v)}/>}
             {vault && (
               <button disabled={busy || reading} onClick={snapshot}>
                 {reading
@@ -222,13 +227,13 @@ export function usePlanner(
                   estimate(spec, choice, visible).toFixed(6)}
             </small>
           </div>
-          {pass&&<p role="status">Отбор · {pass.selected.skills.length} навыков · {pass.selected.ids.length} шаблонов {pass.bill!=null?" · ≈ $"+pass.bill.toFixed(6):""}</p>}
+          {pass&&!current&&<p role="status">Отбор · {pass.selected.skills.length} навыков · {pass.selected.ids.length} шаблонов {pass.bill!=null?" · ≈ $"+pass.bill.toFixed(6):""}</p>}
           {[...new Set(current?.notes)].map((note) => (
             <p key={note} role="status">
               {note}
             </p>
           ))}
-          {(current?.raw || diagnostic) && (
+          {((!vault&&current?.raw) || diagnostic) && (
             <details>
               <summary>Посмотреть ответ модели</summary>
               <pre
@@ -248,7 +253,7 @@ export function usePlanner(
               {error} Можно выбрать бесплатный локальный режим.
             </p>
           )}
-          {pass&&pass.selected.ids.length>0&&<details className="nt-result"><summary>Исходные шаблоны · {pass.selected.ids.length}</summary>
+          {pass&&(!current||!vault)&&pass.selected.ids.length>0&&<details className="nt-result"><summary>Исходные шаблоны · {pass.selected.ids.length}</summary>
             {pass.selected.ids.map((id,i)=>{
               const g=library.find(item=>item.id===id);
               return g&&<div className="nt-plan" key={id}><b>{i?"Дополнительный":"Основной"} · {g.title}</b>
@@ -259,6 +264,9 @@ export function usePlanner(
           {current && (
             <details className="nt-result">
               <summary>Проверить и изменить план</summary>
+              {vault&&current.raw&&<details><summary>Исходный ответ модели</summary>
+                <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:280,overflow:"auto"}}>{current.raw}</pre>
+              </details>}
               <div className="nt-plan">
               <strong>
                 {current.hints.skills.length

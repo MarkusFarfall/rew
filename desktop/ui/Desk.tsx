@@ -99,18 +99,19 @@ export function Desk({
   const [query, filter] = useState(""),
     [mode, choose] = useState("");
   const { tasks, unread, alerts, toggle } = model;
+  const newReplies = new Set(unread);
   const rows = tasks.filter(
     (t) =>
-      (!mode || (mode === "new" && unread.includes(t)) || mode === t.state) &&
+      (!mode || (mode === "new" && newReplies.has(t)) || mode === t.state) &&
       [t.title, t.project]
         .join(" ")
         .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
+        .includes(query.trim().toLowerCase()),
+  ).sort((a,b)=>Number(newReplies.has(b))-Number(newReplies.has(a))||b.ts-a.ts);
   return (
     <div className="desk">
       <div className="desk-head">
-        <h2>Рабочий стол</h2>
+        <h2>Задачи{tasks.length>0?" · "+tasks.length:""}</h2>
         <button aria-pressed={alerts} onClick={() => toggle(!alerts)}>
           {alerts ? <Bell /> : <BellOff />} Уведомления ·{" "}
           {alerts ? "вкл" : "выкл"}
@@ -144,18 +145,18 @@ export function Desk({
         {!rows.length && (
           <p>
             {tasks.length
-              ? "Нет подходящих задач"
+              ? <>Нет подходящих задач. <button onClick={()=>{filter("");choose("")}}>Сбросить фильтры</button></>
               : "Создайте задание с историей. Здесь появятся этапы, ответы и превью."}
           </p>
         )}
         {rows.map((t) => (
-          <button key={t.project} data-state={t.state} onClick={() => open(t.project)}>
+          <button key={t.project} title={t.project} data-unread={newReplies.has(t)} data-state={t.state} onClick={() => open(t.project)}>
             <span>
-              {unread.includes(t) ? "Ответ" : states[t.state] || t.state}
+              {newReplies.has(t) ? "Ответ" : states[t.state] || t.state}
             </span>
             <div>
               <b>{t.title || t.project}</b>
-              <p>{t.next || t.project}</p>
+              {t.next && <p title={t.next}>{t.next}</p>}
             </div>
             <ArrowUpRight />
           </button>

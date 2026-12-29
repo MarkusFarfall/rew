@@ -347,8 +347,9 @@ export function Critic({
   const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)).sort((a,b)=>priority(a.severity)-priority(b.severity)),
     resolved = remarks.filter((r) => !pending.includes(r));
   const latest = history.find((h) => !["pending", "running"].includes(h.state));
-  const canRetry = latest?.state === "error" && latest.frames > 0 &&
-    (latest.retryNames || latest.names).every(name => state.frames.some(f => f.role === "result" && f.name === name && f.selected && f.phase!=="stale"));
+  const remaining=latest?.retryNames ?? latest?.names ?? [];
+  const canRetry = latest?.state === "error" && latest.frames > 0 && remaining.length>0 &&
+    remaining.every(name => state.frames.some(f => f.role === "result" && f.name === name && f.selected && f.phase!=="stale"));
   const idle = state.idle;
   const exhausted = state.spent >= p.budget;
   function issue(r: Issue) {
@@ -450,6 +451,7 @@ export function Critic({
           <Icon className={status.busy?"cr-spin":""}/>
           <div role="status"><b>{headline}</b>
             <small>{off?"Локальные замеры работают":(p.mode==="auto"?"Авто":"Вручную")+" · "+(models[p.model]?.title||"Nyxos")+" · "+money(state.spent)+" из "+money(p.budget)}</small>
+            {!off && p.budget>0 && <progress aria-label="Расход лимита критика" max={p.budget} value={Math.min(state.spent,p.budget)} />}
           </div>
           <button disabled={busy} title="Настройки критика" aria-label="Настройки критика" onClick={openSettings}><Settings2/></button>
         </div>
@@ -460,9 +462,10 @@ export function Critic({
           {!hasKey?"Настроить подключение":"Изменить лимит"}</button>}
         {(error||offline||(!off&&status.error))&&<p role="alert">
           {error||(offline?"Подключаемся снова…":status.error)}</p>}
+        {!off&&!blocked&&failed&&!canRetry&&<p className="cr-hint">Для повтора нужны те же выбранные кадры. Проверьте выбор в разделе «Кадры и референсы».</p>}
         {!off&&!status.busy&&canRetry&&latest&&<button className="cr-link" disabled={busy||blocked}
           onClick={()=>act({check:true,retry:latest.id})}>
-          Повторить оставшиеся · {latest.retryNames?.length ?? latest.frames} · платно
+          Повторить оставшиеся · {remaining.length} · платно
         </button>}
         {latest?.summary&&<p className="cr-verdict">{(status.busy||!!status.new)&&<small>Прошлая проверка · </small>}{latest.summary}</p>}
       </section>

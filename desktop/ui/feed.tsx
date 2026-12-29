@@ -75,7 +75,7 @@ export default function Feed({ external }: { external: boolean }) {
   return (
     <div style={{ marginBottom: 28 }}>
       <div className="line">
-        <h2>Действия агента</h2>
+        <h2>Действия агента{rows.length?" · "+filtered.length:""}</h2>
         <div className="flex" />
         <button onClick={() => pause(!paused)}>
           {paused ? <Play /> : <Pause />}
@@ -113,7 +113,7 @@ export default function Feed({ external }: { external: boolean }) {
         })}
         <input
           className="flex"
-          placeholder="Поиск по инструменту или действию"
+          aria-label="Поиск по инструменту или действию" placeholder="Инструмент или действие"
           value={filter}
           onChange={(e) => search(e.target.value)}
         />
@@ -125,8 +125,8 @@ export default function Feed({ external }: { external: boolean }) {
         {!filtered.length ? (
           <div className="empty">
             {rows.length
-              ? "Нет совпадений"
-              : "Когда агент вызовет инструмент Blender, Unity или Babylon.js, выберите строку, чтобы увидеть код, аргументы и ответ."}
+              ? <>Нет совпадений <button onClick={()=>{search("");choose("")}}>Сбросить фильтры</button></>
+              : "Здесь появятся вызовы редакторов. Нажмите на вызов, чтобы посмотреть код и ответ."}
           </div>
         ) : (
           filtered.map((r) => (

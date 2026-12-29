@@ -31,7 +31,7 @@ export function Resume({id,ready,done=false,report}:{id:string,ready:boolean,don
  if(!latest.data.spec?.history)throw Error("У задачи нет сохранённых настроек сессии.")
  if(latest.data.state==="done")throw Error("Задача завершена. Создайте новую по результату.")
  const next=continuation(latest,report)
- const text=brief({...latest.data.spec,paid:false},id,"{{BRIDGE_CONNECT}}",false,true,next)
+ const text=brief({...latest.data.spec,paid:false},id,"{{BRIDGE_CONNECT}}",false,true,next,true)
  if(stamp!==generation.current)return
  await call("copy",{text,connect:true})
  if(stamp!==generation.current)return

@@ -9,7 +9,7 @@ import {
   X,
   UploadCloud,
   Search,
-  File,
+  File, FileCode2, FileBox, FileArchive, FileMusic, BookOpen,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -28,6 +28,15 @@ function skillInfo(name: string) {
   const match=routes.filter(r=>r.skills.includes(name));
   const editors=["unity","blender","babylon"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
   return {editors, topic:match.map(r=>r.title).join(" · ")};
+}
+function EntryIcon({name,skill}:{name:string,skill:boolean}){
+  if(skill)return <BookOpen/>;
+  if(/\.(jpg|jpeg|gif|png|webp|bmp|tiff?|exr|hdr)$/i.test(name))return <ImageIcon/>;
+  if(/\.(blend|gl[bt]f|glb|fbx|obj|usd[acz]?)$/i.test(name))return <FileBox/>;
+  if(/\.(wav|mp3|ogg|flac)$/i.test(name))return <FileMusic/>;
+  if(/\.(zip|7z|rar)$/i.test(name))return <FileArchive/>;
+  if(/\.(json|cs|py|ts|js|shader)$/i.test(name))return <FileCode2/>;
+  return <File/>;
 }
 const Model = lazy(() => import("./model"));
 type Row = {
@@ -270,19 +279,19 @@ export function LibraryPage({
       .then(() => say("Скопировано"))
       .catch((e) => say(String(e)));
   return (
-    <section>
+    <section className="studio-library">
       {jobs && <Feed external={s.legacy} />}
       {projects && <HistoryRecovery s={s} empty={!loading && !rows.length}/>}
-      <div className="line">
+      <div className="line library-tools">
         <label className="search">
           <Search />
           <input
-            placeholder={skills ? "Поиск по названию или теме" : "Поиск по названию"}
+            aria-label={skills?"Найти навык":files?"Найти файл":jobs?"Найти фоновое задание":"Найти работу"}
+            placeholder={skills?"Название или тема навыка":files?"Имя файла или папка":jobs?"Поиск фонового задания":"Название работы или ID"}
             value={filter}
             onChange={(e) => search(e.target.value)}
           />
         </label>
-        {files && <button onClick={()=>{choose("*");search("");void refresh()}}>Обновить · все папки</button>}
         {files && (
           <button
             onClick={() =>
@@ -301,7 +310,7 @@ export function LibraryPage({
             ZIP для агента
           </button>
         )}
-        <button title="Обновить" onClick={refresh}>
+        <button title={files?"Обновить файлы во всех папках":"Обновить"} aria-label={files?"Обновить · все папки":"Обновить список"} disabled={loading} onClick={refresh}>
           <RefreshCw />
         </button>
       </div>
@@ -399,8 +408,8 @@ export function LibraryPage({
           <div className="empty">{error}</div>
         ) : !filtered.length ? (
           <div className="empty">
-            {filter || stateFilter || editor
-              ? <>Совпадений нет <button onClick={()=>{search("");setStateFilter("");selectEditor("")}}>Сбросить фильтры</button></>
+            {filter || stateFilter || editor || (files && group!=="*")
+              ? <>Совпадений нет <button onClick={()=>{search("");setStateFilter("");selectEditor("");choose("*")}}>Сбросить фильтры</button></>
               : projects
                 ? "В этой рабочей папке пока нет задач. Если они были до обновления, нажмите «Найти прежние работы» выше."
                 : jobs
@@ -452,7 +461,7 @@ export function LibraryPage({
           )}
           </div>) : filtered.map((r, i) => (
             <button key={i} onClick={() => open(r)}>
-              <File />
+              <EntryIcon name={r.name||""} skill={skills}/>
               <b>{projects ? r.title || r.project : jobs ? r.tool : r.name}</b>
               <span>
                 {projects

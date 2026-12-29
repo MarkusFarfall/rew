@@ -46,11 +46,11 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
     </div>
     {detailed && <TechnicalReview scans={r.technical}/>}
     {detailed && <p>Это сверка отметок агента. Фактический результат проверьте в редакторе.</p>}
-    {r.repeated && <p>План, результат и следующий шаг не менялись. Проверьте препятствие и другие задачи.</p>}
+    {detailed && r.repeated && <p>План, результат и следующий шаг не менялись. Проверьте препятствие и другие задачи.</p>}
     {idle && <p>Продолжайте, только если прежний агент остановился.</p>}
     <div className="continuity-actions">
       {idle && <Resume id={id} ready={ready}/>}
-      {!detailed && <button onClick={inspect}>Сверить пункты <ArrowRight size={14}/></button>}
+      {!detailed && <button onClick={inspect} title={warnings.join("\n")}>Сверить пункты <ArrowRight size={14}/></button>}
     </div>
     {detailed && r.similar && <p><b>{r.similar}</b> · три версии одного ракурса выглядят похоже. Для мелких правок проверьте изменённый участок.</p>}
     {detailed && !!r.plan_review?.length && <details className="review-boundaries">
@@ -79,7 +79,7 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
       })}
     </div>}
     {r.next && detailed && <p><b>Дальше</b> · {r.next}</p>}
-    {warnings.length>0 && <p>{warnings.join(" ")}</p>}
+    {detailed && warnings.length>0 && <p>{warnings.join(" ")}</p>}
     {detailed && ([
       ["Без связи с планом",r.unlinked?.map(x=>x.id+" · "+x.text)||[]],
       ["В работе и в очереди",r.open],["Заблокировано",r.blocked],
