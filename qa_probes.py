@@ -17,6 +17,8 @@ def assembly_review():
     candidates=[]
     sheet=[]
     roles=[
+      ("flex",r"cord|cable|hose|strap|rope|провод|шнур|кабел|шланг|ремен"),
+      ("mount",r"hook|latch|buckle|anchor|bracket|крюк|защёлк|кронштейн|креплен|пряжк"),
       ("decor",r"letter|decal|label|logo|эмблем|надпис|букв|строчк|side.?rib|stitch"),
       ("tire",r"tyre|tire|tread|shoulder.?lug|(?<![а-яё])шина|покрыш|протектор|резина"),
       ("drive",r"gearbox|transmission|driveshaft|crankshaft|\bgear\b|шестерн|кардан|коробка передач|вал кпп|коленвал"),
@@ -64,12 +66,22 @@ def assembly_review():
                 add(0,"contour",o.name,"",cuts)
                 return
     if ctx.mode!="OBJECT":note("edit-mode")
+    marks=re.compile(r"decal|sticker|icon|logo|print|label|signage|надпис|значок|иконк|наклейк|логотип",re.I)
     for o in ctx.scene.objects:
         if len(objects)>=2500 or seconds()>1.2:note("scene-budget");break
         if o.type not in ("MESH","CURVE","FONT","SURFACE") or not o.visible_get():continue
         if o.type=="MESH" and any(m.type=="ARMATURE" and m.show_viewport and not m.object for m in o.modifiers):
             add(1,"rig",o.name)
         if o.type=="FONT":continue
+        if o.type=="MESH" and marks.search(o.name):
+            for slot in list(o.material_slots)[:4]:
+                mat=slot.material
+                if not mat or not mat.node_tree:continue
+                for node in mat.node_tree.nodes:
+                    if node.type!="TEX_IMAGE" or not node.image or not any(z.is_linked for z in node.outputs):continue
+                    if not node.image.has_data and not (node.image.packed_file and node.image.packed_file.size<524288):continue
+                    side=min(node.image.size)
+                    if 0<side<128:add(1,"small-decal",o.name,node.image.name,side)
         obj=o.evaluated_get(graph)
         box=list(zip(*(obj.matrix_world@Vector(c) for c in obj.bound_box)))
         lo=tuple(map(min,box)); hi=tuple(map(max,box))
@@ -81,6 +93,7 @@ def assembly_review():
     def rank(a,b):
         pair={a,b}
         if pair in ({"drive","arch"},{"drive","seat"},{"door","seat"},{"door","panel"},{"wing","body"},{"clothing","body"}):return 0
+        if "flex" in pair and a!=b:return 1
         if pair & {"wheel","tire"}:
             if pair & {"arch","door","panel","seat","body"}:return 0
             if pair & {"frame","plate"}:return 1
@@ -202,7 +215,7 @@ def assembly_review():
         group=(row[1],*sorted(family(s) for s in row[2:4]))
         (rest if group in seen else first).append(row)
         seen.add(group)
-    findings=sorted(first+rest,key=lambda r:r[0])[:36]
+    findings=sorted(first+rest,key=lambda r:(r[0],r[1] not in ("small-decal","invalid-driver")))[:36]
     import hashlib
     inventory=hashlib.sha256(json.dumps(sorted((o.name,o.type) for o in objects)).encode()).hexdigest()
     urgent=[r for r in first if r[0]==0]
@@ -241,7 +254,8 @@ var raycasterType=System.Type.GetType("UnityEngine.UI.GraphicRaycaster, UnityEng
 var interactable=buttonType==null?null:buttonType.GetMethod("IsInteractable",System.Type.EmptyTypes);
 var corners=new UnityEngine.Vector3[4];
 int buttons=0;
-bool hasEvents=false;
+bool hasEvents=false, hasInput=false;
+var inputType=System.Type.GetType("UnityEngine.EventSystems.BaseInputModule, UnityEngine.UI");
 var pending=new System.Collections.Generic.Stack<UnityEngine.Transform>();
 var colliders=new System.Collections.Generic.List<UnityEngine.Collider>();
 if(!scene.isLoaded || UnityEditor.EditorApplication.isCompiling || UnityEditor.EditorApplication.isUpdating)
@@ -264,7 +278,13 @@ while(pending.Count>0){
  if(body!=null && !body.isKinematic && body.detectCollisions && go.GetComponentInChildren<UnityEngine.Collider>()==null)add(1,"no-collider",go.name,"",1);
  if(eventsType!=null){
     var events=go.GetComponent(eventsType) as UnityEngine.Behaviour;
-    if(events!=null && events.isActiveAndEnabled)hasEvents=true;
+    if(events!=null && events.isActiveAndEnabled){
+      hasEvents=true;
+      if(inputType!=null)foreach(var module in go.GetComponents(inputType)){
+        var behaviour=module as UnityEngine.Behaviour;
+        if(behaviour!=null && behaviour.isActiveAndEnabled)hasInput=true;
+      }
+    }
  }
  if(documentType!=null && go.GetComponent(documentType)!=null && !flags.Contains(esc("ui-toolkit")))flags.Add(esc("ui-toolkit"));
  var button=buttonType==null?null:go.GetComponent(buttonType) as UnityEngine.Behaviour;
@@ -323,6 +343,8 @@ while(pending.Count>0){
 }
 if(buttons>0 && !hasEvents && eventsType!=null && pending.Count==0 && UnityEngine.SceneManagement.SceneManager.sceneCount==1)
  add(1,"no-events",scene.name.Length>0?scene.name:"EventSystem","",buttons);
+if(buttons>0 && hasEvents && !hasInput && inputType!=null && pending.Count==0 && UnityEngine.SceneManagement.SceneManager.sceneCount==1)
+ add(1,"no-input-module","EventSystem","",buttons);
 int tries=0;
 var seen=new System.Collections.Generic.HashSet<UnityEngine.Collider>();
 foreach(var a in colliders){

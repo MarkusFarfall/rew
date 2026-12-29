@@ -87,6 +87,22 @@ class Measurements(Base):
         check["comparisons"][0]["actual"]=1
         self.assertEqual(self.mark(op="finish",quality_checks=[check])["data"]["close_request"],"finish")
 
+    def test_autoscan_without_mark(self):
+        self.receipt(scan=observation())
+        out=self.journal.dispatch(dict(id="room",op="handoff"))
+        self.assertEqual(out["rev"],self.rev)
+        scan=out["handoff"]["memory"]["recovery"]["scans"]["blender"]
+        self.assertFalse(scan["stale"])
+        self.assertEqual(scan["inspect"][0][2],"Panel")
+        self.receipt()
+        self.assertTrue(self.journal.dispatch(dict(id="room",op="summary"))["recovery"]["scans"]["blender"]["stale"])
+
+    def test_session_safety(self):
+        for mode,backup in (("edit",True),("analysis",False)):
+            x=self.journal.dispatch(dict(op="begin",id="test"+mode,run=("b" if backup else "c")*32,
+                    spec=dict(mode=mode,engine="unity",history=True,task="Unity UI",backup=True,save=True)))
+            self.assertEqual(bool(x.get("local_safety",{}).get("backup")),backup)
+
     def test_bound_zip_over_http(self):
         import bridge_proxy,dialog,http.server,threading,subprocess,zipfile,sys,os
         from pathlib import Path
@@ -116,7 +132,7 @@ class Measurements(Base):
         dialog.studio(self.db,dict(id="room",binding=dict(backend="blender",port=upstream.server_port,target=r"D:\Work\A.blend")))
         self.receipt()
         agent=self.root/"client"
-        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.16.zip")) as bundle:
+        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.17.zip")) as bundle:
             bundle.extractall(agent)
         (agent/".task-session.json").write_text(json.dumps(dict(id="room",run=self.run_id,rev=self.rev)))
         code="import mcp;mcp.load_env=lambda:('http://127.0.0.1:%s','test-only');mcp.run('session',['mark','{}'])" % proxy.server_port
@@ -128,6 +144,21 @@ class Measurements(Base):
         self.assertEqual(len(requests),1,done.stderr)
         self.assertIn("Bridge: different blend file",requests[0])
         self.assertEqual(json.loads(done.stdout)["technical"]["blender"]["inspect"][0][2],"Panel")
+
+        # Fresh extracted client resumes a task and edits without an explicit mark.
+        (agent/".task-session.json").unlink()
+        (agent/"edit.py").write_text("obj.location = (1,2,3)",encoding="utf8")
+        script=("import mcp;mcp.load_env=lambda:('http://127.0.0.1:%s','test-only');"
+                "mcp.run('session',['resume','room','--brief']);mcp.run('blender',['run','edit.py'])")%proxy.server_port
+        with patch.object(bridge_proxy,"log"):
+            automatic=subprocess.run([sys.executable,"-c",script],cwd=agent,text=True,encoding="utf8",
+                env={**os.environ,"PYTHONUTF8":"1","NO_PROXY":"127.0.0.1"},timeout=25,capture_output=True)
+        self.assertEqual(automatic.returncode,0,automatic.stderr)
+        self.assertEqual(len(requests),3,automatic.stderr)
+        self.assertIn("obj.location",requests[1])
+        self.assertIn("STUDIO_QA",requests[2])
+        summary=self.journal.dispatch(dict(op="summary",id="room"))
+        self.assertIn("Panel",str(summary["recovery"]["scans"]["blender"]))
 
     def test_auto_end_to_end(self):
         self.assertEqual(self.scope(),[])

@@ -11,6 +11,7 @@ export const needsReview=(s:Scan)=>!!s.stale || (s.review ?
   s.review.some(v=>!v.addressed)||(s.review_count??0)>s.review.length :
   !!s.pending?.length || !!s.findings?.some(f=>f[0]===0));
 const description:Record<string,string>={
+ "no-input-module":"У EventSystem нет активного модуля ввода","small-decal":"Проверить чёткость маркировки",
  "ui-outside":"Кнопка за пределами Canvas","ui-clipped":"Кнопка частично за пределами Canvas",
  "canvas-group":"CanvasGroup скрывает кнопку или блокирует нажатия","no-events":"Нет активного EventSystem",
  "no-raycaster":"У Canvas нет активного GraphicRaycaster","invalid-driver":"Ошибка драйвера анимации",
@@ -71,7 +72,7 @@ function Panel({name,s,compact}:{name:string;s:Scan;compact?:boolean}){
     {s.pending?.some((_,i)=>!s.review?.some(v=>v.prior&&v.index===i&&v.addressed)) && <p>Требуют повторной проверки · {s.pending.filter((_,i)=>!s.review?.some(v=>v.prior&&v.index===i&&v.addressed)).map(f=>f[2]+(f[3]?" / "+f[3]:"")).join(", ")}</p>}
     {s.section && <Diagram slice={s.section}/>}
     {ordered.slice(0,show?rows.length:4).map(({f:[p,kind,a,b,n],entry},i)=><div className="qa-row" key={i}>
-      <b data-level={p}>P{p}</b><div>{entry && !s.stale && (entry.addressed?"Пояснено · ":"Проверить · ")}{description[kind]||kind}{kind.startsWith("ui-")?" · "+n+" ед. Canvas":kind==="contour"?" · "+n:kind==="penetration"?" · "+n/1000+" ед.":""}<code>{a}{b?" ↔ "+b:""}</code></div>
+      <b data-level={p}>P{p}</b><div>{entry && !s.stale && (entry.addressed?"Пояснено · ":"Проверить · ")}{description[kind]||kind}{kind==="small-decal"?" · короткая сторона "+n+" пикс.":kind.startsWith("ui-")?" · "+n+" ед. Canvas":kind==="contour"?" · "+n:kind==="penetration"?" · "+n/1000+" ед.":""}<code>{a}{b?" ↔ "+b:""}</code></div>
     </div>)}
     {rows.length>4 && <button type="button" onClick={()=>expand(!show)}>{show?"Свернуть список":"Ещё "+(rows.length-4)}</button>}
     {(s.total??0)>rows.length && <small>Показана выборка по приоритету. Повторяющиеся контакты сгруппированы.</small>}

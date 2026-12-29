@@ -45,7 +45,7 @@ async function check(browser) {
         case "history":return [{rev:1,ts:Date.now()*1e6,state:"active"}];
         case "rename_work":window.renamed=q.title;return q.title;
         case "projects": case "activity": return tasks;
-        case "summary": return {recovery:{files:[{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
+        case "summary": return {recovery:{scans:{unity:{at:Date.now()*1e6,checked:4,total:1,partial:["scroll-view"],inspect:[[1,"ui-outside","ShopBuy","ShopCanvas",42]]}},files:[{path:"D:\\Work\\StudioRecovery\\auto-after-example.blend",bytes:1200,modified:Date.now()*1e6},{path:"D:\\Work\\scene.blend",bytes:1024,modified:Date.now()*1e6}], render_ids:["job-0123456789abcdef"]}};
         case "critic": {
           if(q.op==="applyDefaults"){
             if(window.rejectSave)throw Error("Сохранение отменено");
@@ -221,7 +221,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.16.zip"]);
+  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.17.zip"]);
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true,compare:true,mode:"auto",auto_send:true,retry_paid:false,cadence:"balanced",role:"Авто",level:"Обычный"});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
@@ -354,6 +354,11 @@ async function check(browser) {
   await page.getByText(/job-test · Получен ответ/).waitFor();
   await click("Файлы", page.locator(".dm-tabs"));
   await page.locator(".saved-progress summary").click();
+  const recoveryPanel=page.locator(".saved-progress");
+  await recoveryPanel.getByText(/Unity · Автопроверка/).waitFor();
+  await recoveryPanel.getByText(/ShopBuy ↔ ShopCanvas/).waitFor();
+  await recoveryPanel.getByText(/Страховочная копия · auto-after-example/).waitFor();
+  assert(await recoveryPanel.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
   await page.getByText("D:\\Work\\scene.blend",{exact:true}).waitFor();
   await page.locator(".saved-progress").getByText("scene.blend",{exact:true}).waitFor();
   await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();

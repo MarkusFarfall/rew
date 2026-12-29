@@ -21,6 +21,27 @@ class Discovery(Base):
     def counts(self):
         with connection(self.db) as db:
             return [db.execute("select count(*) from "+n).fetchone()[0] for n in ("critic_frames","critiques","revisions")]
+    def test_completed_job_owned_by_this_run_only(self):
+        import json
+        folder=self.root/"exchange"/"renders"
+        labels=["job-"+str(i)*16 for i in range(1,7)]
+        with connection(self.db) as db:
+            for i,label in enumerate(labels):
+                rel="renders/"+label+"-01.png"
+                self.png(rel)
+                db.execute("insert into task_renders values(?,?,?)",(label,"other" if i==1 else "room",self.start_ns+(-1 if i==2 else 10)))
+                (folder/(label+".json")).write_text(json.dumps(dict(id=label,files=[rel if i!=3 else "renders/room/mask.png"],
+                    total=1,state="running" if i==4 else "done",quality="final" if i==5 else "workbench",snapshot="exports/"+label+".blend")))
+        stable={(str(f),f.stat().st_size,f.stat().st_mtime_ns) for f in folder.glob("job-*.png")}
+        found=set(observations.inspect(self.root,"room",None,[(labels[0],)]))
+        self.assertIn(str(folder/(labels[0]+"-01.png")),{p for p,_,_ in found})
+        self.files=stable
+        self.discover()
+        self.discover()
+        self.assertEqual(self.counts(),[1,1,2])
+        with connection(self.db) as db:
+            self.assertEqual(db.execute("select name from critic_frames").fetchone()[0],"renders/"+labels[0]+"-01.png")
+
     def test_quiet(self):
         self.discover(30)
         self.assertEqual(self.counts(),[1,0,2])

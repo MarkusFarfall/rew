@@ -69,6 +69,7 @@ export function ProjectFiles({ value,task }: { value: unknown;task?:string }) {
 type Observed = {
   files: {path:string; bytes:number; modified:number}[];
   render_ids: string[];
+  scans?:Record<string,{at:number;stale?:boolean;checked:number;total:number;partial:string[];inspect:[number,string,string,string,number][]}>;
 };
 
 export function Recovery({ task, live=false }: {task:string; live?:boolean}) {
@@ -98,13 +99,18 @@ export function Recovery({ task, live=false }: {task:string; live?:boolean}) {
   return <details className="saved-progress">
     <summary>Журнал восстановления · файлов {data.files.length} · заданий Blender {data.render_ids.length}</summary>
     <p>Последние пути из папки задачи и попытки запуска Blender. Записи сохраняются независимо от отчёта агента. Проверьте файлы перед продолжением.</p>
+    {Object.entries(data.scans??{}).map(([key,scan])=><div className="output-file" key={key}>
+      <b>{key==="unity"?"Unity":"Blender"} · {scan.stale?"Предыдущий замер":"Автопроверка"} · {when(scan.at)}</b>
+      <small>Проверок {scan.checked} · сигналов {scan.total}{scan.partial.length?" · частичный охват":""}</small>
+      {scan.inspect.slice(0,3).map(([p,k,a,b],i)=><code key={i}>P{p} · {k} · {a}{b?" ↔ "+b:""}</code>)}
+    </div>)}
     {!!data.render_ids.length && <div className="line">
       {data.render_ids.map(id=><button key={id} title="Скопировать ID задания" onClick={()=>copy(id)}>{id}</button>)}
     </div>}
     {feedback && <small role="status">{feedback}</small>}
     <div className="output-paths">
       {data.files.map(f=><div key={f.path} className="output-file">
-        <b>{f.path.split(/[\\/]/).pop()}</b>
+        <b>{f.path.includes("StudioRecovery")?"Страховочная копия · ":""}{f.path.split(/[\\/]/).pop()}</b>
         <small>{when(f.modified)} · {f.bytes<1024 ? f.bytes+" Б" : f.bytes<1024**2 ? Math.ceil(f.bytes/1024)+" КБ" : (f.bytes/1024**2).toLocaleString("ru",{maximumFractionDigits:2})+" МБ"}</small>
         <code>{f.path}</code>
         <div className="line">

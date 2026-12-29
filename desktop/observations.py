@@ -20,6 +20,9 @@ def inspect(root, task, base, jobs):
     for (label,) in jobs:
         if re.fullmatch("job-[a-f0-9]{16}", label):
             paths.append(root/"exchange"/"exports"/(label+".blend"))
+    import render_jobs
+    for rel in render_jobs.recent(root/"exchange",[label for label, in jobs],previews=True):
+        paths.append(root/"exchange"/rel)
     stack = [(base/task,0)] if base else []
     stack.extend((root/"exchange"/group/task,0) for group in ("renders","exports"))
     remaining = 2500

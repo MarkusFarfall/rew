@@ -759,6 +759,18 @@ class LargeReviews(Base):
             jobs=dialog.studio(self.db,dict(id=name))["renders"]
             self.assertEqual([j["id"] for j in jobs],["job-"+tag*16])
 
+    def test_unknown_is_a_completed_review(self):
+        names=self.renders(2)
+        self.mark(names,review_stage="final")
+        self.check(Mock(return_value=reply("unknown","Нужен вид сбоку")))
+        previous=self.rev
+        self.mark()
+        out=self.journal.dispatch(dict(op="summary",id="room",critic_rev=self.rev))
+        self.assertEqual(out["state"],"unknown")
+        self.assertTrue(out["review_executed"])
+        self.assertEqual(out["reviewed_rev"],previous)
+        self.assertEqual(set(out["reviewed_frames"]),set(names))
+
     def test_short_answer_retry_splits_remaining(self):
         names=self.renders(5)
         self.mark(names)

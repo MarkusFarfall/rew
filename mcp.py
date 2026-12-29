@@ -38,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.16, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.17, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -243,13 +243,28 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.16"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.17"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.ready = True
 
     def rpc(self, method: str, params: dict | None = None) -> dict:
+        policy=getattr(self,"safety",None)
+        if not (self.run_id and policy and self.backend in ("unity","blender") and
+                policy.get("engine") not in ({"blender","unity"}-{self.backend}) and method=="tools/call"):
+            return self._rpc(method,params)
+        import safety
+        action=safety.mutation(self.backend,params or {})
+        with self.lock:
+            if action=="destructive" and policy.get("backup"):
+                safety.after_or_before(self,policy,True)
+            result=self._rpc(method,params)
+            if action and not tool_failed(result):
+                safety.after_or_before(self,policy,False)
+            return result
+
+    def _rpc(self, method: str, params: dict | None = None) -> dict:
         # Do not race initialization or request IDs in a batch.
         with self.lock:
             for attempt in range(3):
@@ -810,7 +825,11 @@ def run(cmd: str, args: list[str]) -> None:
             raise BridgeError("Durable Babylon operations need session begin/resume. For one-shot use babylon preview or call babylon.TOOL.")
     ws = Workspace(base, token, scope)
     if run_id:
-        for client in ws.clients.values():client.run_id=run_id
+        local=load_json(RUN_PATH,{})
+        for client in ws.clients.values():
+            client.run_id=run_id
+            if local.get("safety",{}).get("task")==local.get("id") and local.get("run")==run_id:
+                client.safety=local.get("safety")
 
     if cmd=="babylon":
         if args==["overview"]:
@@ -1186,6 +1205,7 @@ def main() -> None:
                         tip="Run session mark @progress.json with verified facts, plan, next and files. For visual work include review_stage and review_frames (current authorized result paths only). Auto activity is not a checkpoint. Continue while useful"
                         print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
+                    local.pop("safety",None)
                     req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",local_checks=True,**local)).encode(),headers={"Authorization":"Bearer "+token})
                     with urllib.request.build_opener(NoRedirect).open(req,timeout=4) as res:
                         items=json.load(res)

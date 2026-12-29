@@ -5,6 +5,18 @@ import bridge_proxy as proxy, exchange, mcp
 
 
 class TransferTest(unittest.TestCase):
+    def test_list_returns_a_single_document(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        import io,json
+        def page(entries):
+            response=io.BytesIO(json.dumps(dict(files=entries,total=3)).encode())
+            return response
+        with patch("urllib.request.build_opener") as opener,redirect_stdout(io.StringIO()) as out:
+            opener.return_value.open.side_effect=[page(["a","b"]),page(["c"])]
+            exchange.transfer("http://localhost","test-key",["list"],mcp.NoRedirect)
+        self.assertEqual(json.loads(out.getvalue())["files"],["a","b","c"])
+
     def test_resume(self):
         with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, MCP_BRIDGE_HOME=td):
             root = Path(td)

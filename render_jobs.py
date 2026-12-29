@@ -138,7 +138,7 @@ def command(base,label,cameras,render,quality="preview"):
     return f"exec({LAUNCH!r},{values!r})"
 
 
-def recent(root, labels=None, *, overview=False):
+def recent(root, labels=None, *, overview=False, previews=False):
     folder = Path(root)/"renders"
     jobs=[]
     try:
@@ -163,6 +163,10 @@ def recent(root, labels=None, *, overview=False):
                 if type(total)!=int or not 1<=total<=24 or not isinstance(job.get("files"),list):continue
                 files=job["files"]
                 if len(files)>total or (state=="done" and len(files)!=total) or (labels is not None and files!=[f"renders/{path.stem}-{n:02d}.png" for n in range(1,len(files)+1)]):
+                    continue
+                if previews:
+                    if state=="done" and job.get("quality") in ("workbench","preview") and job.get("snapshot")=="exports/"+path.stem+".blend":
+                        jobs.extend(files)
                     continue
                 jobs.append(dict(id=path.stem,state=state,total=total,done=len(files),age=max(0,age),
                                  camera=str(job.get("current") or "")[:80]))

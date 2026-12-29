@@ -136,7 +136,7 @@ def merge(db,run,data,rev):
     if reports:data["technical"]=reports
 
 
-UI_SIGNALS={"ui-outside","ui-clipped","button-raycast","no-raycaster","no-events","canvas-group","zero-ui"}
+UI_SIGNALS={"no-input-module","ui-outside","ui-clipped","button-raycast","no-raycaster","no-events","canvas-group","zero-ui"}
 
 def focus(data,editor):
     task=str(data.get("task",""))
@@ -158,14 +158,14 @@ METHODS={
     "runtime":"Reproduce the requested behavior, observe state changes, check console and regressions. Static checks alone do not prove Play behavior.",
     "motion":"Check rest, extremes and transitions. Measure independent world-space contacts and drift, not just driver expressions. Report unique samples separately from playback length.",
     "surface":"Inspect UV seams, texture scale, shader inputs and lighting in a neutral preview. Report geometry separately from appearance.",
-    "geometry":"Check clearances and intended contacts from two directions. Prefer measurements or a targeted section, no beauty renders."
+    "geometry":"For flexible attachments trace both endpoints, path around each fastener, tension and seating against the reference. Check clearances and intended contacts from two directions. Prefer measurements or a targeted section, no beauty renders."
 }
 
 def ranked(data,editor,r):
     mode=focus(data,editor)
     def key(item):
         priority,kind,a,b,_=item
-        relevant=kind in UI_SIGNALS if mode=="ui" else kind not in UI_SIGNALS
+        relevant=kind in UI_SIGNALS if mode=="ui" else kind=="small-decal" if mode=="surface" else kind not in UI_SIGNALS
         return (priority!=0,not relevant,priority,kind not in ("ui-outside","ui-clipped","contour","invalid-driver"))
     rows=sorted(r.get("findings",[]),key=key)
     # Show one example per distinct check before repeating contacts on the same assembly.
@@ -230,6 +230,8 @@ def concise(data):
         brief={k:r[k] for k in ("revision","scene","mode","objects","checked","total","stale","partial","previous","high_complete","review_count","delta","focus") if k in r}
         rows=ranked(data,editor,r)
         brief["inspect"]=rows[:8]
+        decals=[(f[2],f[4]) for f in rows if f[1]=="small-decal"]
+        if decals:brief["texture_short_side_px"]=decals[:4]
         brief["method"]=METHODS[focus(data,editor)]
         if r.get("review"):
             brief["review"]={v["id"]:r["pending" if v.get("prior") else "findings"][v["index"]][1:4] for v in r["review"]

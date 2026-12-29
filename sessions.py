@@ -55,6 +55,22 @@ def track_render(journal, run, label):
         require(db.execute("SELECT task FROM task_renders WHERE label=?", (label,)).fetchone()==row,"Job ID already used")
 
 
+def recent_scans(db,name,after):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='technical_receipts'").fetchone():return {}
+    recent={}
+    for editor in qa_checks.CODE:
+        row=db.execute("""SELECT t.report,r.ended,r.id,r.run FROM technical_receipts t JOIN receipts r ON r.id=t.receipt
+            JOIN runs s ON s.id=r.run WHERE s.task=? AND t.editor=? AND r.ended>? AND t.report IS NOT NULL
+            ORDER BY r.id DESC LIMIT 1""",(name,editor,after or 0)).fetchone()
+        if row:
+            report=json.loads(row[0])
+            latest_call=qa_checks.timeline(db,row[3],editor)
+            report.update(stale=not latest_call or latest_call[0]!=row[2])
+            item=qa_checks.concise(dict(task=json.loads(latest(db,name)["body"]).get("task",""),technical={editor:report}))[editor]
+            item["at"]=row[1]
+            recent[editor]=item
+    return recent
+
 def recovery(db, name):
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('task_renders','file_observations')")}
     jobs = []
@@ -64,8 +80,9 @@ def recovery(db, name):
     if "file_observations" in tables:
         files = [dict(r) for r in db.execute(
             "SELECT path,bytes,modified FROM file_observations WHERE task=? ORDER BY modified DESC LIMIT 24", (name,))]
-    if jobs or files:
-        return dict(files=files,render_ids=jobs,
+    scans=recent_scans(db,name,checkpoint_time(db,name))
+    if jobs or files or scans:
+        return dict(files=files,render_ids=jobs,scans=scans,
                     note="Observed files may be incomplete. Check paths and timestamps. Inspect blender jobs ID before retrying. IDs include attempted snapshots.")
     return None
 
@@ -108,6 +125,20 @@ def overview(db, name, run=None):
     if run:
         result["handoff"]=handoff(db,name)
         result["run"] = run
+        spec=result["data"].get("spec",{})
+        if STUDIO_APPROVAL and spec.get("mode") not in ("inspect","analysis","analyze","audit") and spec.get("history") is True:
+            import output_policy
+            from pathlib import Path
+            base=Path(db.execute("PRAGMA database_list").fetchone()[2]).parent
+            policy=dict(task=name,goal=str(spec.get("task",""))[:600],backup=False,engine=spec.get("engine"))
+            if spec.get("backup") is True and spec.get("save") is True:
+                try:
+                    config=output_policy.status(base)
+                    project=Path(config["base"])/name
+                    if (not config.get("error") or (config["mode"]!="custom" and not project.parent.exists())) and project.resolve()==project.absolute() and project.parent==Path(config["base"]) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}",name):
+                        policy.update(project=str(project),backup=True)
+                except (OSError,ValueError,RuntimeError,KeyError,TypeError):pass
+            result["local_safety"]=policy
     return result
 
 
@@ -122,7 +153,9 @@ def handoff(db,name):
     pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
     # Only share task-level notes. Never export private questions or API settings.
     memory={"since_checkpoint":coordination.evidence(db,name,checkpoint)}
-    technical=qa_checks.concise(json.loads(latest(db,name)["body"]))
+    saved=json.loads(latest(db,name)["body"])
+    technical=qa_checks.concise(saved)
+    # Keep independent measurements separate from an agent-authored milestone.
     if technical:memory["technical"]=technical
     observed = recovery(db, name)
     if observed:
@@ -590,6 +623,7 @@ def cli(args, path, send, read):
         now=time.time()
         fresh=q["op"] in ("begin","resume")
         pending.write_text(json.dumps(dict(id=q["id"], rev=response["rev"], run=run,
+          safety=response.get("local_safety",{}) if fresh else local.get("safety",{}),
           started=now if fresh else local.get("started",now),
           marked=now if fresh or q["op"]=="mark" else local.get("marked",now))))
         pending.replace(path)

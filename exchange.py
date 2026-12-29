@@ -271,13 +271,13 @@ def transfer(base, token, args, redirect):
         page = request("list")
         if args[0] == "folder":
             return print(page["folder"])
-        print(json.dumps(page, ensure_ascii=False))
-        cursor = len(page["files"])
-        while page["files"] and cursor < page["total"]:
-            page = request("list", cursor)
-            cursor += len(page["files"])
-            print(json.dumps(page, ensure_ascii=False))
-        return
+        # One JSON document even when the server paginates a busy exchange.
+        files=page["files"]
+        while files and len(files)<page["total"]:
+            more=request("list",len(files))["files"]
+            if not more:break
+            files.extend(more)
+        return print(json.dumps(page,ensure_ascii=False))
     if args[0] == "stat":
         return print(json.dumps(request("stat")))
     if args[0] == "view":
