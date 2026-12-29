@@ -115,7 +115,12 @@ def response_timeout(body, default):
     # Multi-sheet reviews can take longer than text or single-image requests.
     sheets = sum(1 for msg in body.get("messages", []) if isinstance(msg.get("content"), list)
                  for part in msg["content"] if isinstance(part, dict) and part.get("type") == "image")
-    return min(150, default + 20 * max(0, sheets - 1))
+    # A geometry sheet adds an independent cross-check even with just one source frame.
+    # Give it time in the existing background job without resubmitting a billed request.
+    measured=any("Локальная диагностика на этапе" in str(part.get("text",""))
+                 for msg in body.get("messages",[]) if isinstance(msg.get("content"),list)
+                 for part in msg["content"] if isinstance(part,dict))
+    return min(150, max(120 if measured and sheets else 0, default + 20 * max(0, sheets - 1)))
 
 
 class ModelResponseError(ValueError):

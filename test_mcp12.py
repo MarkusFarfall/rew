@@ -49,6 +49,8 @@ class Bridge12(unittest.TestCase):
         class Handler(proxy.BridgeHandler):
             cfg={"token":"test-only"}
         with patch.object(proxy,"EXCHANGE",self.root), proxy.BridgeServer(("127.0.0.1",0),Handler) as srv:
+            import work
+            srv.journal=work.Journal(self.root/"projects.sqlite3")
             threading.Thread(target=srv.serve_forever,daemon=True).start()
             def run(cmd,*args):
                 out=io.StringIO()

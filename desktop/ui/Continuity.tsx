@@ -1,3 +1,4 @@
+import { TechnicalReview, type Technical } from "./Technical";
 import { useState } from "react";
 import { ClipboardCheck, ArrowRight, X } from "lucide-react";
 import { Resume } from "./Resume";
@@ -5,6 +6,7 @@ import "./continuity.css";
 
 type Comparison={label:string;expected:string|number|boolean;actual:string|number|boolean;match:boolean};
 export type ContinuityReport = {
+  technical?:Technical;
   plan_review?:{id:string;title:string;test:string}[];
   unlinked?:{id:string;text:string}[]; total:number; done:number; open:string[]; blocked:string[]; removed:string[];
   no_evidence:string[]; repeated:boolean; unanswered:number[]; uncertain:string[];
@@ -24,7 +26,9 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
     r.no_evidence.length?"Нужны подтверждения":"Сверка с планом";
   const rethink=!!r.rethink?.length;
   const mismatches=r.criteria?.flatMap(c=>c.comparisons?.filter(x=>!x.match)??[])??[];
+  const technicalRisk=Object.values(r.technical??{}).some(s=>s.stale || s.pending?.length || s.findings?.some(f=>f[0]===0));
   const warnings=[
+    technicalRisk && "Проверьте замеры в разделе «Этапы». Отметка агента не снимает технические замечания.",
     !!mismatches.length && "Есть расхождения в замерах агента.",
     rethink && "Повторная проблема. Стоит проверить причину и сравнить другой способ с лучшей версией.",
     r.uncertain.length>0 && "Сначала проверьте результат незавершённых вызовов.",
@@ -33,13 +37,14 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
     r.removed.length>0 && "Из плана исчезли открытые пункты.",
   ].filter(Boolean);
   const signature=JSON.stringify([idle,pendingReport,heading,r.done,r.total,r.next,warnings,mismatches]);
-  if(!detailed && (!idle && !pendingReport && !rethink && !mismatches.length && !r.repeated || hidden===signature))return null;
+  if(!detailed && (!technicalRisk && !idle && !pendingReport && !rethink && !mismatches.length && !r.repeated || hidden===signature))return null;
   return <section className={"continuity"+(detailed?" detailed":"")} aria-label="Сверка задачи">
     <div className="continuity-title"><ClipboardCheck size={17}/>
       <b>{idle?"Пауза · проверьте состояние агента":heading}</b>
       {r.total>0 && <small>По отчёту {r.done} из {r.total}</small>}
       {!detailed && <button aria-label="Скрыть сводку" onClick={()=>hide(signature)}><X size={15}/></button>}
     </div>
+    {detailed && <TechnicalReview scans={r.technical}/>}
     {detailed && <p>Это сверка отметок агента. Фактический результат проверьте в редакторе.</p>}
     {r.repeated && <p>План, результат и следующий шаг не менялись. Проверьте препятствие и другие задачи.</p>}
     {idle && <p>Продолжайте, только если прежний агент остановился.</p>}

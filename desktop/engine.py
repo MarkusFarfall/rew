@@ -551,6 +551,8 @@ def delete_project(project_id):
                 (project_id,),
             )
         if "receipts" in tables and "runs" in tables:
+            if "technical_receipts" in tables:
+                db.execute("DELETE FROM technical_receipts WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",(project_id,))
             db.execute("DELETE FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?)", (project_id,))
         if "runs" in tables:
             db.execute("DELETE FROM runs WHERE task=?", (project_id,))

@@ -52,7 +52,7 @@ async function check(browser) {
           if(q.prefs)window.reviewPrefs=q.prefs;
           if(q.do==="reopen")window.reopened=q.remark;
           const frames=Array.from({length:24},(_,n)=>({name:"renders/frame"+n+".png",role:"result",selected:true,remarks:[]}));
-          return {focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
+          return {technical:{blender:{scene:"Test",revision:3,objects:22,checked:17,total:1,partial:["dense-pair"],findings:[[0,"contour","Rear panel","",7]],section:{axis:"X",at:1.5,objects:["Panel","Tire"],a:[[-50,-20,50,20]],b:[[-30,30,30,-30]]}}},focus:{profile:"Автомобили",rule:"Сверить узлы",note:window.focusNote||""},evidence:{features:["Посадка запаски"]},prefs:{mode:"auto",model:"glm-5.3-flash",budget:100000,auto_send:true,...window.reviewPrefs},active:true,
             coverage:{stage:"v6",rev:24,expected:17,submitted:8,matching:8,described:8,missing:9},selected:24,references:0,spent:2000,idle:null,remarks:[],frames,
             status:{busy:false,text:"Проверка не удалась · кадров в запросе 16",error:"Ошибка сети",new:0},
             history:[{id:123,state:"error",created:Date.now()/1000,stage:"Финал",frames:16,names:frames.slice(8).map(f=>f.name),cost:2000,summary:"",note:"Ошибка сети",answer:""}]};
@@ -158,7 +158,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.14.zip"]);
+  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.15.zip"]);
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
@@ -268,6 +268,12 @@ async function check(browser) {
   await page.locator(".saved-progress").getByText("scene.blend",{exact:true}).waitFor();
   await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();
   await page.locator('.cr-state[data-failed="true"]').waitFor();
+  const local=page.locator(".qa-local").last();
+  await local.getByText(/Самопересечение контура/).waitFor();
+  const zoom=local.locator(".qa-cut");
+  await zoom.click();
+  assert.equal(await zoom.getAttribute("aria-pressed"),"true");
+  assert(await local.evaluate(e=>e.scrollWidth<=e.clientWidth+2));
   await page.getByText("Описано 8 из 17").waitFor();
   await page.getByRole("button",{name:/Проверить этап · 8/}).waitFor();
   await page.getByRole("button",{name:/Весь выбор · 24/}).waitFor();

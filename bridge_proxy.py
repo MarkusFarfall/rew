@@ -36,7 +36,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "12.14"
+BRIDGE_VERSION = "12.15"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -629,9 +629,10 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 if sp != urlsplit(default):
                     headers = {k:v for k,v in headers.items() if k.lower() in
                                ("mcp-session-id","accept","content-type","mcp-protocol-version")}
-                if call:
-                    body=coordination.protect(body,backend,target)
-                return self._relay(backend,path,body,method,headers,sp)
+                # Identify the original program only after the path guard accepted it.
+                # The editor always receives the guarded program.
+                guarded=coordination.protect(body,backend,target) if call else body
+                return self._relay(backend,path,guarded,method,headers,sp,original=body)
             finally:
                 if call:
                     guard.release()
@@ -640,14 +641,14 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self._json(503,{"error":"Check Studio binding and editor connection"})
 
-    def _relay(self, backend, path, body, method, headers, sp):
+    def _relay(self, backend, path, body, method, headers, sp, *, original=None):
         started, sent = time.monotonic(), False
         import sessions
         receipt=None
         run=self.headers.get("X-Bridge-Run")
         if run and body:
             try:
-                receipt=sessions.record(self.server.journal,run,backend,body)
+                receipt=sessions.record(self.server.journal,run,backend,original or body)
             except Exception:
                 return self._json(409,{"error":"Session inactive or storage unavailable; inspect before retrying"})
         observer = getattr(self, "observer", None)

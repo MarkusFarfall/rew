@@ -9,7 +9,8 @@ import time
 
 import dialog
 import coordination
-SCHEMA = coordination.SCHEMA + dialog.SCHEMA + """
+import qa_checks
+SCHEMA = qa_checks.SCHEMA + coordination.SCHEMA + dialog.SCHEMA + """
 CREATE TABLE IF NOT EXISTS runs (
  id TEXT PRIMARY KEY, task TEXT NOT NULL, started INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS task_runs ON runs(task,started);
@@ -121,6 +122,8 @@ def handoff(db,name):
     pending=[dict(r) for r in db.execute("""SELECT seq,kind,body,parent FROM messages m WHERE task=? AND kind NOT IN ('reply','progress','image') AND NOT EXISTS(SELECT 1 FROM messages a WHERE a.task=m.task AND a.parent=m.seq AND a.kind='reply') ORDER BY seq LIMIT 50""",(name,))]
     # Only share task-level notes. Never export private questions or API settings.
     memory={"since_checkpoint":coordination.evidence(db,name,checkpoint)}
+    technical=qa_checks.concise(json.loads(latest(db,name)["body"]))
+    if technical:memory["technical"]=technical
     observed = recovery(db, name)
     if observed:
         memory["recovery"] = observed
@@ -163,6 +166,10 @@ def dispatch(db, name, q):
         status=task_review.inspect(db,name,json.loads(row["body"]))
         return dict(rev=row["rev"],assessment=status,advice=task_review.advice(status,True))
     if op == "summary":
+        if q.get("technical_scope"):
+            if not row or row["rev"]!=q.get("rev"):return {"probe":[]}
+            saved=json.loads(row["body"])
+            return dict(probe=qa_checks.scope(db,name,q.get("run"),row["rev"],saved) if saved["state"]=="active" else [])
         if q.get("reference_permission"):
             if not STUDIO_APPROVAL or not row:
                 return {"allowed": False}
@@ -234,6 +241,7 @@ def dispatch(db, name, q):
         data["state"] = "active"
         data.pop("visual_set",None)
         data.pop("finish_reason",None)
+        for report in data.get("technical",{}).values():report["stale"]=True
         data["visual_boundary"]=row["rev"]+1
         if STUDIO_APPROVAL and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_settings'").fetchone():
             import critic
@@ -340,6 +348,7 @@ def dispatch(db, name, q):
             data["finish_reason"]=reason[:600]
         else:
             data.pop("finish_reason",None)
+        qa_checks.merge(db,run,data,row["rev"]+1)
         data["last_update"] = q.get("update") or secrets.token_hex(12)
         data["state"] = {"mark": "active", "finish": "done", "block": "blocked"}[op]
         if STUDIO_APPROVAL and op in ("finish","block"):
@@ -397,6 +406,11 @@ def dispatch(db, name, q):
                     for key,digest in previous.items()), "Previous frames changed or missing. Verify the current result.")
         review=critic.checkpoint(db,name,row["rev"]+1,data,op,update.get("review_stage"))
     body = json.dumps(data)
+    if len(body)>=200000 and data.get("technical"):
+        for scan in data["technical"].values():
+            scan.pop("section",None)
+            if "findings" in scan:scan["findings"]=scan["findings"][:6]
+        body=json.dumps(data)
     require(len(body) < 200000, "shorten progress")
     db.execute(
         "INSERT INTO revisions VALUES(?,?,?,?,?)",
@@ -447,6 +461,7 @@ def record(journal, run, backend, body):
             (run, backend + "." + tool, time.time_ns(), "running"),
         ).lastrowid
         db.execute("INSERT INTO diagnostics(receipt,request_bytes) VALUES(?,?)",(receipt,len(body)))
+        qa_checks.record(db,receipt,backend,tool,msg.get("params",{}).get("arguments"))
         if backend=="babylon" and (tool not in {"get_active_scene","get_console_logs","get_scene_hierarchy","get_node","get_mesh_bounding_info"}):
             args=msg.get("params",{}).get("arguments") or {}
             subject=""
@@ -493,6 +508,7 @@ def settle(journal, receipt, raw, http, complete, reason=""):
             "UPDATE receipts SET status=?,ended=? WHERE id=?",
             (state, time.time_ns(), receipt),
         )
+        if state=="returned":qa_checks.settle(db,receipt,res)
         db.execute("UPDATE diagnostics SET http=?,reason=? WHERE receipt=?",(http,reason,receipt))
 
 
@@ -546,6 +562,8 @@ def cli(args, path, send, read):
     require(q["id"], "no session selected")
     response = send(q)
     if compact:
+        data=response.get("data",{})
+        if data.get("technical"):data["technical"]=qa_checks.concise(data)
         response.pop("recent_calls",None)
         for key in ("spec","task","last_update"):
             response.get("data",{}).pop(key,None)
@@ -573,6 +591,9 @@ def cli(args, path, send, read):
         guidance = response.get("checklist_review")
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if data.get("technical"):
+            response["technical"]=qa_checks.concise(data)
+            response["technical_action"]="Local editor measurements. Check P0 (0) before cosmetics, verify P1 contacts before changing geometry. Partial/stale is not clearance. Recheck after corrections. Never loop on intentional contacts."
         if suggested:
             response["evidence_to_check"]=suggested
             response["assess"]="session assess lists suggested tests. Record relevant quality_checks with stable IDs and concrete results. Skip irrelevant checks."

@@ -38,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.14, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.15, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -243,7 +243,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.14"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.15"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -764,6 +764,10 @@ def run(cmd: str, args: list[str]) -> None:
                             exchange.resilient_transfer(base,token,["put",str(file)],NoRedirect)
                     attach_references(progress,allowed,upload)
                 args=[args[0],json.dumps(progress)]
+                if isinstance(progress,dict) and progress.get("verified") and progress.get("next"):
+                    import qa_checks
+                    issues=qa_checks.automatic(load_json(RUN_PATH,{}),lambda q:work.request(base,token,q,NoRedirect),Workspace(base,token,scope),scope,tool_failed)
+                    if issues: print("Technical check unavailable:",", ".join(issues),"— saving progress",file=sys.stderr)
         return sessions.cli(args,RUN_PATH,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
     if cmd == "work" and run_id and args[:1]==['save']:
         raise BridgeError('Use session mark, finish or block while bound')

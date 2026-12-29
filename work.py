@@ -44,6 +44,14 @@ class Journal:
         op = q.get("op")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.row_factory = sqlite3.Row
+            # A response with Content-Length can reach the client just before the proxy
+            # commits its receipt. Wait outside the write transaction, bounded to 200 ms.
+            if (q.get("technical_scope") or op in ("mark","finish")) and isinstance(q.get("run"),str):
+                deadline=time.monotonic()+.20
+                while time.monotonic()<deadline and db.execute(
+                    "SELECT 1 FROM receipts WHERE id=(SELECT MAX(id) FROM receipts WHERE run=?) AND status='running'",(q["run"],)
+                ).fetchone():
+                    time.sleep(.01)
             db.execute("BEGIN IMMEDIATE")
             if op == "projects":
                 return [dict(r) for r in db.execute(
@@ -189,10 +197,11 @@ def serve(handler, journal):
 def request(base,token,q,redirect):
     req = urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(q).encode(),
         headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
-    for delay in ((0,) if q.get("critic_rev") else (0,1,3,6)):
+    quick=q.get("critic_rev") or q.get("technical_scope")
+    for delay in ((0,) if quick else (0,1,3,6)):
         time.sleep(delay)
         try:
-            with urllib.request.build_opener(redirect()).open(req, timeout=3 if q.get("critic_rev") else 15) as resp:
+            with urllib.request.build_opener(redirect()).open(req, timeout=3 if quick else 15) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as exc:
             if exc.code not in (502,503,504,524):

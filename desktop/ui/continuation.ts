@@ -1,10 +1,11 @@
+import {technicalNotes, type Technical} from "./Technical";
 import {sensitive} from "../../src/nyx";
 
 type Item={text:string;state:string;evidence?:string};
 type Snapshot={
  rev:number;
  babylon?:{events:{id:number;tool:string;subject:string;status:string}[];save_returned:boolean};
- data:{plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
+ data:{technical?:Technical;plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
  review?:{plan_review?:{test:string}[];criteria?:{id:string;comparisons?:{label:string;expected:unknown;actual:unknown;match:boolean}[]}[];unlinked?:{id:string;text:string}[];removed?:string[]};
  calls?:{tool:string;status:string;n:number}[];
  pending?:{seq:number;body:string}[];
@@ -32,6 +33,7 @@ export function continuation(s:Snapshot,report?:string){
  }
  const pending=plan.filter(p=>["doing","todo"].includes(p.state));
  section("Проверить в первую очередь",s.pending?.map(m=>"#"+m.seq+" "+m.body),6);
+ section("Техническая проверка · проверьте P0 перед косметикой. Контакт может быть намеренным",technicalNotes(d.technical),18);
  section("После последней отметки · вызовы не доказывают успех",s.calls?.map(c=>c.tool+" · "+c.status+" × "+c.n),12);
  if(s.babylon?.events.length){
   section("Babylon · последние операции, сначала новые",s.babylon.events.map(e=>"#"+e.id+" "+e.tool+" "+e.subject+" · "+e.status),16);

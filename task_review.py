@@ -72,7 +72,7 @@ def inspect(db, name, data):
     unknown = [text(r[0]) for r in receipts if r[1] in ("unknown","running")]
     quality=[dict(id=c["id"],state=c["state"],target=text(c["target"]),evidence=text(c["evidence"]))
              for c in data.get("quality_checks",[]) if c["state"]!="verified"]
-    return dict(similar=similar(db,name),**assessment(data,marks),quality=quality,unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
+    return dict(technical=data.get("technical",{}),similar=similar(db,name),**assessment(data,marks),quality=quality,unlinked=requests(db,name,data), total=len(plan), done=len(done), open=active[:8], blocked=blocked[:6],
                 no_evidence=unproven[:6], removed=missing[:4], repeated=repeated,
                 unanswered=pending[:10], uncertain=unknown[:5],
                 verified=text(data.get("verified"),400), next=text(data.get("next"),320))
@@ -81,6 +81,11 @@ def inspect(db, name, data):
 def advice(report, final=False):
     # Compact and advisory only. Never turn a stale checklist into an instruction to undo edits.
     reasons = []
+    for editor,scan in report.get("technical",{}).items():
+        if scan.get("stale") or scan.get("pending"):
+            reasons.append(editor+": earlier checks unconfirmed. Inspect changed parts before claiming fixes.")
+        if any(x[0]==0 for x in scan.get("findings",[])):
+            reasons.append(editor+": P0 candidates. Verify functional clearance or structural faults now. Repair confirmed faults before polishing. No global pass from a local image.")
     differences=[dict(id=c["id"],**x) for c in report.get("criteria",[]) for x in c.get("comparisons",[]) if not x["match"]]
     if differences:
         reasons.append("Measured state differs from expected. Verify the first mismatch before dependent work. Do not rely on a visual PASS for this check.")

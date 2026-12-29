@@ -1,3 +1,4 @@
+import { priority, TechnicalReview, type Technical } from "./Technical";
 import "./critic.css";
 import { ApiRoute, useRoute } from "../../src/ApiRoute";
 import { ModelSwitch } from "../../src/ModelSwitch";
@@ -80,6 +81,7 @@ type Review = {
 type Focus = {profile:string;rule:string;note:string;workflow?:string};
 type Data = {
   focus?: Focus;
+  technical?:Technical;
   quality?:{id:string;state:string;target:string;evidence:string}[];
   agentOriginals?:string[];
   evidence?: {features?:string[];tests?:string[]};
@@ -349,7 +351,7 @@ export function Critic({
   const narrow=!!stageCount && stageCount<state.selected;
   const rows = state.frames.filter((f) => f.role === role).reverse();
   const index = rows.findIndex((f) => f.name === zoom?.name);
-  const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)),
+  const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)).sort((a,b)=>priority(a.severity)-priority(b.severity)),
     resolved = remarks.filter((r) => !pending.includes(r));
   const latest = history.find((h) => !["pending", "running"].includes(h.state));
   const canRetry = latest?.state === "error" && latest.frames > 0 &&
@@ -381,7 +383,7 @@ export function Critic({
           <div className="cr-meta">
             <strong>
               #{r.id} · {labels[r.state]}
-              {" · "}{({critical:"Критично",major:"Важно",minor:"Деталь",suggestion:"Идея"} as Record<string,string>)[r.severity || "major"]}
+              {" · P"}{priority(r.severity)}{" · "}{({critical:"Критично",major:"Важно",minor:"Деталь",suggestion:"Идея"} as Record<string,string>)[r.severity || "major"]}
             </strong>
             {open && (
               <span>
@@ -576,7 +578,7 @@ export function Critic({
           </div>
         )}
         <small>
-          {models[p.model || "claude-haiku-5-5"].title} через Nyxos получает задачу, недавнюю переписку, кадры и
+          {models[p.model || "claude-haiku-5-5"].title} через Nyxos получает задачу, недавнюю переписку, замеры и сечение при наличии, кадры и
           референсы из вложений задачи.{" "}
           {off
             ? "Сейчас ничего не отправляется."
@@ -623,6 +625,7 @@ export function Critic({
       {state.focus && !off && <ReviewFocus key={JSON.stringify([id,state.focus.profile,state.focus.note])}
         focus={state.focus} evidence={state.evidence} busy={busy||offline}
         save={focusNote=>act({focusNote,profile:state.focus?.profile})}/>}
+      <TechnicalReview scans={state.technical}/>
       {!!state.quality?.length && <details className="cr-coverage cr-priorities" open>
         <summary>Осталось проверить · {state.quality.length}</summary>
         {state.quality.map(item=><div key={item.id}>
