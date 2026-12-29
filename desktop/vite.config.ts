@@ -10,10 +10,11 @@ export default defineConfig({
     name: "studio-agent",
     enforce: "pre",
     transform(code, id) {
-      if (!id.split("\\").join("/").endsWith("/src/prompts/build.ts")) return;
-      const agent = "mcp-agent-v12.13.zip";
+      const path=id.replace(/\\/g,"/").split("?")[0];
+      if (!/\/src\/(?:prompts\/(?:build|shared)\.ts|tasks\.ts|NewTask\.tsx)$/.test(path)) return;
+      const agent = "mcp-agent-v12.14.zip";
       const digest = createHash("sha256").update(readFileSync(resolve(agent))).digest("hex");
-      return code.replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v6.6.2/"+agent)
+      return code.replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v6.6.3/"+agent)
         .replace(/mcp-agent-v[\d.]+\.zip/g,agent)
         .replace(/(KIT_SHA256 = ")[a-f0-9]{64}/, "$1"+digest);
     },

@@ -5,7 +5,7 @@ type Snapshot={
  rev:number;
  babylon?:{events:{id:number;tool:string;subject:string;status:string}[];save_returned:boolean};
  data:{plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
- review?:{unlinked?:{id:string;text:string}[];removed?:string[]};
+ review?:{plan_review?:{test:string}[];criteria?:{id:string;comparisons?:{label:string;expected:unknown;actual:unknown;match:boolean}[]}[];unlinked?:{id:string;text:string}[];removed?:string[]};
  calls?:{tool:string;status:string;n:number}[];
  pending?:{seq:number;body:string}[];
  remarks?:{id:number;text:string;how?:string}[];
@@ -37,6 +37,8 @@ export function continuation(s:Snapshot,report?:string){
   section("Babylon · последние операции, сначала новые",s.babylon.events.map(e=>"#"+e.id+" "+e.tool+" "+e.subject+" · "+e.status),16);
   if(!s.babylon.save_returned)lines.push("После отметки нет подтверждения save_scene. Сверь сцену на диске и в редакторе.");
  }
+ section("Не совпали значения в отчёте агента · повторить проверку",s.review?.criteria?.flatMap(c=>c.comparisons?.filter(v=>!v.match).map(v=>c.id+" · "+v.label+" · ожидалось "+JSON.stringify(v.expected)+", получено "+JSON.stringify(v.actual))??[]));
+ section("При сверке плана с исходным заданием",s.review?.plan_review?.map(v=>v.test),4);
  section("Следующий шаг по последнему отчёту",[d.next],1,600);
  section("В работе и в очереди",pending.map(p=>(p.state==="doing"?"Начато · ":"Далее · ")+p.text),16);
  section("Блокеры",plan.filter(p=>p.state==="blocked").map(p=>p.text));

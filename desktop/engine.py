@@ -789,7 +789,9 @@ def command(q):
             if not legacy and prepared.get("created") and q.get("criticDefaults"):
                 import critic
                 critic.initialize_task(DB,q["id"],q["criticDefaults"],routes.status()["routes"])
-        return clipboard(q["text"].replace("{{BRIDGE_CONNECT}}",conn))
+        import task_review
+        prompt=task_review.apply_plan_review(q["text"],q["spec"])
+        return clipboard(prompt.replace("{{BRIDGE_CONNECT}}",conn))
     if action == "copy":
         data = q.get("text", "")
         if q.get("connect", True):

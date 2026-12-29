@@ -16,3 +16,13 @@
 .continuity-actions {margin:6px 0}
 .continuity-actions:empty {display:none}
 .continuity:not(.detailed){max-height:clamp(140px,26vh,245px)}
+
+.continuity .review-boundaries {border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.review-boundaries summary {cursor:pointer;color:var(--accent)}
+.review-boundaries p {padding-top:6px}
+.continuity .observed {table-layout:fixed;width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse;margin:8px 0}
+.observed :is(th,td) {border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;overflow-wrap:anywhere}
+.observed th {color:var(--muted);font-weight:500}
+.observed th:first-child {width:42%}
+.observed td:last-child {color:var(--accent)}
+.observed tr[data-match="false"] td:last-child {color:#ffbc75;background:#e48b2912}

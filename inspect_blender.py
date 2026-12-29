@@ -226,7 +226,7 @@ def inspect_detail():
         return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
     png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w*2+4,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw,3))+chunk(b"IEND",b"")
     hits.sort(key=lambda p:-p[1])
-    report=dict(target=TARGET,axis=("+" if sign>0 else "-")+"xyz"[axis],target_pixels=[first,second],projection=[straight,angled],
+    report=dict(target=TARGET,extent=[round(x,8) for x in extent],axis=("+" if sign>0 else "-")+"xyz"[axis],target_pixels=[first,second],projection=[straight,angled],
         crossing_candidates=crossings[:24],surface_contacts=hits[:22],contacts_total=len(hits),unchecked=len(skipped)+max(0,len(nearby)-96),
         examples_skipped=skipped[:6],file="renders/"+LABEL+".png",
         note="Technical cutaway: amber target, synthetic colors, face and angled view. Depth clipped to local area. Triangle contacts include intentional joints. Not a material or clearance test.")
@@ -245,7 +245,7 @@ def detail_code(folder,label,name,view):
     return f"exec({DETAIL!r},dict(OUTPUT={str(folder)!r},LABEL={label!r},TARGET={name!r},VIEW={view!r}))"
 
 
-def add_report(progress,reply,remote):
+def read_detail(reply,remote):
     """Read the matching JSON line from BlenderMCP output. Never forward raw tool output."""
     import json
     rows=[v.get("text","") for v in (reply.get("content") or []) if isinstance(v,dict)]
@@ -261,17 +261,73 @@ def add_report(progress,reply,remote):
             if data.get("file")!=remote:continue
             found=data["crossing_candidates"]
             if not isinstance(found,list) or not all(isinstance(n,str) for n in found):continue
-            note="Triangle crossing candidates: "+(", ".join(found[:9]) or "none in checked subset")
-            note+=". Unchecked neighbors: "+str(int(data["unchecked"]))
-            tests=[dict(view=remote,test="Local geometry "+str(data["target"])[:48],actual=note[:175])]
-            for angle,projection in zip(("direct","angled"),data.get("projection") or []):
-                if not isinstance(projection,dict) or not projection.get("blocked_by"):continue
-                blockers=", ".join(str(n)[:44]+" "+str(int(c)) for n,c in projection["blocked_by"][:3])
-                msg=f"{int(projection['visible'])}/{int(projection['projected'])} px visible. In front: {blockers}"
-                tests.append(dict(view=remote,test="Projection "+angle,actual=msg[:145]))
-            review=progress.setdefault("checkpoints",{}).setdefault("review",{})
-            review["tests"]=(tests+list(review.get("tests") or []))[:12]
-            return True
+            return data
         except (ValueError,KeyError,AttributeError,TypeError):
             continue
-    return False
+    return None
+
+
+def load_baseline(path,target,view):
+    from pathlib import Path
+    import json
+    path=Path(path)
+    if path.suffix.lower()!=".json" or not path.is_file() or path.stat().st_size>32000:
+        raise ValueError("Use a previous detail JSON file, up to 32 KB")
+    data=json.loads(path.read_text("utf8"))
+    if not isinstance(data,dict) or data.get("target")!=target or data.get("axis") not in ("+x","-x","+y","-y","+z","-z"):
+        raise ValueError("The prior check must describe the same object")
+    if view not in ("auto",data["axis"]):
+        raise ValueError("Use the previous axis or omit --view")
+    visibility(data)
+    if type(data.get("unchecked"))!=int or not 0<=data["unchecked"]<=10000000:raise ValueError("Invalid detail report")
+    return data
+
+
+def visibility(row):
+    try:
+        v=row["projection"][0]
+        a,b=v["visible"],v["projected"]
+        if type(a)==type(b)==int and 0<=a<=b<=456*364 and b>0:
+            return a,b
+    except (IndexError,KeyError,TypeError):
+        pass
+    raise ValueError("No measurable direct projection")
+
+
+def compare_detail(before,after):
+    """Only quantify comparable projections. Never infer a successful repair."""
+    if not before or not after:return None
+    if before.get("target")!=after.get("target") or before.get("axis")!=after.get("axis"):
+        return "Incomparable object or axis"
+    try:
+        v0,total=visibility(before)
+        v1,total1=visibility(after)
+    except ValueError:
+        return "No measurable direct projection"
+    if not before.get("extent") or before["extent"]!=after.get("extent") or total!=total1:
+        return "Target size or projection changed. Inspect both views separately."
+    return (f"Direct {after['axis']}, visible pixels {v0}/{total} -> {v1}/{total}. "
+            f"Unchecked neighbors {int(before.get('unchecked',0))} -> {int(after.get('unchecked',0))}. "
+            "Local view only, verify actual clearance.")
+
+
+def add_report(progress,reply,remote,comparison=None):
+    data=read_detail(reply,remote)
+    if not data:return False
+    try:
+        found=data["crossing_candidates"]
+        note="Triangle crossing candidates: "+(", ".join(found[:9]) or "none in checked subset")
+        note+=". Unchecked neighbors: "+str(int(data["unchecked"]))
+        tests=[dict(view=remote,test="Local geometry "+str(data["target"])[:48],actual=note[:175])]
+        for angle,projection in zip(("direct","angled"),data.get("projection") or []):
+            if not isinstance(projection,dict) or not projection.get("blocked_by"):continue
+            blockers=", ".join(str(n)[:44]+" "+str(int(c)) for n,c in projection["blocked_by"][:3])
+            msg=f"{int(projection['visible'])}/{int(projection['projected'])} px visible. In front: {blockers}"
+            tests.append(dict(view=remote,test="Projection "+angle,actual=msg[:145]))
+        if comparison:
+            tests.append(dict(view=remote,test="Before and after",actual=comparison[:145]))
+        review=progress.setdefault("checkpoints",{}).setdefault("review",{})
+        review["tests"]=(tests+list(review.get("tests") or []))[:12]
+        return True
+    except (ValueError,KeyError,AttributeError,TypeError):
+        return False

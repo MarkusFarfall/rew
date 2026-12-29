@@ -1,5 +1,6 @@
 from test_critic import Base, critic
 import technical
+import task_review
 from PIL import Image
 
 
@@ -10,7 +11,10 @@ class QualityTests(Base):
         self.assertTrue(critic.exact_visual("1:1"))
         self.assertIn("Play Mode",critic.quality_rule({"task":"меню","spec":{"engine":"unity"}}))
         self.assertIn("resize",critic.quality_rule({"task":"импорт","spec":{"engine":"babylon-blender"}}))
-        self.assertIn("регрессию",critic.quality_rule({"task":"исправь логику скрипта"}))
+        logic={"task":"исправь логику скрипта","spec":{"engine":"unity"}}
+        self.assertIn("видимые состояния",critic.quality_rule(logic))
+        self.assertIn("проверяет агент отдельно",critic.quality_rule(logic))
+        self.assertTrue({"behavior","regression","unity"} <= {t["id"] for t in task_review.criteria(logic)})
         self.assertIn("переполнение",critic.stage_focus("UI layout"))
 
     def test_memory(self):

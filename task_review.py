@@ -81,6 +81,9 @@ def inspect(db, name, data):
 def advice(report, final=False):
     # Compact and advisory only. Never turn a stale checklist into an instruction to undo edits.
     reasons = []
+    differences=[dict(id=c["id"],**x) for c in report.get("criteria",[]) for x in c.get("comparisons",[]) if not x["match"]]
+    if differences:
+        reasons.append("Measured state differs from expected. Verify the first mismatch before dependent work. Do not rely on a visual PASS for this check.")
     if report.get("rethink"):
         reasons.append(RETHINK)
     if report.get("quality"):
@@ -108,7 +111,7 @@ def advice(report, final=False):
             reasons.append("Check inbox and reply to pending user messages.")
     if not reasons:
         return None
-    return dict(advice=" ".join(reasons),attempts=report.get("attempts",[]),quality=report.get("quality",[])[:8], **{k: report[k][:3] for k in
+    return dict(advice=" ".join(reasons),differences=differences[:8],attempts=report.get("attempts",[]),quality=report.get("quality",[])[:8], **{k: report[k][:3] for k in
         ("removed","blocked","uncertain","no_evidence","unanswered","open","unlinked") if report[k]})
 
 
@@ -145,7 +148,7 @@ def criteria(data):
     engine=str(spec.get("engine","")).lower()
     if engine=="auto":
         engine=str(hints.get("editor","")).lower()
-    if spec.get("mode")=="audit":
+    if spec.get("mode")=="audit" or (spec.get("mode")=="auto" and hints.get("mode")=="audit"):
         return [dict(id="audit",title="Анализ",test="Проверять только чтением. Отделить наблюдения от предположений, указать источник и ограничения.")]
     tests={}
     def add(key,title,test):
@@ -158,8 +161,13 @@ def criteria(data):
             add(key,title,check)
     if re.search(r"(?<!\d)1\s*[:кkв]\s*1(?!\d)",goal,re.I) and not re.search(r"дуэл|бой\b|pvp|матч|aspect|соотношени|формат",goal,re.I):
         add("identity",*RULES[0][2:])
+    if engine in ("unity","both") and re.search(r"перезагруз|перезапуск|повторн\w* (?:вход|загруз)|reload|restart",goal,re.I):
+        add("behavior",*RULES[6][2:])
+        add("transition","После загрузки","Сравнить состояние сразу после одного действия и после загрузки до следующего ввода с ожидаемым по задаче.")
     if "identity" in tests and "anatomy" in tests:
         add("markings","Индивидуальные признаки","Сверить форму и расположение отметин, рельеф вокруг глаз и границы покрова. Совпадения вида и цветов недостаточно.")
+    if engine=="both":
+        engine="blender-unity"
     if "unity" in engine and ("behavior" in tests or "ui" in tests or "motion" in tests):
         add("unity","Unity","Проверить в Play Mode при разрешении, сравнить Console до и после, повторить вход. Отделить ошибки компиляции от поведения.")
     if "babylon" in engine:
@@ -169,6 +177,75 @@ def criteria(data):
     if not tests:
         add("outcome","Результат","Проверить запрошенное изменение в целевой среде и записать конкретное наблюдение.")
     return list(tests.values())
+
+
+
+def review_plan(spec):
+    """Local consistency checks. Never treat an AI suggestion as a new requirement."""
+    if not isinstance(spec,dict):return []
+    hints=spec.get("hints")
+    if not isinstance(hints,dict):return []
+    task=str(spec.get("task") or "")
+    engine=spec.get("engine","auto")
+    if engine=="auto":engine=hints.get("editor")
+    if engine not in ("both","blender","unity"):return []
+    generated="\n".join(str(v) for k in ("plan","production") if isinstance(hints.get(k),dict)
+                        for v in hints[k].values() if isinstance(v,str))
+    if not generated.strip():return []
+    warnings=[]
+    def warn(key,title,test):
+        warnings.append(dict(id=key,title=title,test=test))
+    if spec.get("mode")=="audit" or (spec.get("mode")=="auto" and hints.get("mode")=="audit"):
+        if re.search(r"play mode|запуст|воспроизвед|перезапуск|runtime|прогон",generated,re.I):
+            warn("readonly","Только анализ","Проверить пути вызовов и сохранённые данные чтением. Динамические тесты описать как непроведённые. Не запускать проект.")
+        return warnings
+    # Match explicit actions, not mentions such as "no final render".
+    positive=re.sub(r"(?i)\b(?:no|never|without|do not|без|не)\s+(?:(?:new|a|final|full|any|high.quality|финальн\w*|нов\w*)\s+){0,3}(?:render\w*|рендер\w*)","",generated)
+    if re.search(r"без (?:любых |новых )?рендер|не рендер|no renders?\b|do not render",task,re.I) and re.search(r"рендер(?:ить|инг|ы|а)?\b|отрендер|render(?:ing|s)?\b",positive,re.I):
+        warn("render","Исключить рендер","Пользователь ограничил рендеры. Использовать доступную геометрию, существующие кадры и измерения. Не запускать новый рендер вопреки заданию.")
+    if engine in ("both","blender"):
+        if re.search(r"по фото|как на фото|референс|reference|from (?:the )?photo",task,re.I) and re.search(
+                r"тр[её]х видах|вид(?:ы)? сверху|front orthographic|front, side|orthographic views|side and top|opposite side|задн\w+ вид|другой стороне",generated,re.I):
+            warn("views","Сверить ракурсы","Сначала открыть исходники. Сравнивать только показанные стороны и позы. Скрытые стороны проверить на правдоподобие и отметить как предположения.")
+        if re.search(r"перекры|пересеч|закрыв|заслон|сквозь|читаб|нечита|occlu|clip(?:ping)?\b",task,re.I):
+            method="через blender detail, сопоставив blocked_by и crossing_candidates" if spec.get("save") else "по геометрии в памяти без записи файлов"
+            warn("fit","Отличить перекрытие от пересечения",f"Проверить целевую деталь с нужного направления {method}. После правки повторить по той же оси. Не менять текст для маскировки препятствия.")
+    if engine in ("both","unity") and re.search(r"перезагруз|перезапуск|повторн\w* (?:вход|загруз)|reload|restart",task,re.I):
+        warn("transition","Проверить переход состояния","Записать состояние до действия, сразу после одного действия и после загрузки до следующего ввода. Сравнить с ожидаемым по задаче. Не добавлять второе действие в исходную проверку.")
+    units=r"(?<![\w.])\d+(?:[.,]\d+)?\s*(?:%|мм\b|см\b|mm\b|cm\b|px\b)"
+    values=lambda s:{re.sub(r"\s+","",v.lower()).replace(",",".").replace("мм","mm").replace("см","cm") for v in re.findall(units,s,re.I)}
+    if values(generated)-values(task):
+        warn("limits","Перепроверить числа из ТЗ","Дополнительные численные пороги из плана требуют источника. Использовать условия пользователя или измерения в проекте. Не вводить произвольный допуск.")
+    return warnings
+
+
+def apply_plan_review(prompt,spec):
+    # Leave the serialized task and connection line byte-for-byte intact.
+    warnings=review_plan(spec)
+    if not warnings:return prompt
+    return ("Studio · сверка ТЗ. Задание пользователя и разрешения имеют приоритет над подсказками.\n"
+            +"\n".join("- "+v["test"] for v in warnings)+"\n\n"+prompt)
+
+
+def compare_observations(rows):
+    """Exact scalar comparisons only. No coercion of booleans, expressions or string numbers."""
+    import math
+    if not isinstance(rows,list) or not 1<=len(rows)<=8:
+        raise ValueError("comparisons expects 1..8 {label,expected,actual} observations")
+    result=[]
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get("label"),str) or not 1<=len(row["label"].strip())<=80:
+            raise ValueError("comparison label must be 1..80 characters")
+        a,b=row.get("expected"),row.get("actual")
+        def scalar(x):
+            if type(x) is bool:return "bool"
+            if type(x) is int and abs(x)<=9007199254740991 or type(x) is float and math.isfinite(x):return "number"
+            if isinstance(x,str) and 0<len(x.strip())<=100:return "text"
+            raise ValueError("expected and actual must be finite numbers, booleans or short nonempty strings")
+        same=scalar(a)==scalar(b) and a==b
+        display=lambda x:text(x,100) if isinstance(x,str) else x
+        result.append(dict(label=text(row["label"],80),expected=display(a),actual=display(b),match=same))
+    return result
 
 
 def assessment(data,marks):
@@ -182,6 +259,8 @@ def assessment(data,marks):
         row=tests.setdefault(key,dict(id=key,title=text(check["target"],80),test=text(check["target"])))
         weak=not e or re.fullmatch(r"(ok|pass(ed)?|done|готово|да|проверено|работает|test passed|успешно|[-—.]+)[.! ]*",e,re.I)
         row.update(state="unproven" if weak and check["state"]=="verified" else check["state"],evidence=e)
+        if check.get("comparisons"):
+            row["comparisons"]=check["comparisons"]
         if check["state"]!="open":
             continue
         # Count distinct attempts only. Carrying the same issue through a mark is free.
@@ -199,7 +278,7 @@ def assessment(data,marks):
         if len(history)>=2:
             retry.append(key)
             attempts.append(dict(id=key,previous=history[1],current=history[0]))
-    return dict(criteria=list(tests.values()),rethink=retry,attempts=attempts[:4])
+    return dict(plan_review=review_plan(data.get("spec")),criteria=list(tests.values()),rethink=retry,attempts=attempts[:4])
 
 
 RETHINK = ("Repeated unresolved result. Isolate the cause with a discriminating test. "

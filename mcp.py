@@ -2,7 +2,7 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
-  blender detail LOCAL_DIR OBJECT [--view auto|+x|-x|+y|-y|+z|-z] [--submit @progress.json]  inspect local geometry, no render
+  blender detail LOCAL_DIR OBJECT [--before FILE.json] [--view auto|+x|-x|+y|-y|+z|-z] [--submit @progress.json]  inspect local geometry, no render
   blender proof LOCAL_DIR CAMERA... [--overview | --shading | --final] | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
   Default camera proof: Workbench <=960px. --shading for material checks <=12 Cycles samples. --overview for more previews, --final uses scene quality.
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
@@ -38,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.13, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.14, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -243,7 +243,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.13"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.14"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -835,13 +835,16 @@ def run(cmd: str, args: list[str]) -> None:
         if scope in ("unity","babylon"):
             raise BridgeError("Choose Blender")
         view=option(args,"--view","auto")
+        previous=option(args,"--before")
         submit=option(args,"--submit")
         if len(args)!=3:
-            raise ValueError("blender detail DIR OBJECT [--view +x|-x|+y|-y|+z|-z] [--submit @progress.json]")
+            raise ValueError("blender detail DIR OBJECT [--before FILE.json] [--view +x|-x|+y|-y|+z|-z] [--submit @progress.json]")
         if submit:
             progress=read_arguments(submit)
             if not run_id or not isinstance(progress,dict) or any(not isinstance(progress.get(k),str) or not progress[k].strip() for k in ("verified","next")):
                 raise ValueError("Submission requires a session and progress with verified and next")
+        baseline=inspect_blender.load_baseline(previous,args[2],view) if previous else None
+        if baseline:view=baseline["axis"]
         label="detail-"+secrets.token_hex(8)
         remote="renders/"+label+".png"
         dest=Path(args[1])
@@ -853,8 +856,20 @@ def run(cmd: str, args: list[str]) -> None:
         if not show(reply):
             raise BridgeError("Check detail output before retrying")
         exchange.resilient_transfer(base,token,["get",remote,str(dest/(label+".png"))],NoRedirect)
+        data=inspect_blender.read_detail(reply,remote)
+        comparison=inspect_blender.compare_detail(baseline,data)
+        if data:
+            local=dest/(label+".json")
+            try:
+                with local.open("x",encoding="utf8") as f:json.dump(data,f,ensure_ascii=False)
+                print("Local geometry report:",local,flush=True)
+            except OSError:
+                print("Could not save local JSON. Use the printed observations.",flush=True)
+        else:
+            print("No matching measurement data. Inspect the image locally.",flush=True)
+        if comparison:print(comparison,flush=True)
         if submit:
-            inspect_blender.add_report(progress,reply,remote)
+            inspect_blender.add_report(progress,reply,remote,comparison)
             progress.update(review_frames=[remote],review_stage="details geometry "+args[2][:54],review_total=1)
             run("session",["mark",json.dumps(progress)])
         return

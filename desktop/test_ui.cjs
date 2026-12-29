@@ -64,7 +64,8 @@ async function check(browser) {
           id:project, data:{state:"active",task:"Тест",spec:{history:true}},
           critic:{open:0,disputed:window.reopened?0:1,busy:false,disputes:window.reopened?[]:[{id:7,text:"Щель в столе",reason:"Проверено снизу"}]},
           renders:[{state:"running",age:2,camera:"Стол",done:2,total:5,id:"job-123456789abcdef0"}],
-          continuity:{criteria:[{id:"behavior",title:"Поведение",test:"Проверить повторный вход",state:"open",evidence:"Первая попытка"},
+          continuity:{plan_review:[{id:"transition",title:"После загрузки",test:"Сверить баланс до нового ввода"}],criteria:[
+              {id:"transition",title:"Загрузка",test:"Сохранение",state:"open",comparisons:[{label:"Баланс",expected:80,actual:60,match:false}]},{id:"behavior",title:"Поведение",test:"Проверить повторный вход",state:"open",evidence:"Первая попытка"},
               {id:"ui",title:"Интерфейс",test:"Сверить окно",state:"open",evidence:"Обрезка при 950 px"}],
               rethink:["ui"],attempts:[{id:"ui",previous:"Обрезка при 900 px",current:"Обрезка при 950 px"}],
               similar:"v1 → v2 → v3",total:3,done:1,open:["Открывание двери"],blocked:[],removed:[],no_evidence:[],repeated:false,
@@ -157,7 +158,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.13.zip"));
+  assert.deepEqual([...new Set((await page.evaluate(()=>window.copied)).match(/mcp-agent-v[\d.]+\.zip/g))],["mcp-agent-v12.14.zip"]);
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
@@ -239,7 +240,11 @@ async function check(browser) {
   const visible=await page.locator(".continuity-actions").evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.getBoundingClientRect().bottom);
   assert(visible,"Continuation buttons clipped");
   await click("Этапы",page.locator(".dm-tabs"));
-  await page.locator(".review-criteria summary").first().click();
+  await page.locator(".review-boundaries summary").click();
+  await page.getByText("Сверить баланс до нового ввода",{exact:false}).first().waitFor();
+  await page.locator(".observed").getByText("Баланс").waitFor();
+  assert((await page.locator(".observed").innerText()).includes("60"));
+  await page.locator(".review-criteria summary").filter({hasText:"Поведение"}).click();
   await page.getByText("Проверить повторный вход",{exact:true}).waitFor();
   await page.locator(".review-criteria").getByText("Сменить подход").waitFor();
   await page.getByText("Раньше · Обрезка при 900 px").waitFor();

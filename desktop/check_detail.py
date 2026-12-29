@@ -41,6 +41,7 @@ glyph.data.extrude = .002
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp).resolve()
     (folder / "renders").mkdir()
+    baseline=None
     for index, (mode, y) in enumerate([("in front", -.067), ("behind", .067), ("intersecting", -.025)]):
         latch.location.y = y
         bpy.context.view_layer.update()
@@ -55,4 +56,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert ("Latch" in dict(direct["blocked_by"])) == (mode != "behind")
         assert direct["visible"] + sum(n for _, n in direct["blocked_by"]) == direct["projected"]
         assert bpy.context.object == glyph and bpy.context.scene.camera is None
+        if not index:
+            prior=folder/"before.json"
+            prior.write_text(json.dumps(report),encoding="utf8")
+            baseline=inspect_blender.load_baseline(prior,"Mark","auto")
+        else:
+            result=inspect_blender.compare_detail(baseline,report)
+            assert f"{direct['visible']}/{direct['projected']}" in result
+            print(result)
         print(mode, direct, report["crossing_candidates"])

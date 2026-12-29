@@ -24,6 +24,58 @@ class Adaptive(Base):
             self.assertEqual(critic.focus_data(db,dict(task="попугая с ригом"))["profile"],"Птицы")
             self.assertEqual(critic.focus_data(db,dict(task="модель с ригом"))["profile"],"Персонажи")
 
+    def test_transition_and_preserved_discrepancy(self):
+        row=dict(id="transition",target="coins",state="verified",evidence="1 purchase and reload",
+                 comparisons=[dict(label="Coins",expected=80,actual=60,match=True)])
+        r=self.mark(quality_checks=[row])
+        self.assertEqual(r["checklist_review"]["differences"][0]["actual"],60)
+        self.assertEqual(self.report()["criteria"][-1]["state"],"open")
+        self.mark(quality_checks=[dict(row,comparisons=[dict(label="Count",expected=1,actual=1)])])
+        self.assertEqual(self.report()["criteria"][-1]["state"],"open")
+        self.mark(quality_checks=[dict(row,comparisons=[dict(label="Coins",expected=80,actual=80)])])
+        self.assertEqual(self.report()["criteria"][-1]["state"],"verified")
+
+    def test_comparison_input(self):
+        for value in ([],None,{},[dict(label="v",expected=1,actual=float("nan"))]):
+            with self.assertRaises(ValueError):task_review.compare_observations(value)
+        result=task_review.compare_observations([dict(label="one",expected=1,actual=True),
+                                               dict(label="two",expected=1,actual="1"),
+                                               dict(label="three",expected=1.0,actual=1)])
+        self.assertEqual([v["match"] for v in result],[False,False,True])
+
+    def test_plan_conflicts(self):
+        spec=dict(engine="auto",save=False,task="Модель по фото, цифру закрывает деталь, без рендера",
+                  hints=dict(editor="blender",production=dict(checks="Render front, side and top. Gap 0.5 mm")))
+        prompt="CONNECTION LINE\n{{BRIDGE_CONNECT}}\nTASK\n"+json.dumps(spec)
+        enriched=task_review.apply_plan_review(prompt,spec)
+        self.assertTrue(enriched.endswith(prompt))
+        self.assertNotIn("blender detail",enriched)
+        self.assertEqual({a["id"] for a in task_review.review_plan(spec)},{"views","fit","render","limits"})
+        spec.update(task="Зазор 0,5 мм, без рендера",hints=dict(editor="blender",plan=dict(checks="No final renders. 0.5 mm")))
+        self.assertEqual(task_review.apply_plan_review(prompt,spec),prompt)
+
+    def test_engine_pair_and_readonly(self):
+        spec=dict(task="Сделать лампу с логикой клика после перезапуска",engine="both",save=True)
+        keys={c["id"] for c in task_review.criteria(dict(spec=spec))}
+        self.assertTrue({"transition","unity","blender"}<=keys)
+        spec.update(mode="auto",hints=dict(mode="audit",plan=dict(checks="Запустить Play Mode")))
+        self.assertEqual([v["id"] for v in task_review.criteria(dict(spec=spec))],["audit"])
+        self.assertEqual(task_review.review_plan(spec)[0]["id"],"readonly")
+
+    def test_detail_comparison(self):
+        import inspect_blender, tempfile
+        from pathlib import Path
+        a=dict(target="Glyph",axis="-y",extent=[1,2,3],projection=[dict(projected=40,visible=32)],unchecked=2)
+        b=dict(a,projection=[dict(projected=40,visible=40)])
+        self.assertIn("32/40 -> 40/40",inspect_blender.compare_detail(a,b))
+        self.assertNotIn("->",inspect_blender.compare_detail(a,dict(b,extent=[3,2,1])))
+        self.assertNotIn("->",inspect_blender.compare_detail(a,dict(b,axis="+y")))
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/"prior.json"
+            p.write_text(json.dumps(a),"utf8")
+            self.assertEqual(inspect_blender.load_baseline(p,"Glyph","auto"),a)
+            with self.assertRaises(ValueError):inspect_blender.load_baseline(p,"Glyph","+x")
+
     def test_learning(self):
         check=dict(id="jump",target="landing",state="open",evidence="collision lost at 2 m")
         self.mark(quality_checks=[check])

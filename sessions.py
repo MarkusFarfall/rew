@@ -311,6 +311,17 @@ def dispatch(db, name, q):
                         "quality_checks require id, target, state open|verified|blocked, evidence")
                 old=checks.get(item["id"])
                 saved={k:item[k] for k in ("id","state","target","evidence")}
+                import task_review
+                if "comparisons" in item:
+                    saved["comparisons"]=task_review.compare_observations(item["comparisons"])
+                labels={v["label"] for v in saved.get("comparisons",[])}
+                require(len(labels)==len(saved.get("comparisons",[])), "Comparison labels must be unique")
+                for v in (old or {}).get("comparisons",[]):
+                    if not v["match"] and v["label"] not in labels:
+                        saved.setdefault("comparisons",[]).append(v)
+                require(len(saved.get("comparisons",[]))<=8,"Resolve previous mismatches or use a different check ID")
+                if saved["state"]=="verified" and any(not v["match"] for v in saved.get("comparisons",[])):
+                    saved["state"]="open"
                 if old and old["target"]==saved["target"] and old["state"]==saved["state"]=="open":
                     prior=old.get("previous") if old["evidence"].strip()==saved["evidence"].strip() else old["evidence"]
                     if prior:saved["previous"]=prior

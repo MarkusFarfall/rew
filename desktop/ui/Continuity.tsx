@@ -3,11 +3,13 @@ import { ClipboardCheck, ArrowRight, X } from "lucide-react";
 import { Resume } from "./Resume";
 import "./continuity.css";
 
+type Comparison={label:string;expected:string|number|boolean;actual:string|number|boolean;match:boolean};
 export type ContinuityReport = {
+  plan_review?:{id:string;title:string;test:string}[];
   unlinked?:{id:string;text:string}[]; total:number; done:number; open:string[]; blocked:string[]; removed:string[];
   no_evidence:string[]; repeated:boolean; unanswered:number[]; uncertain:string[];
   verified:string; next:string;
-  criteria?:{id:string;title:string;test:string;state?:"verified"|"open"|"blocked"|"unproven";evidence?:string}[];
+  criteria?:{id:string;title:string;test:string;state?:"verified"|"open"|"blocked"|"unproven";evidence?:string;comparisons?:Comparison[]}[];
   similar?:string; rethink?:string[];
   attempts?:{id:string;previous:string;current:string}[];
 };
@@ -21,15 +23,17 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
     r.open.length?"Остались пункты плана":!r.total?"Агент ещё не передал план":
     r.no_evidence.length?"Нужны подтверждения":"Сверка с планом";
   const rethink=!!r.rethink?.length;
+  const mismatches=r.criteria?.flatMap(c=>c.comparisons?.filter(x=>!x.match)??[])??[];
   const warnings=[
+    !!mismatches.length && "Есть расхождения в замерах агента.",
     rethink && "Повторная проблема. Стоит проверить причину и сравнить другой способ с лучшей версией.",
     r.uncertain.length>0 && "Сначала проверьте результат незавершённых вызовов.",
     r.unanswered.length>0 && "Есть сообщения без ответа.",
     !!r.unlinked?.length && "Есть пожелания без связи с планом.",
     r.removed.length>0 && "Из плана исчезли открытые пункты.",
   ].filter(Boolean);
-  const signature=JSON.stringify([idle,pendingReport,heading,r.done,r.total,r.next,warnings]);
-  if(!detailed && (!idle && !pendingReport && !rethink && !r.repeated || hidden===signature))return null;
+  const signature=JSON.stringify([idle,pendingReport,heading,r.done,r.total,r.next,warnings,mismatches]);
+  if(!detailed && (!idle && !pendingReport && !rethink && !mismatches.length && !r.repeated || hidden===signature))return null;
   return <section className={"continuity"+(detailed?" detailed":"")} aria-label="Сверка задачи">
     <div className="continuity-title"><ClipboardCheck size={17}/>
       <b>{idle?"Пауза · проверьте состояние агента":heading}</b>
@@ -44,14 +48,26 @@ export function Continuity({report:r,id,ready,idle,pendingReport,detailed,inspec
       {!detailed && <button onClick={inspect}>Сверить пункты <ArrowRight size={14}/></button>}
     </div>
     {detailed && r.similar && <p><b>{r.similar}</b> · три версии одного ракурса выглядят похоже. Для мелких правок проверьте изменённый участок.</p>}
+    {detailed && !!r.plan_review?.length && <details className="review-boundaries">
+      <summary>Что учесть в плане · {r.plan_review.length}</summary>
+      {r.plan_review.map(v=><p key={v.id}><strong>{v.title}</strong><br/>{v.test}</p>)}
+    </details>}
     {detailed && !!r.criteria?.length && <div className="review-criteria">
       <strong>Как проверить результат</strong>
       <p>Предложенные проверки зависят от задачи. Отметки заполняет агент.</p>
       {r.criteria.map(c=>{
         const attempt=r.attempts?.find(a=>a.id===c.id);
-        return <details key={c.id} open={attempt?true:undefined} style={{padding:"7px 0",borderBottom:"1px solid var(--border)"}}>
-          <summary style={{cursor:"pointer"}}>{c.title} · <span style={{color:attempt?"#f6ae61":"var(--accent)"}}>{attempt?"Сменить подход":c.state==="verified"?"Есть отчёт":c.state==="open"?"В работе":c.state==="blocked"?"Препятствие":c.state==="unproven"?"Нет конкретного результата":"Предложено"}</span></summary>
+        const failed=c.comparisons?.some(x=>!x.match);
+        return <details key={c.id} open={attempt||failed?true:undefined} style={{padding:"7px 0",borderBottom:"1px solid var(--border)"}}>
+          <summary style={{cursor:"pointer"}}>{c.title} · <span style={{color:attempt||failed?"#f6ae61":"var(--accent)"}}>{failed?"Значения расходятся":attempt?"Сменить подход":c.state==="verified"?"Есть отчёт":c.state==="open"?"В работе":c.state==="blocked"?"Препятствие":c.state==="unproven"?"Нет конкретного результата":"Предложено"}</span></summary>
           <p>{c.test}</p>
+          {!!c.comparisons?.length && <table className="observed">
+            <thead><tr><th>Проверка</th><th>Ожидалось</th><th>Получено</th></tr></thead>
+            <tbody>{c.comparisons.map((x,i)=><tr key={i} data-match={x.match}>
+              <th scope="row">{x.label}</th><td>{JSON.stringify(x.expected)}</td>
+              <td>{JSON.stringify(x.actual)} <b>{x.match?"=":"≠"}</b></td>
+            </tr>)}</tbody>
+          </table>}
           {attempt && <p>Раньше · {attempt.previous}</p>}
           {c.evidence && <p>Сейчас · {c.evidence}</p>}
         </details>
