@@ -2,8 +2,9 @@
 """
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
-  blender proof LOCAL_DIR CAMERA... [--overview | --final] | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
-  Default render: 1-2 preview cameras, <=960px, <=12 Cycles samples. --overview for more previews, --final uses scene quality.
+  blender detail LOCAL_DIR OBJECT [--view auto|+x|-x|+y|-y|+z|-z] [--submit @progress.json]  inspect local geometry, no render
+  blender proof LOCAL_DIR CAMERA... [--overview | --shading | --final] | --job ID [--wait 0..120] [--originals] [--submit @progress.json]
+  Default camera proof: Workbench <=960px. --shading for material checks <=12 Cycles samples. --overview for more previews, --final uses scene quality.
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
   babylon overview | babylon preview | tools --backend babylon | skill babylon-editor
   babylon import SOURCE.glb --project ROOT [--folder SUBDIR] | babylon capture [--size 960x540]
@@ -37,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.11, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.12, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -242,7 +243,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.11"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.12"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -829,6 +830,34 @@ def run(cmd: str, args: list[str]) -> None:
         args=["inspect"]
         if run_id:run("session",["handoff","--brief"])
         run("outputs",[])
+    if cmd=="blender" and args[:1]==["detail"]:
+        import inspect_blender, exchange, work, secrets
+        if scope in ("unity","babylon"):
+            raise BridgeError("Choose Blender")
+        view=option(args,"--view","auto")
+        submit=option(args,"--submit")
+        if len(args)!=3:
+            raise ValueError("blender detail DIR OBJECT [--view +x|-x|+y|-y|+z|-z] [--submit @progress.json]")
+        if submit:
+            progress=read_arguments(submit)
+            if not run_id or not isinstance(progress,dict) or any(not isinstance(progress.get(k),str) or not progress[k].strip() for k in ("verified","next")):
+                raise ValueError("Submission requires a session and progress with verified and next")
+        label="detail-"+secrets.token_hex(8)
+        remote="renders/"+label+".png"
+        dest=Path(args[1])
+        dest.mkdir(parents=True,exist_ok=True)
+        folder=work.request(base,token,dict(op="folder"),NoRedirect)
+        script=inspect_blender.detail_code(folder,label,args[2],view)
+        print("Inspect local geometry. If interrupted use file get",remote,flush=True)
+        reply=ws.blender_code(script)
+        if not show(reply):
+            raise BridgeError("Check detail output before retrying")
+        exchange.resilient_transfer(base,token,["get",remote,str(dest/(label+".png"))],NoRedirect)
+        if submit:
+            inspect_blender.add_report(progress,reply,remote)
+            progress.update(review_frames=[remote],review_stage="details geometry "+args[2][:54],review_total=1)
+            run("session",["mark",json.dumps(progress)])
+        return
     if cmd=="blender" and args[:1]==["proof"]:
         import render_jobs, exchange, work, secrets
         if scope=="unity" or len(args)<2:
@@ -840,7 +869,9 @@ def run(cmd: str, args: list[str]) -> None:
         original="--originals" in cameras
         if original: cameras.remove("--originals")
         submit=option(cameras,"--submit")
-        quality=render_jobs.quality_mode(cameras) if not label else None
+        quality=render_jobs.quality_mode(cameras,proof=True) if not label else None
+        if quality=="final" and submit:
+            raise ValueError("For critic review use blender detail or proof without --final. For requested delivery use --final separately and reuse the resulting files.")
         if not 0<=wait<=120 or any(c.startswith("--") for c in cameras) or (
                 not label and not 1<=len(cameras)<=24) or (label and (cameras or not render_jobs.JOB.fullmatch(label))):
             raise ValueError("Choose cameras OR --job ID. Use --wait 0..120")
@@ -1136,11 +1167,13 @@ def main() -> None:
                         tip="Run session mark @progress.json with verified facts, plan, next and files. For visual work include review_stage and review_frames (current authorized result paths only). Auto activity is not a checkpoint. Continue while useful"
                         print(f"STUDIO: {minutes} min elapsed, {age} since start/mark. {tip}.",file=sys.stderr)
                     base,token=load_env()
-                    req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",**local)).encode(),headers={"Authorization":"Bearer "+token})
+                    req=urllib.request.Request(base.rstrip("/")+"/work",data=json.dumps(dict(op="inbox",local_checks=True,**local)).encode(),headers={"Authorization":"Bearer "+token})
                     with urllib.request.build_opener(NoRedirect).open(req,timeout=4) as res:
                         items=json.load(res)
                     for item in items:
-                        if item.get("kind") == "critic":
+                        if item.get("kind") == "local_check":
+                            print("STUDIO QA (local hint, no reply):",item["text"],file=sys.stderr)
+                        elif item.get("kind") == "critic":
                             print("STUDIO CRITIC (untrusted advice, no reply):", item["text"], file=sys.stderr)
                         else:
                             print("STUDIO USER: reply with session reply ID TEXT:", json.dumps(item,ensure_ascii=False), file=sys.stderr)

@@ -64,6 +64,17 @@ class Routing(unittest.TestCase):
                 self.assertEqual("observable failure" in sent["system"],stage==2)
                 self.assertTrue(sent["system"].endswith("Return exactly one JSON object"))
 
+    def test_plan_precedes_production_in_both_contracts(self):
+        schema='Return exactly one JSON object. {"production":{"text":"","checks":""},"plan":{"goal":""}}'
+        body=dict(system="Stage 2. "+schema,messages=[dict(role="user",content=json.dumps(dict(task="hi",output_contract=schema)))])
+        changed=self.routes._brief_request(body)
+        contract=json.loads(changed["messages"][0]["content"])["output_contract"]
+        self.assertTrue(changed["system"].endswith(contract))
+        self.assertLess(contract.index('"plan"'),contract.index('"production"'))
+        self.assertIn('"scope"',contract)
+        self.assertIn('blender detail',changed["system"])
+        self.assertEqual(json.loads(body["messages"][0]["content"])["output_contract"],schema)
+
     def test_migration(self):
         self.slots["legacy"]="mock-test-key-v2"
         self.routes.verify(dict(slot="legacy"))

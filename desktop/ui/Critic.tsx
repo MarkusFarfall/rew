@@ -345,6 +345,8 @@ export function Critic({
   const off = p.mode === "off",
     ref = role === "reference",
     count = ref ? state.references : state.selected;
+  const stageCount=Math.min(24,state.coverage?.matching || 0);
+  const narrow=!!stageCount && stageCount<state.selected;
   const rows = state.frames.filter((f) => f.role === role).reverse();
   const index = rows.findIndex((f) => f.name === zoom?.name);
   const pending = remarks.filter((r) => ["open", "disputed"].includes(r.state)),
@@ -635,7 +637,7 @@ export function Critic({
         {state.coverage.focus && <p>{state.coverage.focus}</p>}
         <progress aria-label="Охват проверки" max={Math.max(1,state.coverage.expected)} value={state.coverage.described}/>
         <small>Принято {state.coverage.submitted} · актуально {state.coverage.matching} · без подтверждения {state.coverage.missing}</small>
-        {state.coverage.matching>0 && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
+        {state.coverage.matching>0 && !narrow && <button disabled={busy||status.busy||offline||!hasKey||exhausted}
           onClick={()=>act({check:true,current:true})}>Проверить только этот этап · {Math.min(state.coverage.matching,24)} · платно</button>}
       </section>}
       {!off && state.focus && <div className="cr-coverage">
@@ -699,12 +701,17 @@ export function Critic({
               exhausted ||
               offline
             }
-            onClick={() => act({ check: true })}
+            onClick={() => act(narrow ? {check:true,current:true,stageRev:state.coverage?.rev} : {check:true})}
           >
             <ScanEye />
-            {status.busy ? "Проверяю…" : "Проверить выбор · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
+            {status.busy ? "Проверяю…" : narrow ? "Проверить этап · "+stageCount : "Проверить выбор · " + state.selected + (state.selected>8 ? " · групп " + Math.ceil(state.selected/8) : "")}
           </button>
         </header>
+        {narrow && !off && <div className="cr-line">
+          <small>По умолчанию проверяем {stageCount} кадров текущего этапа. В общем выборе могут быть старые версии.</small>
+          <button disabled={busy||status.busy||offline||!hasKey||exhausted}
+            onClick={()=>act({check:true})}>Весь выбор · {state.selected} · платно</button>
+        </div>}
         {!!drops.length && (
           <div className="cr-line">
             Добавить в {ref ? "референсы" : "кадры"} · {drops.length}

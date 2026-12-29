@@ -183,8 +183,39 @@ class Routes:
 Work from evidence. In plan.checks give concrete acceptance conditions for this actual request in Russian.
 Name the smallest discriminating test and an observable failure for each outcome. Use production.checks only if present in the schema.
 Test the most uncertain assumption early, before dependent work. Give an alternative method if the same defect persists.
-When references are listed but pixels are unavailable here, tell the executor to inspect them. Do not infer species anatomy, measurements, topology or object counts from generic templates. A reference match needs comparable poses and distinctive local features. Behavior needs an input and resulting state. Motion needs a sequence. Avoid renders for logic-only work. Respect scope and output limits.
+When references are listed but pixels are unavailable here, tell the executor to inspect them. Do not infer species anatomy, measurements, topology or object counts from generic templates. A reference match needs comparable poses and distinctive local features. For Blender modeling QA inspect geometry first. Use blender detail for local fit and intersections, a cheap solid viewport for overall shape. No Cycles or final renders for review. Do not invent camera quotas, multiple studio lighting tests, or visual deliverables. Only require a final render for explicit delivery. Fit tests must distinguish intentional contact from clipping and check text, decals, fasteners and adjacent parts. Only require overlays at matched poses when references actually show those angles.
+Behavior needs an input and resulting state. Motion needs a sequence. Avoid renders for logic-only work. Respect scope and output limits.
 """
+
+    @classmethod
+    def _brief_request(cls, body):
+        """Use the same field order in the two copies of the output contract."""
+        system=body["system"].replace("Return exactly one JSON object",cls.STUDIO_METHOD+"Return exactly one JSON object",1)
+        result=dict(body,system=system)
+        try:
+            message,=body["messages"]
+            payload=json.loads(message["content"])
+            contract=payload["output_contract"]
+            marker="Return exactly one JSON object"
+            if marker not in contract or marker not in system:
+                return result
+            prefix,shape=system.split(marker,1)
+            start=shape.index("{")
+            schema,length=json.JSONDecoder().raw_decode(shape[start:])
+            if not isinstance(schema,dict) or not isinstance(schema.get("plan"),dict):
+                return result
+            # Keep the short Russian plan intact before the potentially long English brief.
+            schema["plan"]={field:"" for field in ("goal","priority","steps","checks","reason","scope","strategy","conflicts")}
+            if "production" in schema:
+                schema["production"]=schema.pop("production")
+            exact=json.dumps(schema,separators=(",",":"))
+            header=marker+shape[:start]+exact+shape[start+length:]
+            header+="\nFollow the exact key order. First write the short Russian plan (scope = boundaries, strategy = fallback, conflicts = real conflicts or Нет), then English production if present. Keep each field a single JSON string, with no nested keys. Do not add work, environments, camera sets, tests of unrelated features or expenses beyond the task. For a requested motion, check the motion itself."
+            payload["output_contract"]=contract.split(marker,1)[0]+header
+            result=dict(body,system=prefix+header,messages=[dict(message,content=json.dumps(payload,ensure_ascii=False,separators=(",",":")))])
+        except (ValueError,KeyError,TypeError,AttributeError):
+            pass
+        return result if len(json.dumps(result,ensure_ascii=False))<=95000 else body
 
     def plan(self, body):
         model = body.get("model")
@@ -200,7 +231,7 @@ When references are listed but pixels are unavailable here, tell the executor to
                         raise ValueError("Уберите ключ из текста задания")
         system=body.get("system")
         if isinstance(system,str) and system.startswith("Stage 2.") and len(payload)+len(self.STUDIO_METHOD)<94500:
-            body=dict(body,system=system.replace("Return exactly one JSON object",self.STUDIO_METHOD+"Return exactly one JSON object",1))
+            body=self._brief_request(body)
         result = self.for_model(model)(body)
         return {k: result.get(k) for k in ("content", "usage", "route", "stop_reason", "studio_model", "studio_cost")}
 

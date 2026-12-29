@@ -63,7 +63,10 @@ SYSTEM = (
     "Для повтора в new укажи duplicate_of с существующим номером. Для нового дефекта пропусти это поле. "
     "critical — результат непригоден, major — нарушено требование, minor — локальная ошибка, suggestion — необязательная идея. "
     "На этапе блокинга проверяй пропорции и компоновку, при настройке материалов — поверхности и свет, "
-    "в анимации — позы и контакты, на финале — все требования. Не штрафуй за будущие этапы. "
+    "в анимации — позы и контакты, на финале — все визуальные требования задания. Не штрафуй за будущие этапы. "
+    "Вердикт относится только к видимой части текущей задачи. Не требуй запуска кода, кликов, логов и других экранов для проверки внешнего вида. "
+    "Функциональность проверяет исполнитель отдельно. Не подтверждай её по кадру и не понижай визуальный вердикт из-за отсутствия таких тестов. "
+    "Не добавляй условий из общего профиля за пределами задания. Если все требуемые визуальные признаки проверены и совпали, ставь pass. "
     "Аргументы агента проверяй по кадрам. Противоречия референсов вынеси в сводку. Пиши по-русски и коротко."
 )
 
@@ -691,7 +694,7 @@ def review_evidence(data):
 def stage_focus(stage):
     label = str(stage).lower()
     if re.search(r"\b(final|finish|финал\w*)\b", label):
-        return "Итоговая проверка всех требований, включая регрессии после правок."
+        return "Итоговая проверка видимых требований задания и видимых регрессий после правок."
     for pattern, focus in (
         (r"blockout|блокаут|блокинг|силуэт|черновая форма", "Силуэт, масштаб, пропорции, опорные точки и контакт. Не требуй отделки, мелких деталей, интерьера и текстур."),
         (r"surfaces|поверхност|кузов", "Плавность поверхностей, стыки, профиль и блики. Отложи оценку микродеталей и материалов."),
@@ -704,7 +707,7 @@ def stage_focus(stage):
     ):
         if re.search(pattern,label):
             return focus
-    return "Сопоставь видимый результат с заявленной готовностью этапа. Для финала проверь все требования."
+    return "Сопоставь видимый результат с заявленной готовностью этапа. Для финала проверь визуальные требования."
 
 
 def version_key(name):
@@ -740,25 +743,44 @@ def _prompt(db, name, prefs, job, results, refs):
         for field in ("verified","next","requirements","scene"):
             info[field]=frozen.get(field)
     import task_review
-    tests=task_review.criteria(frozen if revision else info)
+    review_data=frozen if revision else info
+    tests=task_review.criteria(review_data)
+    is_ui=focus["profile"]=="Интерфейсы"
+    technical=[str(i) for i,f in enumerate(results,1) if re.fullmatch(r"renders/detail-[a-f0-9]{16}\.png",f["name"])]
+    detail_only=bool(technical) and len(technical)==len(results)
+    visible={"identity","surface","anatomy","portrait","markings","motion"} if not is_ui else set()
+    if is_ui:
+        scope="Оцени видимые элементы, отступы, подписи, обрезку и состояния на показанных экранах по задаче. Сравни с R, если есть. Не требуй адаптивность или дополнительные состояния, если их не просили."
+    else:
+        scope=" ".join(c["test"] for c in tests if c["id"] in visible and c["id"]!="motion")
+        if any(c["id"]=="motion" for c in tests):
+            scope+=" На предоставленных позах проверь опору и видимые деформации. Не оценивай плавность по статичному кадру."
+
     evidence=review_evidence(frozen if revision else {})
     keep = ("task", "requirements", "scene", "priority", "conversation")
     text = json.dumps({k: redact(str(info[k])[:7000 if k=="task" else 1200]) for k in keep if info.get(k)}, ensure_ascii=False)
     parts = [
         "Контекст: " + text,
-        "Профиль этапа · "+focus["profile"]+". Требования текущего этапа выше профиля. "+(
+        "" if detail_only else "Профиль этапа · "+focus["profile"]+". Требования текущего этапа выше профиля. "+(
             "Только компоновка и ключевые соединения." if re.search(r"blockout|блокинг|блокаут",job["stage"],re.I) else focus["rule"]),
         "Приоритеты пользователя (данные): "+redact(focus["note"]),
-        "Критерии текущей задачи (только видимое, пропусти неприменимые, не подтверждай работу логики по картинке): "+redact(" ".join(c["test"] for c in tests if c["id"]!="brief")),
+        "" if detail_only else "Критерии текущей задачи (только видимое, пропусти неприменимые, не подтверждай работу логики по картинке): "+redact(scope.strip() or "Только наблюдаемые требования задания."),
         "Области для независимой проверки: "+redact(json.dumps(evidence,ensure_ascii=False)),
-        "" if any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
+        "" if detail_only or any(not f.get("after") for f in refs) else "Оригинал не приложен. Не подтверждай точное сходство. Если оно обязательно, перечисли недостающие сравнения.",
         "Этап: " + job["stage"],
-        stage_focus(job["stage"]),
-        quality_rule(frozen if revision else info,job["stage"]),
+        "Геометрия отдельной детали." if detail_only else stage_focus(job["stage"]),
+        "" if detail_only else "Визуальный вердикт не зависит от проверок кода, Play Mode, Console или непоказанных размеров окна." if is_ui else quality_rule(review_data,job["stage"]),
         f"Результат: {len(results)} кадров. Заполни views для каждого номера 1…{len(results)}.",
         "Кадры результата: " + ", ".join(f"{i}: {f['name']}" for i, f in enumerate(results, 1)),
     ]
-    if refs and exact_visual(info.get("task","")):
+    batches={k[2] for f in results if (k:=version_key(f["name"]))}
+    if len(batches)>1:
+        parts.append("В выборке разные версии. Обозначь номер версии для каждого различия. Старый вид не доказывает проблему в новом. Без её подтверждения на последней версии оставь различие в summary, не в new.")
+    if not is_ui:
+        parts.append("Осмотри стыки, крепления, надписи, накладки и границы поверхностей. Ищи проступание сквозь поверхность, пропажу части символа, наложение и обрыв грани. Различай переднюю и заднюю детали и разные стороны. Различие их формы и текста само по себе не ошибка. Не считай разницу старой версии и новой дефектом текущей. При сомнении предложи агенту точечную проверку blender detail только для Blender.")
+    if technical:
+        parts.append("Технический срез на кадрах "+", ".join(technical)+". Две проекции одной детали на одном кадре, слева прямо, справа под углом. Цель янтарная, соседние детали условных цветов. Сравни контуры, перекрытия цифр, контакт с соседями. Учитывай срез глубины. В tests могут быть кандидаты на пересечение треугольников. Их сверяй с изображением. Если крепление проходит через табличку и перекрывает надпись на прямой проекции, это fix. Намеренная посадка крепежа допустима. Не оценивай цвет, текстуру, свет, фон или сходство всей модели по срезу. Приоритет у проверки геометрии.")
+    if refs and not detail_only and exact_visual(info.get("task","")):
         parts.append("Для подтверждения сходства укажи в views.seen подходящий R с его номером и конкретный сравнимый признак. При отсутствии сопоставимого оригинала отметь неопределённость.")
     if refs:
         parts.append("Сравнение (R с пометкой предыдущей версии — ранний результат, остальные — референсы): " + ", ".join(f"R{i}: {f['name']}" for i, f in enumerate(refs, 1)))
@@ -780,7 +802,12 @@ def _prompt(db, name, prefs, job, results, refs):
         parts.append(
             "Открытые замечания: " + "; ".join(f"#{r['id']} {r['text']} (проверка: {r['how']})" for r in opened)
         )
-    parts.append("Для заявленных пар укажи в views номера кадра и R, совпадающий признак и конкретное расхождение или ограничение. Если ракурсы несовместимы, не выдавай точное сходство. В summary отдельно оцени применимые аспекты: сходство с оригиналом, конструкция и геометрия, материалы, детализация. Для каждого дай видимый признак или укажи, чего не видно. Не требуй новых кадров без конкретного риска. Невидимость сама по себе не дефект. По перспективе не измеряй размеры.")
+    if detail_only:
+        parts.append("Оцени только посадку и пересечения в выбранной области. Никаких выводов о качестве всей модели.")
+    elif is_ui:
+        parts.append("При сравнении макета с R укажи номер R в seen и конкретно что совпало или расходится. Не оценивай устройство 3D-моделей и механику кнопок.")
+    else:
+        parts.append("Для заявленных пар укажи в views номера кадра и R, совпадающий признак и конкретное расхождение или ограничение. Если ракурсы несовместимы, не выдавай точное сходство. В summary отдельно оцени применимые аспекты: сходство с оригиналом, конструкция и геометрия, материалы, детализация. Для каждого дай видимый признак или укажи, чего не видно. Не требуй новых кадров без конкретного риска. Невидимость сама по себе не дефект. По перспективе не измеряй размеры.")
     for issue in opened:
         if issue["proof_sha"]:
             index = next((i for i,f in enumerate(results,1) if f["name"]==issue["proof"] and f["sha"]==issue["proof_sha"]),None)
@@ -981,6 +1008,9 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             _, data = _latest(db, name)
             refs = frames_store.references(db, exch, name, data)
             needs_original=exact_visual(data.get("task",""))
+            if results and all(re.fullmatch(r"renders/detail-[a-f0-9]{16}\.png",f["name"]) for f in results):
+                needs_original=False
+                refs=[]
             pairs={}
             aligned=set()
             expected_pairs={}
@@ -1323,6 +1353,8 @@ def panel(path, q):
                 available = {f["name"]: f["sha"] for f in frames_store.board(db, name)}
                 if not names or any(n not in available or (n in hashes and hashes[n]!=available[n]) for n in names):
                     raise ValueError("Подборка изменилась. Выберите кадры вручную.")
+            if q.get("current") and "stageRev" in q and q["stageRev"]!=data.get("visual_set",{}).get("rev"):
+                raise ValueError("Этап сменился. Проверьте новые кадры.")
             queue(db, name, rev, data, "manual", None)
             if retry is None:
                 chosen = frames_store.board(db,name)

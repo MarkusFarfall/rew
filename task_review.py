@@ -186,6 +186,9 @@ def assessment(data,marks):
             continue
         # Count distinct attempts only. Carrying the same issue through a mark is free.
         history=[]
+        prev=text(check.get("previous"),240)
+        if prev and prev!=e[:240]:
+            history=[e[:240],prev]
         for snapshot in marks:
             old=next((v for v in snapshot.get("quality_checks",[]) if v["id"]==key),None)
             if not old or old["state"]!="open" or old["target"]!=check["target"]:
@@ -219,3 +222,36 @@ def similar(db,name,notify=False):
     if notify:
         db.execute("UPDATE review_signals SET told=1 WHERE task=?",(name,))
     return row[0]
+
+
+def next_tip(db,name,run,data):
+    """Piggyback on the normal inbox poll. No new RPC, charge or task revision."""
+    if data.get("close_request") or data.get("state")!="active":return
+    # Keep the hot path bounded. A new session starts its own sequence.
+    last=db.execute("SELECT ts FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 1",(name,)).fetchone()
+    if not last:return
+    anchor=last[0]
+    recent=db.execute("""SELECT r.tool,r.status,d.reason FROM receipts r
+             LEFT JOIN diagnostics d ON d.receipt=r.id WHERE r.run=? AND r.started>?
+             ORDER BY r.id DESC LIMIT 8""",(run,anchor)).fetchall()
+    if not recent or recent[0][1]=="running":return
+    tool,status,reason=recent[0]
+    if status=="unknown" or reason=="timeout":
+        kind="uncertain"
+        tip="Outcome uncertain. Inspect editor state, jobs and saved files before replaying a write. Reuse existing output."
+    elif status=="failed" and len(recent)>1 and tuple(recent[1])==tuple(recent[0]):
+        kind="retry"
+        tip=("Repeated size limit. Split the transfer or use unity push for project scripts." if reason=="size_limit" else
+             "Two similar tool failures. Inspect the exact error and current state, isolate a small reproducer and change the failing method before retrying.")
+    elif len(recent)>=6 and not data.get("quality_checks") and not items(data):
+        kind="stage"
+        engine=tool.split(".",1)[0]
+        test={"unity":"Check one action, reset and repeat in the authorized runtime. No render for logic.",
+              "babylon":"Check the active scene, console and one interaction before expanding.",
+              "blender":"Check the risky joint first with blender detail DIR OBJECT. Reuse the local sheet. No final render for review."}.get(engine,"Verify one risky assumption first.")
+        tip=test+" Record actual evidence in session mark with a short plan. Continue independent work."
+    else:return
+    prior=db.execute("SELECT run,anchor FROM review_tips WHERE task=? AND kind=?",(name,kind)).fetchone()
+    if prior and prior[0]==run and (prior[1]==anchor or kind=="stage"):return
+    db.execute("INSERT OR REPLACE INTO review_tips VALUES(?,?,?,?)",(name,kind,run,anchor))
+    return dict(id=0,kind="local_check",reply_required=False,text=tip)

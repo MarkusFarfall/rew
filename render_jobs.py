@@ -18,7 +18,14 @@ def publish(state):
 try:
     scene=bpy.data.scenes[job["scene"]]
     # Only the disposable background process changes settings.
-    if job.get("quality")=="preview":
+    if job.get("quality")=="workbench":
+        scene.render.engine="BLENDER_WORKBENCH"
+        scene.display.shading.light="STUDIO"
+        scene.display.shading.color_type="MATERIAL"
+        scene.display.shading.show_cavity=True
+        scene.display.shading.show_xray=False
+        scene.display.render_aa="FXAA"
+    if job.get("quality") in ("preview","workbench"):
         r=scene.render
         limit=960
         scale=min(r.resolution_percentage/100,limit/max(r.resolution_x,r.resolution_y))
@@ -106,7 +113,12 @@ print(json.dumps(job))
 '''
 
 
-def quality_mode(args):
+def quality_mode(args,proof=False):
+    shade=proof and "--shading" in args
+    if shade:
+        args.remove("--shading")
+        if "--final" in args or "--overview" in args:
+            raise ValueError("Use --shading alone for 1-2 affected views")
     flags=[flag for flag in ("--overview","--final") if flag in args]
     if len(flags)>1:
         raise ValueError("Use --overview for multi-view previews OR --final for requested deliverables")
@@ -114,7 +126,9 @@ def quality_mode(args):
         args.remove(flags[0])
     if not flags and len(args)>2:
         raise ValueError("Local preview: choose 1-2 affected cameras. Use --overview for necessary extra preview angles or --final only for requested delivery.")
-    return "final" if "--final" in flags else "preview"
+    if "--final" in flags:
+        return "final"
+    return "workbench" if proof and not shade else "preview"
 
 
 def command(base,label,cameras,render,quality="preview"):

@@ -157,7 +157,7 @@ async function check(browser) {
   await page.getByLabel("Модели из Blender",{exact:true}).check();
   await text.press("Control+Enter");
   await page.waitForFunction(()=>window.copied?.includes('"engine":"babylon-blender"'));
-  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.11.zip"));
+  assert((await page.evaluate(()=>window.copied)).includes("mcp-agent-v12.12.zip"));
   assert.deepEqual(await page.evaluate(()=>window.criticDefaults),{enabled:true,model:"glm-5.3-flash",budget:50000,references:true,discover:true});
   await page.getByLabel("Также Unity").check();
   await text.press("Control+Enter");
@@ -264,6 +264,8 @@ async function check(browser) {
   await page.locator(".dm-tabs").getByRole("button",{name:/^Критик/}).click();
   await page.locator('.cr-state[data-failed="true"]').waitFor();
   await page.getByText("Описано 8 из 17").waitFor();
+  await page.getByRole("button",{name:/Проверить этап · 8/}).waitFor();
+  await page.getByRole("button",{name:/Весь выбор · 24/}).waitFor();
   await page.getByText(/Что проверяем ·/).click();
   await page.getByText("Посадка запаски",{exact:true}).waitFor();
   await page.locator(".cr-priorities textarea").fill("Сравнить арки");

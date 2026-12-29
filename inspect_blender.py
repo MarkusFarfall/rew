@@ -75,3 +75,188 @@ def inspect_views():
 
 inspect_views()
 """
+
+# Orthographic geometry inspection. Read evaluated meshes only. No scene or render settings are changed.
+DETAIL = r'''
+import bpy, json, math, zlib, struct
+from pathlib import Path
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+def inspect_detail():
+    ctx=bpy.context
+    source=ctx.scene.objects.get(TARGET)
+    if not source or not source.visible_get() or source.type not in {"MESH","FONT","CURVE","SURFACE"}:
+        raise ValueError("Choose an exact visible geometry name")
+    out=Path(OUTPUT)/"renders"
+    if not out.is_dir() or out.resolve()!=out.absolute():
+        raise ValueError("Invalid exchange folder")
+    graph=ctx.evaluated_depsgraph_get()
+    def bounds(obj):
+        corners=[obj.matrix_world @ Vector(v) for v in obj.bound_box]
+        return [Vector([fn(v[k] for v in corners) for k in range(3)]) for fn in (min,max)]
+    lo,hi=bounds(source.evaluated_get(graph))
+    center=(lo+hi)/2
+    extent=hi-lo
+    span=extent.length
+    if not math.isfinite(span) or span<1e-7:
+        raise ValueError("No measurable surface")
+    nearby=[]
+    for obj in ctx.scene.objects:
+        if obj.type not in {"MESH","FONT","CURVE","SURFACE"} or obj==source or not obj.visible_get():
+            continue
+        a,b=bounds(obj.evaluated_get(graph))
+        d=Vector([max(0,a[k]-hi[k],lo[k]-b[k]) for k in range(3)]).length
+        if d<span*.23: nearby.append((d,(a+b-2*center).length,obj))
+    nearby.sort(key=lambda item:(item[0]>span*.01,item[2].type!="FONT",item[0],item[1]))
+    vertices=[]; triangles=[]; parts=[]; hits=[]; skipped=[]; colors=[]
+    focus=None; crossings=[]
+    for dist,_,obj in [(0,0,source)]+nearby[:96]:
+        ev=obj.evaluated_get(graph)
+        mesh=ev.to_mesh()
+        try:
+            if not mesh or not mesh.polygons or len(mesh.polygons)>120000 or len(mesh.vertices)>160000:
+                if obj==source:raise ValueError("Empty or too dense, choose a smaller part")
+                skipped.append(obj.name)
+                continue
+            mesh.calc_loop_triangles()
+            if len(mesh.loop_triangles)+len(triangles)>220000:
+                if obj==source:raise ValueError("Choose a smaller part")
+                skipped.append(obj.name)
+                continue
+            matrix=ev.matrix_world.copy()
+            points=[matrix@v.co-center for v in mesh.vertices]
+            if obj==source:
+                # Evaluated curve and text bounds can include padded control cages.
+                actual_lo,actual_hi=[Vector([fn(p[k] for p in points) for k in range(3)]) for fn in (min,max)]
+                offset=(actual_hi+actual_lo)*.5
+                center+=offset
+                points=[p-offset for p in points]
+                extent=actual_hi-actual_lo
+                span=extent.length
+                if not math.isfinite(span) or span<1e-7: raise ValueError("No surface")
+            else:
+                gap=max(max(min(p[k] for p in points),-max(p[k] for p in points))-.5*extent[k] for k in range(3))
+                if gap>span*.23:continue
+                dist=max(0,gap)
+            faces=[tuple(f.vertices) for f in mesh.loop_triangles]
+            if obj==source:
+                focus=BVHTree.FromPolygons(points,faces,all_triangles=True)
+            elif dist==0 and len(faces)*len(focus_faces)<4000000:
+                other=BVHTree.FromPolygons(points,faces,all_triangles=True)
+                pairs=focus.overlap(other)
+                count=len(pairs)
+                if count:
+                    # Require a strict crossing of both planes. Coplanar panels and end contacts are separate.
+                    def cuts(face,other):
+                        a,b,c=face
+                        n=(b-a).cross(c-a).normalized()
+                        sides=[(p-a).dot(n) for p in other]
+                        return min(sides)<-span*1e-5 and max(sides)>span*1e-5
+                    for i,j in pairs[:5000]:
+                        one=[focus_points[k] for k in focus_faces[i]]
+                        two=[points[k] for k in faces[j]]
+                        if cuts(one,two) and cuts(two,one):
+                            crossings.append(obj.name)
+                            break
+                if count:
+                    hits.append((obj.name,count))
+            elif dist==0:
+                skipped.append(obj.name)
+            if obj==source:focus_faces=faces; focus_points=points
+            offset=len(vertices)
+            vertices.extend(points)
+            triangles.extend((a+offset,b+offset,c+offset) for a,b,c in faces)
+            parts.extend([obj.name]*len(faces))
+            # Illustrative object colours, never sent as material evidence.
+            if obj==source:color=(248,179,77)
+            elif obj.type=='FONT':color=(236,246,255)
+            else:
+                v=zlib.crc32(obj.name.encode())
+                color=(76+v%72,120+(v>>8)%74,140+(v>>16)%72)
+            colors.extend([color]*len(faces))
+        finally:
+            ev.to_mesh_clear()
+    tree=BVHTree.FromPolygons(vertices,triangles,all_triangles=True)
+    axis=min(range(3),key=lambda i:extent[i]) if VIEW=="auto" else "xyz".index(VIEW[-1])
+    sign=(-1 if center[axis]<0 else 1) if VIEW=="auto" else (-1 if VIEW.startswith("-") else 1)
+    normal=Vector([sign if i==axis else 0 for i in range(3)])
+    up=Vector((0,0,1)) if axis!=2 else Vector((0,1,0))
+    right=up.cross(normal).normalized()
+    # One small, unlit sheet: full face and grazing view with neighbouring geometry.
+    w,h=456,364
+    def shot(n):
+        side=up.cross(n).normalized()
+        pitch=max(sum(abs(side[k])*extent[k] for k in range(3))/w,
+                  sum(abs(up[k])*extent[k] for k in range(3))/h,span*.35/w)*1.23
+        depth=.5*sum(abs(n[k])*extent[k] for k in range(3))+span*.23
+        origin=n*depth+up*pitch*(h-1)/2-side*pitch*(w-1)/2
+        dx=side*pitch
+        dy=up*pitch
+        pixels=[]
+        cast=tree.ray_cast
+        direction=-n
+        visible=0
+        for y in range(h):
+            row=bytearray()
+            pt=origin-dy*y
+            for x in range(w):
+                _,face,i,_=cast(pt,direction,depth*2)
+                if i is None: row.extend((22,27,35))
+                else:
+                    if parts[i]==TARGET:visible+=1
+                    k=.44+.56*abs(face.dot(n))
+                    row.extend(int(k*v) for v in colors[i])
+                pt+=dx
+            pixels.append(row)
+        return pixels,visible
+    a,first=shot(normal)
+    b,second=shot((normal*.42+right*.9075).normalized())
+    raw=b"".join(b"\0"+x+bytes((9,12,16))*4+y for x,y in zip(a,b))
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+    png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w*2+4,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw,3))+chunk(b"IEND",b"")
+    hits.sort(key=lambda p:-p[1])
+    report=dict(target=TARGET,axis=("+" if sign>0 else "-")+"xyz"[axis],target_pixels=[first,second],
+        crossing_candidates=crossings[:24],surface_contacts=hits[:22],contacts_total=len(hits),unchecked=len(skipped)+max(0,len(nearby)-96),
+        examples_skipped=skipped[:6],file="renders/"+LABEL+".png",
+        note="Technical cutaway: amber target, synthetic colors, face and angled view. Depth clipped to local area. Triangle contacts include intentional joints. Not a material or clearance test.")
+    with (out/(LABEL+".png")).open("xb") as dst:dst.write(png)
+    print(json.dumps(report,ensure_ascii=False))
+inspect_detail()
+'''
+
+
+def detail_code(folder,label,name,view):
+    import re
+    if not re.fullmatch(r"detail-[a-f0-9]{16}",label) or not isinstance(name,str) or not name.strip() or len(name)>256:
+        raise ValueError("Choose one named Blender object")
+    if view not in ("auto","+x","-x","+y","-y","+z","-z"):
+        raise ValueError("Use --view auto, +x, -x, +y, -y, +z or -z")
+    return f"exec({DETAIL!r},dict(OUTPUT={str(folder)!r},LABEL={label!r},TARGET={name!r},VIEW={view!r}))"
+
+
+def add_report(progress,reply,remote):
+    """Read the matching JSON line from BlenderMCP output. Never forward raw tool output."""
+    import json
+    rows=[v.get("text","") for v in (reply.get("content") or []) if isinstance(v,dict)]
+    value=reply.get("structuredContent")
+    if isinstance(value,dict):
+        rows.append(value.get("result",""))
+    for row in rows:
+        if not isinstance(row,str):continue
+        pos=row.find('{"target":')
+        if pos<0:continue
+        try:
+            data,_=json.JSONDecoder().raw_decode(row[pos:pos+32000])
+            if data.get("file")!=remote:continue
+            found=data["crossing_candidates"]
+            if not isinstance(found,list) or not all(isinstance(n,str) for n in found):continue
+            note="Triangle crossing candidates: "+(", ".join(found[:9]) or "none in checked subset")
+            note+=". Unchecked neighbors: "+str(int(data["unchecked"]))
+            review=progress.setdefault("checkpoints",{}).setdefault("review",{})
+            review["tests"]=[dict(view=remote,test="Local geometry "+str(data["target"])[:48],actual=note[:175])]+list(review.get("tests") or [])[:11]
+            return True
+        except (ValueError,KeyError,AttributeError,TypeError):
+            continue
+    return False

@@ -148,3 +148,78 @@ class Adaptive(Base):
     def test_audit(self):
         tests=task_review.criteria({"task":"Unity UI click","spec":{"engine":"unity","mode":"audit"}})
         self.assertEqual([test["id"] for test in tests],["audit"])
+
+    def test_old_attempt_kept_until_resolved(self):
+        check=dict(id="landing",target="ground",state="open",evidence="12 cm above floor")
+        self.mark(quality_checks=[check])
+        self.mark(quality_checks=[dict(check,evidence="6 cm above floor")])
+        for i in range(15):self.mark()
+        self.assertEqual(self.report()["attempts"][0]["previous"],check["evidence"])
+        self.mark(quality_checks=[dict(check,state="verified",evidence="0 cm on 3 runs")])
+        self.mark(quality_checks=[check])
+        self.assertFalse(self.report()["rethink"])
+
+    def test_local_hint_no_critic_or_writes(self):
+        self.prefs(mode="off")
+        with connection(self.db) as db:
+            for i in range(6):
+                db.execute("insert into receipts(run,tool,started,status) values(?,?,?,?)",
+                    (self.run_id,"unity.execute_code",time.time_ns(),"returned"))
+        def tips():
+            return self.journal.dispatch(dict(id="room",op="inbox",run=self.run_id,local_checks=True))
+        self.assertFalse(self.inbox())
+        tip,=tips()
+        self.assertEqual(tip["kind"],"local_check")
+        self.assertIn("reset",tip["text"])
+        self.assertFalse(tip["reply_required"])
+        self.assertFalse(tips())
+        with connection(self.db) as db:
+            self.assertEqual(db.execute("select count(*) from critiques").fetchone()[0],0)
+            self.assertEqual(db.execute("select max(rev) from revisions").fetchone()[0],self.rev)
+            for i in range(2):
+                db.execute("insert into receipts(run,tool,started,status) values(?,?,?,?)",
+                    (self.run_id,"unity.execute_code",time.time_ns(),"failed"))
+        self.assertIn("similar",tips()[0]["text"])
+        self.assertFalse(tips())
+
+    def test_detail_limits(self):
+        import inspect_blender, render_jobs
+        script=inspect_blender.detail_code("x","detail-"+"a"*16,"A'\\n","-z")
+        compile(script,"test","exec")
+        self.assertNotIn("bpy.ops.render",script)
+        self.assertNotIn("save_as_mainfile",script)
+        with self.assertRaises(ValueError):
+            inspect_blender.detail_code("x","../bad","test","-y")
+        self.assertEqual(render_jobs.quality_mode(["Side"],proof=True),"workbench")
+        self.assertEqual(render_jobs.quality_mode(["Side","--shading"],proof=True),"preview")
+        self.assertEqual(render_jobs.quality_mode(["Side","--final"],proof=True),"final")
+        with self.assertRaises(ValueError):
+            render_jobs.quality_mode(["Side","--final","--shading"],proof=True)
+
+    def test_detail_evidence_and_prompt(self):
+        import inspect_blender
+        file=self.png("renders/detail-0123456789abcdef.png")
+        progress={}
+        row=dict(target="Badge",file=file,crossing_candidates=["Support"],unchecked=3)
+        reply={"content":[{"text":"OK\n"+json.dumps(row)}]}
+        self.assertFalse(inspect_blender.add_report(progress,reply,"other"))
+        self.assertTrue(inspect_blender.add_report(progress,reply,file))
+        self.mark([file],review_stage="details geometry",**progress)
+        send=self.check()
+        text=self.sent_text(send)
+        self.assertIn("Support",text)
+        self.assertIn("Технический срез",text)
+        self.assertNotIn("Оригинал не приложен",text)
+        self.assertEqual(len(self.images(send)),1)
+
+    def test_stale_manual_rejected(self):
+        self.prefs(mode="manual")
+        self.mark([self.png("renders/v1_side.png")],review_stage="version 1")
+        old=self.rev
+        self.mark([self.png("renders/v2_side.png")],review_stage="version 2")
+        with self.assertRaisesRegex(ValueError,"Этап сменился"):
+            self.panel(check=True,current=True,stageRev=old)
+        self.panel(check=True,current=True,stageRev=self.rev)
+        text=self.sent_text(self.check())
+        self.assertIn("v2_side",text)
+        self.assertNotIn("v1_side",text)

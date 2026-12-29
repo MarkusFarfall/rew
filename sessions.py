@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS receipts (
  id INTEGER PRIMARY KEY, run TEXT NOT NULL, tool TEXT NOT NULL,
  started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);
 CREATE INDEX IF NOT EXISTS by_run ON receipts(run,id);
+CREATE TABLE IF NOT EXISTS review_tips(
+ task TEXT NOT NULL, kind TEXT NOT NULL, run TEXT NOT NULL, anchor INTEGER NOT NULL,
+ PRIMARY KEY(task,kind));
 CREATE TABLE IF NOT EXISTS diagnostics(receipt INTEGER PRIMARY KEY,http INTEGER,reason TEXT,request_bytes INTEGER);
 UPDATE receipts SET status='unknown' WHERE status='running';
 """
@@ -251,6 +254,10 @@ def dispatch(db, name, q):
                 elif op=="inbox":
                     note=critic.note(db,name)
                     if note:res.append(note)
+                    if not res and q.get("local_checks") is True:
+                        import task_review
+                        tip=task_review.next_tip(db,name,run,data)
+                        if tip:res.append(tip)
             return res
         if op in ("finish","block"):
             require(not dialog.rows(db,name),"Unanswered Studio messages. Run session inbox and session reply ID TEXT before closing.")
@@ -302,7 +309,12 @@ def dispatch(db, name, q):
                         and item.get("state") in ("open","verified","blocked")
                         and all(isinstance(item.get(k),str) and 0<len(item[k].strip())<=300 for k in ("target","evidence")),
                         "quality_checks require id, target, state open|verified|blocked, evidence")
-                checks[item["id"]]={k:item[k] for k in ("id","state","target","evidence")}
+                old=checks.get(item["id"])
+                saved={k:item[k] for k in ("id","state","target","evidence")}
+                if old and old["target"]==saved["target"] and old["state"]==saved["state"]=="open":
+                    prior=old.get("previous") if old["evidence"].strip()==saved["evidence"].strip() else old["evidence"]
+                    if prior:saved["previous"]=prior
+                checks[item["id"]]=saved
             pending_checks=[v for v in checks.values() if v["state"]!="verified"]
             require(len(pending_checks)<=64,"Resolve earlier checks before adding more")
             data["quality_checks"]=pending_checks+[v for v in checks.values() if v["state"]=="verified"][-12:]
