@@ -38,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.20, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.21, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -156,6 +156,15 @@ def load_env() -> tuple[str, str]:
 
 def parse_connection(text: str) -> tuple[str, str]:
     """Accepts an MCP-CONNECT line, .env lines or the old v5 banner. Missing parts are ''."""
+    if text.strip().startswith("MCP-WEB-V1"):
+        import hashlib
+        parts = text.split()
+        if (len(parts) != 4 or parts[0] != "MCP-WEB-V1"
+                or not re.fullmatch(r"(?:https://[a-z0-9.-]+|http://127[.]0[.]0[.]1:[0-9]{1,5})", parts[1])
+                or not re.fullmatch(r"[A-Za-z0-9_-]{32}", parts[2])
+                or hashlib.sha256(" ".join(parts[1:3]).encode()).hexdigest()[:12] != parts[3]):
+            raise BridgeError("Incomplete or altered Web connection. Copy all four fields including the checksum.")
+        return parts[1], parts[2]
     url = token = ""
     m = re.search(r"(https?://[^\s#'\"<>]+)#([A-Za-z0-9_\-]{16,})", text)
     if m:
@@ -268,7 +277,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.20"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.21"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -503,7 +512,8 @@ def connect(args: list[str], backend: str = "") -> None:
     for path in (SESSIONS_PATH, CACHE_PATH):
         path.unlink(missing_ok=True)
     print("Saved verified connection to .env")
-    show_catalog(url, token, backend)
+    if not text.strip().startswith("MCP-WEB-V1"):
+        show_catalog(url, token, backend)
 
 
 def status(base: str, token: str, backend: str = "") -> None:
@@ -709,6 +719,9 @@ def run(cmd: str, args: list[str]) -> None:
     if not base or not token:
         sys.exit('Not connected. Use python3 mcp.py connect - and pass the connection line on stdin.')
     run_id=load_json(RUN_PATH,{}).get("run")
+    if cmd=="web":
+        import web_cli,work
+        return web_cli.cli(args,run_id,lambda q:work.request(base,token,q,NoRedirect),read_arguments)
     if cmd in ("outputs","deliver"):
         import work
         task=load_json(RUN_PATH,{}).get("id") or "one-shot-"+str(ENV_PATH.stat().st_mtime_ns)

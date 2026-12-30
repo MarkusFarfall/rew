@@ -5,7 +5,7 @@ import urllib.request, re, zipfile, base64, io, ctypes
 from pathlib import Path
 
 
-import studio_storage, studio_updates, agent_alerts, history_recovery
+import studio_storage, studio_updates, studio_rollback, agent_alerts, history_recovery
 alerts=agent_alerts.Monitor()
 def _plain_path(p):
     return Path(re.sub(r"^\\\\\?\\", "", str(Path(p).resolve())))
@@ -13,11 +13,12 @@ DEFAULT = _plain_path(os.environ["STUDIO_DATA"])
 POINTER = DEFAULT.parent/"workspace.path"
 ROOT = DEFAULT
 HOME = _plain_path(Path(os.environ["STUDIO_AGENT"]).resolve().parents[2])
+WEB_PREVIEW=(HOME/"web-preview.flag").is_file()
 # Prefer a per-user directory beside a fresh, writable per-user install on another disk.
 if (not POINTER.exists() and not DEFAULT.exists() and not (HOME/"portable.flag").exists()
     and not os.getenv("STUDIO_ISOLATED") and HOME.drive.lower()!=DEFAULT.drive.lower()):
     import getpass
-    custom=HOME.parent/"Bridge Studio Data"/getpass.getuser()/"Workspace"
+    custom=HOME.parent/("Bridge Studio Web Preview Data" if WEB_PREVIEW else "Bridge Studio Data")/getpass.getuser()/"Workspace"
     if not custom.exists() and custom.resolve()==custom.absolute():
         try:
             custom.mkdir(parents=True)
@@ -41,7 +42,7 @@ if not storage_error:
     studio_storage.runtime(ROOT)
 
 CONFIG = Path(
-    os.environ.get("STUDIO_CONFIG", Path(os.environ["APPDATA"]) / "BridgeStudio")
+    os.environ.get("STUDIO_CONFIG", DEFAULT.parent/"WebPreviewConfig" if WEB_PREVIEW else Path(os.environ["APPDATA"]) / "BridgeStudio")
 )
 os.environ.update(MCP_BRIDGE_HOME=str(CONFIG), MCP_BRIDGE_NO_CLIPBOARD="1")
 import bridge_proxy as b
@@ -149,10 +150,16 @@ def active():
     return legacy or child is not None and child.poll() is None
 
 
-def line():
+def line(web=False):
     url = state["address"]
     if not url or not active() or not connected():
         raise ValueError("Подключение ещё не готово. Обновите статус.")
+    if web:
+        import hashlib
+        payload=url.rstrip("/")+" "+cfg["token"]
+        value="MCP-WEB-V1 "+payload+" "+hashlib.sha256(payload.encode()).hexdigest()[:12]
+        mcp.parse_connection(value)
+        return value
     return "MCP-CONNECT " + url + "#" + cfg["token"]
 
 
@@ -639,6 +646,9 @@ def command(q):
         action="nyx_delete"
     if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
+    if action=="web":
+        import web_project
+        return web_project.local(ROOT,q)
     if action=="babylon_configure":
         import babylon_install
         return babylon_install.configure(ROOT,q["path"],q.get("remove") is True)
@@ -701,12 +711,26 @@ def command(q):
         return True
     if action=="release_page":
         return os.startfile("https://github.com/MarkusFarfall/rew/releases/latest")
+    if action=="updates" and WEB_PREVIEW:return dict(updates.status(),state="preview")
+    if action=="upgrade" and WEB_PREVIEW:raise ValueError("В Web Preview общий канал обновлений отключён")
     if action=="updates":
         if q.get("mode") in ("check","download"):
             updates.begin(q["mode"])
-        return updates.status()
+        return dict(updates.status(),rollback=studio_rollback.VERSION)
     if action=="upgrade":
         if active() or legacy or storage_error:raise ValueError("Остановите мост и проверьте доступность папки данных")
+        if q.get("rollback") is not None:
+            if q["rollback"]!=studio_rollback.VERSION or q.get("confirm") is not True:
+                raise ValueError("Подтвердите откат на проверенную версию")
+            if updates.status()["state"]=="downloading":
+                raise ValueError("Дождитесь завершения загрузки")
+            import web_project
+            with web_project.LOCK:
+                if None in web_project.DESKTOP_JOBS.values():
+                    raise ValueError("Дождитесь завершения операции Web")
+            if (POINTER.exists() and Path(POINTER.read_text("utf8").strip())!=ROOT) or (not POINTER.exists() and DEFAULT!=ROOT):
+                raise ValueError("Рабочая папка изменилась. Перезапустите Studio.")
+            return studio_rollback.launch(HOME,ROOT,updates.portable,os.environ.get("STUDIO_APP_EXE",""),history_recovery,services)
         if updates.status()["state"]!="ready":
             raise ValueError("Сначала скачайте обновление")
         try:
@@ -792,11 +816,15 @@ def command(q):
         import task_review
         return task_review.apply_plan_review("", q["spec"])
     if action == "task":
-        conn=line()
+        conn=line(bool(q["spec"].get("webProject")))
         if q["spec"].get("history"):
             if legacy and not str(state.get("version","")).startswith(("8.","9.","10.","11.","12.")):
                 raise ValueError("Для истории запустите Bridge 8")
             prepared=work.request(base(),cfg["token"],dict(op="prepare",id=q["id"],spec=q["spec"]),mcp.NoRedirect)
+            if q["spec"].get("webProject"):
+                import web_project
+                if legacy:raise ValueError("Web требует встроенный мост Studio")
+                web_project.grant(ROOT,q["id"],q["web"],q["spec"])
             if not legacy and prepared.get("created") and q.get("criticDefaults"):
                 import critic
                 critic.initialize_task(DB,q["id"],q["criticDefaults"],routes.status()["routes"])
@@ -806,7 +834,7 @@ def command(q):
     if action == "copy":
         data = q.get("text", "")
         if q.get("connect", True):
-            conn = line()
+            conn = line(bool(q.get("webTask")))
             data = data.replace("{{BRIDGE_CONNECT}}", conn) if data else conn
         if not data:
             raise ValueError("Нет текста")
@@ -956,6 +984,8 @@ def main():
                 reply = {"error": "Операция недоступна · " + type(exc).__name__}
             print(json.dumps(reply), flush=True)
     finally:
+        import web_runtime
+        web_runtime.shutdown()
         if not legacy:
             stop()
 

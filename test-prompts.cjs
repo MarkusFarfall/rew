@@ -312,3 +312,33 @@ console.log("32 examples and three-editor planner OK",JSON.stringify(largest).le
   assert.throws(()=>routing.exports.selectMaterials('{"skills":["unknown"]}',task))
   console.log("Two stages, retry and selection lock OK")
 })().catch(e=>{console.error(e);process.exitCode=1})
+
+for (const blender of [false,true]){
+  const webProject={stack:["three","@react-three/fiber"],input:true,edit:true,build:false,blender}
+  const webSpec=specification("Проверь игру в браузере", {...initial,webProject,engine:blender?"blender":"auto"},undefined,[],blender?undefined:[])
+  const {selectMaterials,detailRequest,studioTask}=routing.exports
+  const pass=selectMaterials(JSON.stringify({mode:"edit",editor:"unity",ids:[],skills:["unity-urp","web-game"]}),webSpec)
+  assert(pass.skills.includes("web-game")&&pass.skills.includes("web-fiber"))
+  assert(!pass.skills.includes("unity-urp"))
+  assert.equal(pass.skills.includes("web-glb"),blender)
+  const missing={...webSpec,mode:"edit",manualGuides:true,guides:[],webProject:{...webProject,input:false,edit:false}}
+  const prod={ids:[],text:"Preserve the current game and check its UI. ".repeat(4).trim(),checks:"Check the score indicator and the reset screen."}
+  const notes=[]
+  const recovered=parseHints(JSON.stringify({...pass,production:prod}),missing,notes)
+  assert.deepEqual(recovered.production,prod)
+  assert(recovered.plan.scope.includes("для чтения")&&recovered.plan.scope.includes("Без ввода"))
+  assert(notes.some(x=>x.includes("локально")))
+  assert.equal(parseHints(JSON.stringify({...pass,production:prod,plan:{goal:"Цель модели"}}),missing).plan.goal,"Цель модели")
+  assert.equal(parseHints(JSON.stringify({...pass,production:prod}),{...missing,mode:"audit"}).plan,undefined)
+  const model="glm-5.3-flash"
+  assert(requestFor(webSpec,model).system.includes("web-interface"))
+  assert(detailRequest(webSpec,model,"",pass).system.includes("web overview"))
+  const task=studioTask({...webSpec,hints:{...webSpec.hints,editor:pass.editor,skills:pass.skills}})
+  for (const resume of [false,true]){
+    const prompt=brief(task,"t-demo","{{BRIDGE_CONNECT}}",false,resume,"",true)
+    assert(prompt.includes("mcp-agent-v")&&prompt.includes("WEB.md")&&prompt.includes("web overview"))
+    assert(prompt.includes("web_checks")&&prompt.includes("checkpoints.review.tests")&&!prompt.includes("On each visual session mark include review_stage, review_frames"))
+    assert(prompt.includes(blender?"Use Blender for requested assets":"No native editor access"))
+  }
+}
+console.log("Web-only and Web + Blender selection, planning and handoff OK")

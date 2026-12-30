@@ -1,10 +1,13 @@
 import { CriticHint, CriticSettings, useCriticDefaults, type CriticTarget } from "./CriticDefaults";
 import { ApiContext } from "../../src/ApiRoute";
 import { ApiSettings, useAccounts } from "./ApiSettings";
+import { WebDesk } from "./WebDesk"
+import {WebProject,type Project} from "./WebProject"
 import {Attachments} from "./Attachments"
 import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Globe,
   LayoutDashboard,
   FolderOpen,
   Layers3,
@@ -51,6 +54,7 @@ const pages = [
   ["Скиллы", Library],
   ["Настройки", SlidersHorizontal],
   ["Диалог", MessageCircle],
+  ["Web-проекты", Globe],
 ] as const;
 const preferences = [["connect","Подключение"],["app","Хранение и вид"],["api","API и модели"],["critic","Критик"],["alerts","Уведомления"],["updates","Обновления"]] as const;
 function QuickJump({tasks,visit,configure,open}:{
@@ -249,6 +253,7 @@ function Editor({ name, s }: { name: string; s: Status }) {
   );
 }
 function App() {
+  const [web,setWeb]=useState<Project>()
   const desk = useTasks();
   const [focus, focusTask] = useState("");
   const [jump, setJump] = useState({revision:0, tab:"Диалог"});
@@ -375,7 +380,7 @@ function App() {
       <button
         key={i}
         title={label}
-        aria-label={label} data-short={["Обзор","Работы","Файлы","Запросы","Создать","Скиллы","Настройки","Диалог"][i]}
+        aria-label={label} data-short={["Обзор","Работы","Файлы","Запросы","Создать","Скиллы","Настройки","Диалог","Web"][i]}
         aria-current={page === i ? "page" : undefined}
         className={page === i ? "active" : ""}
         onClick={() => go(i)}
@@ -401,13 +406,13 @@ function App() {
         <small>Рабочее место</small>
         {[4, 0, 7, 1].map(nav)}
         <small>Инструменты</small>
-        {[2, 3, 5].map(nav)}
+        {[8, 2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 6.9.2 · MCP "+(external ? s.version : "12.20")}>
+        <div className="version" title={"Bridge Studio 7.0.0 · MCP "+(external ? s.version : "12.21")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.20"}
-          <span>v6.9.2</span>
+          MCP Bridge {external ? s.version : "12.21"}
+          <span>v7.0.0</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -596,6 +601,8 @@ function App() {
               Порт {s.port}
             </footer>
           </section>
+        ) : page === 8 ? (
+          <WebDesk tasks={desk.tasks} draft={web} create={()=>{setManual(false);go(4);requestAnimationFrame(()=>document.querySelector<HTMLDetailsElement>("details.wp")?.setAttribute("open",""))}} talk={id=>{focusTask(id);go(7)}}/>
         ) : page === 7 ? (
           <Dialog criticSettings={criticSettings} key={jump.revision} initialTab={jump.tab}
             unread={desk.unread.map(x=>x.project)}
@@ -629,6 +636,9 @@ function App() {
         ) : null}
         <div hidden={page !== 4 || manual}>
           <NewTask babylonMode={s.babylonMode}
+            webPanel={!external&&<WebProject project={web} set={setWeb}/>}
+            webTarget={web && !external?{stack:web.stack,blender:web.blender,input:web.input,edit:web.edit,build:web.build}:undefined}
+            webRevision={web?.root+"|"+web?.url}
             criticControls={!external && <CriticHint options={criticDefaults.options} open={()=>criticSettings("new")}/>}
             vault={call}
             key={source?.id + ":" + source?.rev}
@@ -643,7 +653,7 @@ function App() {
             }
             attachments={(value,commit)=><Attachments value={value} commit={commit} active={page===4&&!manual}/>}
             submit={async (text, id, spec) => {
-              if (ready) await call("task", { text, id, spec, criticDefaults: !external && spec.history && spec.save ? criticDefaults.options : undefined });
+              if (ready) await call("task", { text, id, spec, web:spec.webProject?web:undefined, criticDefaults: !external && spec.history && spec.save ? criticDefaults.options : undefined });
               else await call("copy", { text, connect: false });
             }}
           />

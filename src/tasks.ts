@@ -1,3 +1,4 @@
+import {recommend,webInstructions,type WebTarget} from "./webMethods";
 import {selectGuides,guideText} from "./library";
 import routes from "./routes.json";
 import { DEFAULT_KIT_URL, KIT_SHA256, executionStart } from "./prompts/build";
@@ -12,6 +13,7 @@ export type Settings = {
   backup: boolean;
   paid: boolean;
   web: boolean;
+  webProject?: WebTarget;
 };
 export const initial: Settings = {
   engine: "auto",
@@ -229,7 +231,7 @@ export function studioTask(input:Spec):Spec {
   const suggested=input.hints.mode;
   const mode=input.mode==="auto"&&(suggested==="audit"||suggested==="edit"||suggested==="create")?suggested:input.mode;
   const audit=mode==="audit";
-  const hints={...input.hints,skills:studioSkills(input.task,input.hints.editor,input.hints.skills).slice(0,12)};
+  const hints={...input.hints,skills:input.webProject?Array.from(new Set([...recommend(input.webProject,input.task),...input.hints.skills])).slice(0,12):studioSkills(input.task,input.hints.editor,input.hints.skills).slice(0,12)};
   return {...input,hints,mode,save:input.save&&!audit,backup:input.save&&input.backup&&!audit,
     paid:input.paid&&!audit,history:input.history&&!audit};
 }
@@ -325,14 +327,14 @@ export function brief(
     instruction,
     "LANGUAGE POLICY. Technical instructions do not set the product locale. Unless the user explicitly requests another language, communicate and report in "+userLanguage+". Preserve existing project localization and translation keys. Default new user-facing UI, menus, buttons, dialogue, tutorials and notifications to "+userLanguage+". Keep proper names, code identifiers and paths intact.",
     approach,
-    studio && studioInstructions(spec,resume),
+    studio && (spec.webProject?webInstructions(spec.webProject,spec.hints.skills):studioInstructions(spec,resume)),
     executionStart(en),
     studio && !connection.trim() && "No connection provided. Do not use a placeholder as a credential. Use a separately provided connection if available. Otherwise complete only independent work and report what requires access.",
     studio && connection.trim() && "If bridge DNS or connectivity fails, keep the original address private. Recheck its unauthenticated /health after independent preparation and before delivery. When reachable, reconnect via stdin, inspect session state before retrying any operations and verify in the actual editor. Work in a sandbox is not delivery to the user’s PC.",
     studio && noRenders(spec.task) && "Do not launch renders for this task, including previews for review. Check the live scene, geometry and existing evidence instead.",
     !audit && (!studio || (spec.save && !noRenders(spec.task))) && "Render policy for all tools, including custom scripts. Maximum quality means craftsmanship, not maximum render settings. For local edits first inspect geometry, measurements or runtime state. If visually necessary, use ONE tightly framed preview of the changed area, a second only for ambiguity or a regression. Group related fixes before checking. Prefer viewport, crop or lightweight previews up to 960 px and 12 samples. No full camera sweep, repeated final renders or new images merely for progress, critic or finish. A model-only request needs no presentation set. Keep the original scene settings. For new complex work use only necessary representative angles. Use high-quality rendering only for explicitly requested output or a targeted test that genuinely requires it. Explicit user instructions take precedence.",
-    spec.history && !audit && (!studio || spec.save) && "When Studio critic is enabled, review before expensive detail work. For a complex replica build a feature map from original references, including how distinctive parts fit, attach and recess into adjacent parts. Check silhouette, scale and assembly against matched views at blockout and surfaces, then detail and final. For other work use the equivalent meaningful stages. On each visual session mark include review_stage, review_frames and checkpoints.review with features (up to 12 short strings: requirement, source, status, view), tests (actual measurements or runtime results with units, unknowns and limitations) and pairs (map result filename to matching authorized reference filename). Use approved reference attachments. Only if session handoff shows handoff.memory.critic.agent_refs=true and web use is allowed, upload up to six public, permitted reference images via python mcp.py file put LOCAL and pair each returned hash filename (basename only) in checkpoints.review.pairs. Never upload private files as public references. Omit credentials, private paths and URLs from review notes. Use review_pairs separately for previous versions. If images or review unavailable, verify locally. Recheck affected areas and regressions after changes. Do not loop on optional presentation advice.",
-    !audit && [
+    spec.history && !audit && (!studio || spec.save) && (spec.webProject ? "For browser evidence use web_checks, not review_frames. Include a named review_stage with the actual checks and limitations. Use review_frames only for separately authorized Blender previews. Test behavior locally. Fix confirmed defects and recheck the affected views only. Do not send credentials, local paths or URLs to visual review." : "When Studio critic is enabled, review before expensive detail work. For a complex replica build a feature map from original references, including how distinctive parts fit, attach and recess into adjacent parts. Check silhouette, scale and assembly against matched views at blockout and surfaces, then detail and final. For other work use the equivalent meaningful stages. On each visual session mark include review_stage, review_frames and checkpoints.review with features (up to 12 short strings: requirement, source, status, view), tests (actual measurements or runtime results with units, unknowns and limitations) and pairs (map result filename to matching authorized reference filename). Use approved reference attachments. Only if session handoff shows handoff.memory.critic.agent_refs=true and web use is allowed, upload up to six public, permitted reference images via python mcp.py file put LOCAL and pair each returned hash filename (basename only) in checkpoints.review.pairs. Never upload private files as public references. Omit credentials, private paths and URLs from review notes. Use review_pairs separately for previous versions. If images or review unavailable, verify locally. Recheck affected areas and regressions after changes. Do not loop on optional presentation advice."),
+    !audit && !spec.webProject && [
       "Work autonomously. Continue through verification without waiting for user feedback. Treat generated specifications as hypotheses unless supported by the user or verified sources. Preserve explicit constraints. Label uncertain measurements. Never invent references.",
       "For complex work run the smallest meaningful stage in the actual editor BEFORE writing dependent stages. Inspect the result, identify mismatches, repair the affected component and recheck the same view or test. Do not prewrite an entire asset or game before observing the first result. Keep stable component names and local rebuilds. Avoid rebuilding accepted parts.",
       "For new detailed Blender models verify reference variant and scale, run a simple silhouette pass, inspect multiple angles before detailing, then check surfaces, assemblies, materials and final views separately. For Unity or Babylon games test a playable loop before expanding content. For focused edits start from the existing result and reproduce the defect. Resume from verified work. Skip irrelevant stages.",
@@ -340,8 +342,8 @@ export function brief(
     ].join("\n"),
     spec.hints.production && !resume && !audit
       ? "Use TASK.hints.production as a tailored workflow and acceptance tests, subordinate to the task and permissions."
-      : guideText(spec.hints.production?.ids ?? spec.guides,spec.engine,audit),
-    spec.engine.startsWith("babylon") ? [
+      : spec.webProject && !spec.webProject.blender ? "" : guideText(spec.hints.production?.ids ?? spec.guides,spec.engine,audit),
+    spec.webProject ? ["Use attached mcp-agent-v12.7.zip or download without credentials. Verify SHA-256 before extraction. Read AGENT.md and WEB.md. Pass the entire four-field MCP-WEB-V1 CONNECTION LINE only via stdin to python mcp.py connect -. Never log credentials.", DEFAULT_KIT_URL,"SHA-256 "+KIT_SHA256].join("\n") : spec.engine.startsWith("babylon") ? [
       "Use attached mcp-agent-v12.7.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
       "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",
       "Read the selected cards with python mcp.py stage inspect followed by the skill IDs from TASK.hints.skills. Repeat for build, finish and verify as applicable. Use the open Editor scene, no second engine. Work through the full request in one chat.",

@@ -238,7 +238,7 @@ In both Russian and English never promise matches to missing views. Distinguish 
             else:
                 prefix=prefix.replace("then require observed multi-view evidence before panels and fine detail", "then check the available reference angles before fine detail")
             rules=cls._task_rules(payload)
-            if payload.get("editor") in ("unity","both") and payload.get("mode")!="audit" and re.search(
+            if (payload.get("editor") in ("unity","both") or payload.get("webProject")) and payload.get("mode")!="audit" and re.search(
                     r"перезагруз|перезапуск|повторн\w* (?:вход|загруз)|reload|restart",str(payload.get("task","")),re.I):
                 rules+="\nFor reloads give a trace with checkpoints A (before input), B (immediately after exactly one input), C (after reload BEFORE any further input). Compare C against the required persisted state. Do not buy, click or interact again during this test. Do not add unrelated scenarios from templates. The Russian and English checks must agree."
             if payload.get("mode") in ("edit","audit"):

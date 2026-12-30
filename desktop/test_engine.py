@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.20.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.21.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -37,6 +37,22 @@ with tempfile.TemporaryDirectory() as t:
         preview = ask("task_preview", spec=dict(task="Проверить перезапуск", engine="unity",
                                                  mode="edit", hints=dict(plan=dict(goal="Проверить баланс"))))
         assert "Записать состояние до действия" in preview
+        if "--web" in sys.argv:
+            def web(op,**fields):
+                key=ask("web",op=op,**fields)["key"]
+                for _ in range(400):
+                    r=ask("web",op="poll",key=key)
+                    if not r.get("pending"):return r["value"]
+                    time.sleep(.2)
+                raise RuntimeError("web timeout")
+            project=web("new")
+            rendered=web("preview",root=project["root"],width=390)
+            assert rendered["report"]["ok"] and rendered["image"].startswith("iVBOR")
+            starter=web("three")
+            assert "three" in starter["stack"]
+            shot=web("preview",root=starter["root"],width=800)
+            assert shot["report"]["ok"] and shot["report"]["layout"]["canvas"],shot["report"]["issues"]
+            print("Packaged Web preview OK",flush=True)
         routes = ask("nyx_api")
         assert routes["slots"] == dict(v2="empty",v3="empty",legacy="empty")
         assert not any(routes["routes"].values())
@@ -110,7 +126,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.20.zip")
+                    agent=agent.with_name("mcp-agent-v12.21.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):
@@ -119,6 +135,25 @@ with tempfile.TemporaryDirectory() as t:
                     assert not res.returncode,(args[0],res.stderr.replace(token,"hidden")[:180])
                     return res.stdout
                 invoke("connect","-",*(["--backend","babylon"] if "--babylon" in sys.argv else []),stdin="MCP-CONNECT "+status["address"]+"#"+token)
+                if "--web" in sys.argv:
+                    sys.path.insert(0,str(root.resolve().parent))
+                    import web_project
+                    base=Path(t).resolve()/"workspace"
+                    web_project.grant(base,"hub",dict(root=project["root"],edit=True),dict(history=True,mode="create",save=True))
+                    with zipfile.ZipFile(agent) as preview_zip:
+                        preview_zip.extractall(sandbox)
+                    invoke("session","resume","hub","--brief")
+                    assert json.loads(invoke("web","overview"))["edit"]
+                    before=json.loads(invoke("web","read","main.js"))["sha256"]
+                    data=dict(files=[dict(path="main.js",before=before,text="document.querySelector('#app').textContent='test'")])
+                    invoke("web","apply","write1","-",stdin=json.dumps(data))
+                    scenario=dict(steps=[dict(op="text",selector="#app",value="test")])
+                    check=json.loads(invoke("web","check","verify1","-","web.png",stdin=json.dumps(scenario)))
+                    assert check["result"]["ok"] and web_project.sha(sandbox/"web.png")==check["result"]["sha256"]
+                    invoke("web","restore","undo","write1")
+                    assert json.loads(invoke("web","hash","main.js"))["sha256"]==before
+                    assert ask("web",op="revoke",id="hub")
+                    print("Packaged agent /work Web checks OK",flush=True)
                 legacy=Path(t)/"legacy"
                 with zipfile.ZipFile(root.parent/"mcp-agent-v12.3.zip") as bundle:
                     bundle.extractall(legacy)

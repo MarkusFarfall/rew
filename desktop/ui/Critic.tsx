@@ -83,7 +83,9 @@ type Review = {
   cost: number;
 };
 type Focus = {profile:string;rule:string;note:string;workflow?:string};
+const browserFailure:Record<string,string>={covered:"перекрыт элемент",overflow:"выход за ширину страницы",exception:"исключение JavaScript",console:"ошибка консоли",step:"проверка действия не прошла",blocked:"запрос заблокирован",http:"ошибка HTTP",mime:"неверный тип ресурса",transport:"сбой загрузки",dialog:"модальное окно"}
 type Data = {
+  browser?:{job:string;viewport:number[];ok:boolean;crop:boolean;steps:string[];failures:{kind:string;step:number}[]}[];
   linked?:boolean;
   focus?: Focus;
   technical?:Technical;
@@ -436,12 +438,13 @@ export function Critic({
     );
   }
   const staleScan=Object.values(state.technical||{}).some(v=>v.stale);
-  const urgent=Object.values(state.technical||{}).some(v=>!v.stale&&needsReview(v));
+  const webFailure=state.browser?.some(x=>!x.ok)
+  const urgent=webFailure||Object.values(state.technical||{}).some(v=>!v.stale&&needsReview(v));
   const failed=!status.busy&&latest?.state==="error";
   const blocked=offline||!hasKey||exhausted||off;
   const headline=offline?"Нет связи со Studio":status.busy?status.text:off?"Визуальный критик выключен":
     !hasKey?"Нужен ключ API":exhausted?"Лимит проверки исчерпан":failed?status.text:
-    urgent?"Нужно сверить результаты проверки":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
+    webFailure?"Не все проверки в браузере прошли":urgent?"Нужно сверить результаты проверки":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
     staleScan?"Нужен свежий замер":p.mode==="manual"?"Ручная проверка":status.text;
   const openSettings=()=>settings({id,focus:state.focus,linked:!!state.linked,mode:p.mode,budget:p.budget,model:p.model});
   const checked=latest?.state==="pass"&&!urgent&&!staleScan&&!pending.length&&!status.new;
@@ -458,6 +461,12 @@ export function Critic({
           </div>
           <button disabled={busy} title="Настройки критика" aria-label="Настройки критика" onClick={openSettings}><Settings2/></button>
         </div>
+        {!!state.browser?.length&&<details className="cr-coverage" open={!!webFailure}>
+          <summary>Edge · последняя отметка · {state.browser.filter(x=>x.ok).length} из {state.browser.length} без ошибок</summary>
+          {state.browser.map(x=><p key={x.job} style={{overflowWrap:"anywhere"}}><b>{x.viewport.join(" × ")}{x.crop?" · фрагмент":""}</b> · {x.job} · {x.steps.length?"действий / проверок "+x.steps.length:"открытие страницы"}
+            {x.failures.map((f,i)=><small key={i}>{f.step?"Шаг "+f.step+" · ":""}{browserFailure[f.kind]||f.kind}</small>)}</p>)}
+          <small>Критик оценивает видимое на снимке. Статус Edge относится только к выполненным шагам.</small>
+        </details>}
         {!off&&!blocked&&!status.busy&&!history.length&&!pending.length&&<p className="cr-hint">
           {p.mode==="manual"?"Добавьте кадры и запустите проверку в материалах.":p.cadence==="economy"?"Studio проверит кадры при завершении задачи.":
           "Проверка начнётся автоматически, когда агент передаст кадры."}</p>}
@@ -503,7 +512,7 @@ export function Critic({
       </section>
       <details className="cr-fold" open={materials} onToggle={e=>showMaterials(e.currentTarget.open)}>
         <summary>Кадры и референсы <span>Кадров {state.selected} · образцов {state.references}</span></summary>
-        {!off&&!state.references&&!state.agentOriginals?.length&&state.focus&&<small>Оригинала нет. Добавьте референс для проверки сходства.</small>}
+        {!off&&!state.references&&!state.agentOriginals?.length&&!state.browser?.length&&state.focus&&<small>Оригинала нет. Добавьте референс для проверки сходства.</small>}
         {!!state.agentOriginals?.length&&<details><summary>Референсы агента · {state.agentOriginals.length}</summary>
           <ul>{state.agentOriginals.map(n=><li key={n}>{n}</li>)}</ul></details>}
       <section className="cr-board">

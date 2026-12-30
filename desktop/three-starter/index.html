@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мастерская · 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:#e3f6f5;font:16px system-ui}
+canvas{width:100vw;height:100dvh;display:block}header,footer{position:fixed;left:5%;right:5%;pointer-events:none}
+header{top:6%;font-size:clamp(22px,4vw,42px);font-weight:600;letter-spacing:-.03em}small{display:block;font:12px monospace;color:#85e6cb;margin-bottom:10px}
+footer{bottom:5%;display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px}
+button{pointer-events:auto;color:inherit;background:#243846;border:1px solid #46606a;padding:12px 16px;border-radius:24px;cursor:pointer}
+#motion:not([hidden]){position:fixed;bottom:14%;left:5%;display:flex;align-items:center;gap:10px;background:#172631ed;border:1px solid #384e5b;border-radius:20px;padding:8px;max-width:90vw}
+#motion select,#motion input{min-width:0;max-width:32vw;color:inherit;background:#243846;accent-color:#85e6cb}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<canvas id="viewer" aria-label="Просмотр модели"></canvas>
+<header><small>STUDIO / THREE.JS</small><span id="title">Загрузка…</span></header>
+<div id="motion" hidden><select aria-label="Движение"></select><button>Пуск</button><input aria-label="Положение" type="range" min="0" max="1000" value="0"></div>
+<footer><span id="status" role="status">Проверяем сцену</span><button id="reset">Исходный вид</button></footer>
+<script type="module" src="./main.js"></script>
+</body></html>

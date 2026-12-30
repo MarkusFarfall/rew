@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
-import { ArrowDownToLine, RefreshCw, HardDrive } from "lucide-react";
+import { ArrowDownToLine, RefreshCw, HardDrive, Undo2 } from "lucide-react";
 import { OutputSettings } from "./OutputSettings";
 import { call, Status } from "./api";
 
 type Release = {
   state: string;
   current: string;
+  rollback?: string;
   home?:string;
   workspace?:string;
   portable: boolean;
@@ -34,6 +35,7 @@ export function Updates({
     [later, snooze] = useState(""),
     [requested, request] = useState(false),
     [installing, wait] = useState(false),
+    [revert, chooseRevert] = useState(false),
     [confirm, ask] = useState(false);
   async function check(mode = "") {
     try {
@@ -71,6 +73,7 @@ export function Updates({
     (!(available || ready || downloading || (requested && status === "error")) || (later && later === info?.version))
   )
     return null;
+  if (status==="preview") return <section><h3>Web Preview</h3><p>Тестовая сборка с отдельными данными. Автообновление из основного канала отключено.</p></section>;
   const title = ready
     ? "Обновление проверено"
     : downloading
@@ -83,7 +86,7 @@ export function Updates({
       <div className="line">
         <strong>{title}</strong>
         <span>
-          {info?.portable ? "Portable" : "Setup"} · {info?.current || "6.9.2"}
+          {info?.portable ? "Portable" : "Setup"} · {info?.current || "7.0.0"}
           {ready || downloading ? " → " + info?.version : ""}
         </span>
         <div className="flex" />
@@ -105,7 +108,7 @@ export function Updates({
             Скачать · {size(info?.size || 0)}
           </button>
         )}
-        {ready && !confirm && (
+        {ready && !confirm && !revert && (
           <button
             disabled={running}
             className="primary"
@@ -183,6 +186,33 @@ export function Updates({
             </button>
           </div>
         </>
+      )}
+      {settings && info?.rollback && !confirm && (
+        <div style={{borderTop:"1px solid var(--line, #394651)",paddingTop:14,marginTop:12}}>
+          <div className="line">
+            <strong>Возврат к Studio {info.rollback}</strong>
+            <span>Без интернета</span>
+            <div className="flex" />
+            {!revert && <button disabled={running || downloading || installing}
+              onClick={()=>{fail("");chooseRevert(true)}}>
+              <Undo2/>Вернуться к {info.rollback}
+            </button>}
+          </div>
+          {running ? <p>Для отката завершите работу с агентом и остановите мост кнопкой питания.</p> :
+           downloading ? <p>Дождитесь завершения загрузки.</p> :
+           <p>Проекты, история и настройки останутся на месте. В {info.rollback} нет раздела Web-проектов. Его файлы сохранятся.</p>}
+          {revert && !running && !downloading && <>
+            <p>Studio проверит запуск {info.rollback}, сохранит текущую программу и копию базы в StudioCache, затем перезапустится. Для возврата на новую версию проверьте обновления.</p>
+            <div className="line">
+              <button disabled={installing} onClick={()=>chooseRevert(false)}>Отмена</button>
+              <button disabled={installing} className="primary" onClick={async()=>{
+                wait(true);fail("");
+                try { await call("upgrade",{rollback:info.rollback,confirm:true}) }
+                catch(e){fail(String(e));wait(false)}
+              }}>{installing ? "Проверяю и сохраняю копию…" : "Закрыть и откатить"}</button>
+            </div>
+          </>}
+        </div>
       )}
       {error && <p role="alert">{error}</p>}
     </section>

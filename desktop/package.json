@@ -1,9 +1,14 @@
 {
   "dependencies": {
+    "gltf-validator": "2.0.0-dev.3.10",
+    "playwright-core": "1.66.1",
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@react-three/fiber": "9.8.2",
     "@tauri-apps/cli": "^2.13.1",
-    "@types/three": "^0.188.0"
+    "@types/three": "^0.188.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
   }
 }

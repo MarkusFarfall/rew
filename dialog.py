@@ -16,7 +16,7 @@ def insert(db,name,q,agent=False):
     kind=q["kind"]
     check(kind in (("reply","progress","image") if agent else KINDS))
     body=q.get("text","").strip()
-    check(0<len(body)<=2400 and not re.search(r"(?i)MCP-CONNECT|BRIDGE_TOKEN|sk-[\w-]{12,}|Bearer\s+\S+|https?://\S+#[\w-]{16,}",body))
+    check(0<len(body)<=2400 and not re.search(r"(?i)MCP-CONNECT|MCP-WEB-V1|BRIDGE_TOKEN|sk-[\w-]{12,}|Bearer\s+\S+|https?://\S+#[\w-]{16,}",body))
     if kind=="image":check(re.fullmatch(r"(?:(?:renders|exports|assets|references)/(?:[\w-]{1,80}/)?)?[\w ()-][\w .()-]*\.(png|jpe?g|webp)",body,re.I))
     parent=q.get("parent") if kind=="reply" else None
     nonce=q["nonce"]

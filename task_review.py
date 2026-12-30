@@ -6,7 +6,7 @@ import re
 def text(value, limit=180):
     if not isinstance(value, str):
         return ""
-    if re.search(r"(?i)MCP-CONNECT|BRIDGE_TOKEN|sk-[\w-]{12,}|bearer\s+\S+|https?://\S+#[\w-]{16,}", value):
+    if re.search(r"(?i)MCP-CONNECT|MCP-WEB-V1|BRIDGE_TOKEN|sk-[\w-]{12,}|bearer\s+\S+|https?://\S+#[\w-]{16,}", value):
         return "[скрыто]"
     return " ".join(value.split())[:limit]
 

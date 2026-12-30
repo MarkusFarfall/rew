@@ -170,10 +170,16 @@ def serve(handler, journal):
         q = json.loads(handler.rfile.read(n))
         check(isinstance(q,dict))
         raw = json.dumps(q,ensure_ascii=False)
-        check(token not in raw and not re.search(r"MCP-CONNECT\s+https?://|BRIDGE_TOKEN=",raw,re.I),
+        check(token not in raw and not re.search(r"(?:MCP-CONNECT|MCP-WEB-V1)\s+https?://|BRIDGE_TOKEN=",raw,re.I),
               "remove credentials")
         if q.get("op") in sessions.OPS:
             check(not re.search(r"(?i)(?:bearer\s+|(?:api[_-]?key|password|token)\s*[:=]\s*)[\w.-]{6,}",raw),"remove secrets before saving")
+        if q.get("op")=="web":
+            import web_project
+            try:
+                return handler._json(200,web_project.dispatch(journal.path,q))
+            except (OSError,KeyError,AttributeError,IndexError):
+                raise ValueError("Web project or parameters unavailable. Check web overview.") from None
         if q.get("op") in ("outputs","deliver"):
             import output_policy
             try:

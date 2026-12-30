@@ -8,7 +8,7 @@ async function check(browser) {
   page.setDefaultTimeout(15000);
   const errors = [];
   const requests = [];
-  page.on("pageerror", e => errors.push(e.message));
+  page.on("pageerror", e => {console.error(e.message);errors.push(e.message)});
   // Local fixtures only. No desktop commands or external API calls.
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
@@ -27,12 +27,21 @@ async function check(browser) {
     window.__TAURI__ = {event:{listen:async()=>()=>{}},core:{invoke:async(_,{query:q})=>{
       switch(q.action) {
         case "status": return {
-          active:true,address:"http://localhost",uv:true,port:7111,events:[],
+          active:!window.mockStopped,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
           monitor:{detached:window.boundAgain?[]:['Blender'],events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
         };
         case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
+        case "web":
+          if(q.op==="grants")return window.deskTest?[{root:"D:/PRIVATE_WEB_TEST/project",edit:true,id:"web1",url:""}]:[]
+          if(q.op==="timeline"||q.op==="undo"||q.op==="snapshot"||q.op==="preview")return {key:q.op}
+          if(q.op==="poll"&&q.key==="timeline")return {value:[{id:"screen1",ts:1770000000,kind:"check",shot:true,viewport:[1440,900],state:"done",ok:true,files:[]},{id:"fix1",ts:1770000000,kind:"apply",files:["src/main.js"],state:"done"}]}
+          if(q.op==="poll"&&q.key==="undo"){window.undone=true;return {value:{restored:true}}}
+          if(q.op==="poll"&&["preview","snapshot"].includes(q.key))return {value:{image:window.qaShots?.[q.key]||"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3cAAAAASUVORK5CYII=",report:{viewport:q.key==="snapshot"?[1440,900]:[390,844],issues:[],performance:{scene:{triangles:36500,calls:45}}}}}
+          if(q.op==="new")return {key:"new"}
+          if(q.op==="poll")return {value:{root:"D:/PRIVATE_WEB_TEST/project",stack:["HTML"]}}
+          throw Error("Unexpected Web request")
         case "pick_babylon":return "D:/Пример/project.bjseditor";
         case "babylon_configure":window.connector=q;return q.path;
         case "alerts": window.alarm=q;return true;
@@ -81,7 +90,8 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current"};
+        case "updates": return {portable:true,state:"current",current:"7.0.0",rollback:"6.9.2"};
+        case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
           if(q.op==="diagnose")return {ticket:"probe"};
@@ -114,6 +124,49 @@ async function check(browser) {
   await page.evaluate(()=>{ window.boundAgain=true; });
   await detached.waitFor({state:"detached"});
   await nav("Новая задача");
+  const wp=page.locator(".wp")
+  await wp.locator(":scope > summary").click()
+  await click("Новый HTML",wp)
+  await wp.getByText("D:/PRIVATE_WEB_TEST/project").waitFor()
+  await wp.getByLabel(/Создать или доработать модели/).check()
+  await text.fill("Сделай сайт с моделью из Blender")
+  await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
+  await page.waitForFunction(()=>window.taskSpec?.webProject?.blender)
+  const webText=await page.evaluate(()=>window.copied)
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.21.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+  const shots=process.env.STUDIO_WEB_SHOTS
+  await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
+  await nav("Web-проекты")
+  await page.locator(".wd-stats").waitFor()
+  await click("Сравнить с другим кадром")
+  assert.equal(await page.locator(".wd-pane .wd-gallery img").count(),1)
+  await click("1440 × 900 · screen1")
+  await page.locator(".wd-tools button[title='390 × 844']:enabled").waitFor()
+  assert.equal(await page.locator(".wd-pane .wd-gallery img").count(),1)
+  await click("390",page.locator(".wd"))
+  await page.getByText(/Локально ·/).first().waitFor()
+  await click("Развернуть снимки")
+  assert.equal(await page.locator("dialog.wd-modal img").count(),2)
+  await page.keyboard.press("Escape")
+  for(const width of [900,1180,1920]){
+    await page.setViewportSize({width,height:width===900?640:900})
+    assert(await page.locator(".wd").evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    await page.locator(".wd").evaluate(el=>el.scrollIntoView({block:"start"}))
+    await page.screenshot({path:"webdesk-"+width+".png"})
+  }
+  await page.setViewportSize({width:900,height:640})
+  await click("Отменить правку")
+  await click("Отмена",page.locator(".wd-confirm"))
+  assert(!await page.evaluate(()=>window.undone))
+  await click("Отменить правку")
+  await click("Откатить")
+  await page.waitForFunction(()=>window.undone)
+  await page.evaluate(()=>window.deskTest=false)
+  await nav("Новая задача")
+  await click("Отсоединить",wp)
+  await wp.locator(":scope > summary").click()
+  await text.fill("")
   const defaults = page.locator(".review-defaults");
   const hint=page.locator(".rd-hint");
   await hint.getByText(/Критик · авто · до .0.10/).waitFor();
@@ -465,7 +518,19 @@ async function check(browser) {
   await click("Светлое");
   await page.locator('html[data-theme="light"]').waitFor();
   await click("Обновления",page.locator(".pref-switch"));
-  await page.locator(".studio-update").waitFor();
+  const updates=page.locator(".studio-update")
+  await updates.waitFor()
+  const back=updates.getByRole("button",{name:"Вернуться к 6.9.2"})
+  await back.waitFor()
+  assert(await back.isDisabled())
+  await page.evaluate(()=>{window.mockStopped=true;window.dispatchEvent(new Event("focus"))})
+  await back.click()
+  await click("Отмена",updates)
+  assert(!await page.evaluate(()=>window.rollbackTest))
+  await back.click()
+  await click("Закрыть и откатить",updates)
+  await updates.getByText(/Тест остановки отката/).waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.rollbackTest),{action:"upgrade",rollback:"6.9.2",confirm:true})
   await page.evaluate(()=>{
     localStorage.setItem("studio.critic.defaults.v1",JSON.stringify({enabled:false,references:false,budget:20000}));
   });

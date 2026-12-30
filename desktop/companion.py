@@ -21,7 +21,7 @@ GOALS = {
 }
 
 def redact(text):
-    return re.sub(r"(?im)(?:MCP-CONNECT|https?://|bearer\s|sk-|(?:token|secret|password|api[_-]?key)\s*[=:]).*$","[скрыто]",text)
+    return re.sub(r"(?im)(?:MCP-CONNECT|MCP-WEB-V1|https?://|bearer\s|sk-|(?:token|secret|password|api[_-]?key)\s*[=:]).*$","[скрыто]",text)
 
 class Strict(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args): return None

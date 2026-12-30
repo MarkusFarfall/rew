@@ -437,6 +437,29 @@ def dispatch(db, name, q):
                 data["review_total"]=total
         data.pop("review_pairs",None)
         progress = update.get("critic_progress", [])
+        if update.get("review_stage") or "review_frames" in update or "web_checks" in update:
+            data.pop("web_evidence",None)
+        if "web_checks" in update:
+            import web_project
+            spec=data.get("spec",{})
+            require(spec.get("webProject") and spec.get("save") is True,"Not an authorized Web task")
+            try:
+                proof=web_project.review_scope(critic.exchange_root(db).parent,name,update["web_checks"])
+            except OSError:
+                raise ValueError("Web check unavailable. Verify the project and capture again.") from None
+            data["web_evidence"]=proof
+            names=data.setdefault("review_frames",[])
+            for key in proof["frames"]:
+                if key not in names:names.append(key)
+            require(len(names)<=24,"Use up to 24 frames in one review")
+            if not update.get("review_stage"):update["review_stage"]="Web"
+            if isinstance(progress,list):
+                for item in progress:
+                    if isinstance(item,dict) and "web_check" in item:
+                        matches=[key for key,value in proof["frames"].items()
+                                 if any(x["job"]==item["web_check"] for x in value["checks"])]
+                        require(len(matches)==1 and "frame" not in item,"Expected an included web_check instead of frame")
+                        item["frame"]=matches[0]
         if progress:
             require(isinstance(progress, list) and all(isinstance(i,dict) for i in progress), "Expected critic_progress list")
             ids = [i.get("id") for i in progress]
@@ -691,6 +714,8 @@ def cli(args, path, send, read):
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
         if unresolved:response["unresolved_remarks"]=unresolved
+        if data.get("web_evidence"):
+            response["browser_checks"]=[x for v in data["web_evidence"]["frames"].values() for x in v["checks"]]
         if data.get("technical"):
             response["technical"]=qa_checks.concise(data)
             response["technical_action"]="Local editor measurements. Check P0 (0) before cosmetics, verify P1 contacts before changing geometry. Partial/stale is not clearance. Recheck after corrections. Never loop on intentional contacts."
@@ -737,7 +762,8 @@ def cli(args, path, send, read):
                     break
             if review["state"]=="pending": review=dict(state="timeout",answer="Verdict not confirmed. Continue independent checks, check session inbox before reporting, disclose pending review. Do not submit duplicate frames.")
         response["critic"]=review
-        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new review_frames. Never idle or repeatedly poll."
+        proof_field="web_checks (fresh browser job IDs)" if response.get("browser_checks") else "review_frames"
+        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new "+proof_field+". Never idle or repeatedly poll."
         if review.get("remarks") or review.get("state") == "fix":
             response["next_action"] = "Inspect evidence. Repair confirmed issues within scope and verify with fresh frames. Continue remaining user work."
     if response.get("finish_deferred"):

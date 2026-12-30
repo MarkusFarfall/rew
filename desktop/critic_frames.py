@@ -194,17 +194,40 @@ def _sheet(cells, prefix, start):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def _web_sheet(cells,prefix,start):
+    """Preserve mobile text. Pair mixed viewports side by side, stack two desktops."""
+    from PIL import Image, ImageDraw
+    vertical=sum(im.width+12 for _,im in cells)>1560
+    if vertical:
+        for _,im in cells:im.thumbnail((1260,734))
+    widths=[im.width+12 for _,im in cells]
+    heights=[im.height+32 for _,im in cells]
+    size=(max(widths),sum(heights)) if vertical else (sum(widths),max(heights))
+    sheet=Image.new("RGB",size,(21,22,27))
+    draw=ImageDraw.Draw(sheet)
+    x=y=0
+    for i,(_,im) in enumerate(cells):
+        sheet.paste(im,(x+6,y+3))
+        draw.text((x+6,y+im.height+7),f"{prefix}{start+i}.",fill="white")
+        if vertical:y+=heights[i]
+        else:x+=widths[i]
+    buf=io.BytesIO()
+    sheet.save(buf,"JPEG",quality=91,subsampling=0)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
 def sheets(exch, results, refs):
     """Return (jpeg sheets, used results, used references, skipped names)."""
     jpegs, skipped, used = [], [], []
     for rows, prefix in ((results, ""), (refs, "R")):
         cells, kept = [], []
+        browser=any(row["name"].startswith("renders/web-") for row in rows)
         for row in rows:
             name = valid(exch, row["name"])
             try:
                 if not name:
                     raise ValueError("missing")
-                image, sha = _load(exch / name, (788, 472))
+                image, sha = _load(exch / name, (1260, 960) if browser else (788, 472))
                 if min(image.size)<2 or all(lo==hi for lo,hi in image.getextrema()):
                     raise ValueError("empty preview")
                 if row.get("sha") and sha != row["sha"]:
@@ -215,8 +238,9 @@ def sheets(exch, results, refs):
                 continue
             cells.append((name, image))
             kept.append(dict(row, sha=sha))
-        for start in range(0, len(cells), PER_SHEET):
-            jpegs.append(_sheet(cells[start : start + PER_SHEET], prefix, start + 1))
+        pack,limit=(_web_sheet,2) if browser else (_sheet,PER_SHEET)
+        for start in range(0, len(cells), limit):
+            jpegs.append(pack(cells[start:start+limit],prefix,start+1))
         used.append(kept)
     return jpegs, used[0], used[1], skipped
 

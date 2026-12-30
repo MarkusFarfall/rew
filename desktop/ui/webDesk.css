@@ -1,0 +1,31 @@
+.wd{display:grid;gap:12px;max-width:1600px;margin:auto;container-type:inline-size;font-size:13px;overflow-wrap:anywhere}
+.wd-bar,.wd-tools,.wd-stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wd-bar{justify-content:space-between}
+.wd-bar select,.wd-tools input,.wd-bar code{min-width:0;flex:1}
+.wd-bar select,.wd-tools input{color:inherit;background:var(--panel,#182129);border:1px solid var(--line,#394651);border-radius:10px;padding:10px}
+.wd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(252px,28%);gap:14px;align-items:start}
+.wd-pane,.wd-empty{background:#8298ac0b;border:1px solid var(--line,#34404b);border-radius:16px;padding:16px;min-width:0;display:grid;gap:14px}
+.wd-empty{justify-items:center;text-align:center;min-height:260px;align-content:center;padding:32px}
+.wd-empty p{max-width:44ch;line-height:1.6}
+.wd p,.wd figure{margin:0}
+.wd button{font-size:12px;min-height:34px;gap:6px;max-width:100%;white-space:normal}
+.wd button svg{width:15px;height:15px}
+.wd button[aria-pressed=true]{background:#37cfac20;border-color:#46bba3}
+.wd button:disabled{opacity:.55}
+.wd-gallery{display:flex;gap:8px;min-width:0}
+.wd-gallery figure{min-width:0;flex:1}
+.wd-gallery img{background:#0c1117;object-fit:contain;width:100%;height:clamp(260px,49vh,760px);border-radius:10px;display:block}
+.wd figcaption,.wd small,.wd code,.wd p{opacity:.8;line-height:1.55;font-size:12px}
+.wd small{margin:0;padding:0;text-transform:none;letter-spacing:normal;font-weight:500}
+.wd figcaption{padding:8px 0 0}
+.wd-stats span{display:grid;gap:4px;border-radius:9px;background:#8298ac12;padding:10px;font-size:11px}
+.wd-stats strong{font-size:16px;font-variant-numeric:tabular-nums}
+.wd-feed{overflow:auto;max-height:65vh;min-width:0}
+.wd-feed article,.wd-confirm{border-top:1px solid var(--line,#34404b);padding:12px 4px;display:grid;gap:6px;justify-items:start}
+.wd-confirm{border:1px solid #e7ab5666;background:#d3902412;padding:12px;border-radius:10px;max-height:42vh;overflow:auto}
+.wd [role=alert],.wd-feed article[data-error=true] small{color:#e08344;opacity:1}
+.wd-modal{width:96vw;max-width:96vw;background:#10161d;color:white;padding:16px;border:1px solid #394651;border-radius:16px}
+.wd-modal::backdrop{background:#03060acf}
+.wd-modal>button{margin:0 0 8px auto;display:flex}
+.wd-modal img{height:75vh}
+@container (max-width:750px){.wd-grid{grid-template-columns:minmax(0,1fr)}.wd-feed{max-height:380px}.wd-pane{padding:12px}}

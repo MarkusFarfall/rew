@@ -33,7 +33,7 @@ export function Resume({id,ready,done=false,report}:{id:string,ready:boolean,don
  const next=continuation(latest,report)
  const text=brief({...latest.data.spec,paid:false},id,"{{BRIDGE_CONNECT}}",false,true,next,true)
  if(stamp!==generation.current)return
- await call("copy",{text,connect:true})
+ await call("copy",{text,connect:true,webTask:latest.data.spec.webProject?id:undefined})
  if(stamp!==generation.current)return
  show(next)
  say("Скопировано для нового чата · версия "+latest.rev+(s.address.startsWith("http://127.")?" · Адрес доступен только на этом ПК. Для удалённого агента нужен туннель.":" · Вставьте в приватный чат."))

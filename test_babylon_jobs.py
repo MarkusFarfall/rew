@@ -121,7 +121,7 @@ class BabylonJobs(unittest.TestCase):
         src=self.root/"car.glb"
         src.write_bytes(b"glTF\x02\0\0\0\x10\0\0\0abcd")
         client=self.root/"client"
-        with zipfile.ZipFile("mcp-agent-v12.20.zip") as bundle:
+        with zipfile.ZipFile("mcp-agent-v12.21.zip") as bundle:
             bundle.extractall(client)
         (client/".task-session.json").write_text(json.dumps(dict(id="a",run=self.run)))
         calls=[]

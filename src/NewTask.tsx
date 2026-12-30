@@ -1,3 +1,4 @@
+import {recommend,type WebTarget} from "./webMethods";
 import {availableFor,engines,library} from "./library";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -52,6 +53,9 @@ type Props = {
   canRemember: boolean;
   desktop?: boolean;
   criticControls?: React.ReactNode;
+  webPanel?:React.ReactNode;
+  webTarget?:WebTarget;
+  webRevision?:string;
   babylonMode?:string;
   vault?: (action: string, fields?: object) => Promise<string>;
   en?: boolean;
@@ -119,13 +123,18 @@ export default function NewTask(p: Props) {
     (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
   // Read-only intent must reach both planner stages before the task is compiled.
   const autoAudit=p.desktop && o.mode==="auto" && readOnlyRequest(task);
+  const target=p.webTarget;
   const inputSpec = specification(
     task,
-    { ...o, mode:autoAudit?"audit":o.mode, history: o.history && p.canRemember },
+    { ...o, ...(target?{engine:target.blender?"blender" as const:"auto" as const,webProject:target}:{}), mode:autoAudit?"audit":o.mode, history: o.history && p.canRemember },
     p.source,
     refs,
-    manual,
+    target?target.blender?undefined:[]:manual,
   );
+  if(target){
+    inputSpec.hints.skills=[...recommend(target,task),...(target.blender?inputSpec.hints.skills:[])];
+    if(!target.blender)inputSpec.hints.editor="auto";
+  }
   const ai = usePlanner(inputSpec, p.vault);
   const h = ai.hints;
   const merged={...inputSpec,hints:h??inputSpec.hints,guides:ai.selected?.ids??inputSpec.guides};
@@ -145,7 +154,7 @@ export default function NewTask(p: Props) {
   useEffect(() => {
     change(makeId());
     notify("");
-  }, [signature,p.connected,p.connection,p.en]);
+  }, [signature,p.connected,p.connection,p.en,p.webRevision]);
   const reviewNeeded=!!(p.desktop&&p.vault&&p.connected&&show);
   useEffect(()=>{
     if(show)preview.current?.showModal()
@@ -214,6 +223,7 @@ export default function NewTask(p: Props) {
   }
   async function send() {
     if (!task.trim() || ai.pending || busy || pasting) return;
+    if(target && (!spec.history || !spec.save || !p.connected))return notify("Для Web подключите мост и включите историю и сохранение. Для проверки без правок выключите доступ к записи в карточке Web.");
     if(spec.history&&journalSize(spec)>=96000)
       return notify("Задание превышает лимит журнала. Сократите ТЗ или план в редакторе перед копированием.");
     if (ai.containsKey || sensitive(task))
@@ -333,6 +343,7 @@ export default function NewTask(p: Props) {
       </div>
       {pasting&&<p role="status">Добавляю вложения…</p>}
       {p.attachments?.(refs, attach)}
+      {p.webPanel}
       {!p.desktop && <div className="nt-link">
         <label htmlFor="nt-connect"><PlugZap/>Подключение <span>{p.connected?"Добавлено":"Необязательно"}</span></label>
         <div>
@@ -350,7 +361,7 @@ export default function NewTask(p: Props) {
           <summary><Sparkles/>
             <strong>{h ? "Подбор Nyxos" : "Навыки по задаче"}</strong>
             <span>
-              {labels[plan.engine]} · {labels[plan.mode]}
+              {target?"Web":labels[plan.engine]} · {labels[plan.mode]}
             </span><ChevronDown/>
           </summary>
           <div>
@@ -360,7 +371,7 @@ export default function NewTask(p: Props) {
               </span>
             ))}
           </div>
-          <p>Агент уточнит выбор по открытой сцене.</p>
+          <p>{target?"Агент сверит план с проектом в браузере.":"Агент уточнит выбор по открытой сцене."}</p>
           <ul>{[...new Set(spec.hints.skills)].map(v=><li key={v}>{v}</li>)}</ul>
         </details>
       )}
@@ -368,7 +379,7 @@ export default function NewTask(p: Props) {
       <div className="nt-card nt-options">
         {p.desktop&&<div className="nt-commit">{actions}</div>}
         <h3><Settings2/>Параметры</h3>
-        {buttons("engine", "Редакторы", {
+        {target?<p>{target.blender?"Web + Blender":"Web"} · {target.edit?"Можно вносить правки":"Только чтение"}</p>:buttons("engine", "Редакторы", {
           auto: "Авто",
           blender: "Blender",
           unity: "Unity",
@@ -414,7 +425,7 @@ export default function NewTask(p: Props) {
         </p>
         </>}
         {p.desktop && <p className="nt-overview">{audit?"Только анализ · без правок и записи":
-          [task.trim()&&labels[spec.hints.editor],task.trim()&&labels[spec.mode],spec.history?"История и диалог":"Без истории",spec.save?"С сохранением":"Только в памяти",!spec.web&&"Без поиска",spec.paid&&"Платные сервисы"].filter(Boolean).join(" · ")}</p>}
+          [task.trim()&&(target?"Web":labels[spec.hints.editor]),task.trim()&&labels[spec.mode],spec.history?"История и диалог":"Без истории",spec.save?"С сохранением":"Только в памяти",!spec.web&&"Без поиска",spec.paid&&"Платные сервисы"].filter(Boolean).join(" · ")}</p>}
         {p.desktop && !audit && spec.history && spec.save && p.criticControls}
         {p.desktop && !audit && p.canRemember && (!spec.history || !spec.save) &&
           <p className="nt-quality-note">{!spec.history?"Без истории не будет диалога и автоматической критики.":"Без сохранения агент работает в памяти. Снимки, экспорт и автокритика отключены."}</p>}
@@ -449,7 +460,7 @@ export default function NewTask(p: Props) {
       </div>
       <div className="nt-end">
         {!p.desktop&&actions}
-      <details className="guide-shelf">
+      <details className="guide-shelf" hidden={!!target}>
         <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small>{p.desktop&&<ChevronDown/>}</summary>
         <p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
         <div className="guide-tools">

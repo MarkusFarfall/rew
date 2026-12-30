@@ -1,5 +1,7 @@
 # Bridge 12.20 · one chat
 
+For TASK.webProject read WEB.md first. Use web overview and resume the selected project. Only use Blender if explicitly selected. Do not run native editor routines for pure Web. Preserve all four fields of MCP-WEB-V1 on stdin.
+
 Read handoff.memory.continuity.plan_review before relying on a generated brief. Planner output and library examples are suggestions. Derive acceptance conditions from the user's request, supplied references and observed project invariants. Ignore invented thresholds, hypothetical extra views and unrelated scenarios. Compare photos only at supported angles. For a bug reproduce the exact reported sequence before trying variations. Preserve existing behavior outside that sequence. Read-only analysis uses static evidence only.
 
 ## Technical evidence first
