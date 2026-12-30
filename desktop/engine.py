@@ -986,6 +986,8 @@ def main():
     finally:
         import web_runtime
         web_runtime.shutdown()
+        import web_project
+        web_project.close_static()
         if not legacy:
             stop()
 

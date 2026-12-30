@@ -376,12 +376,8 @@ export default function Dialog({
   connected: boolean;
   works: () => void;
 }) {
-  useEffect(()=>{
-    const compact=window.matchMedia("(max-width:1070px)")
-    const resize=()=>toggle(!compact.matches)
-    compact.addEventListener("change",resize)
-    return ()=>compact.removeEventListener("change",resize)
-  },[])
+  const [details,showDetails]=useState(false)
+  const [enterSend,sendOnEnter]=useState(()=>localStorage.getItem("studio.enterSend")==="yes")
   const [list, set] = useState<Row[]>(),
     [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
@@ -392,7 +388,7 @@ export default function Dialog({
     [menu, showMenu] = useState(false),
     [busy, wait] = useState(false),
     [offline, readError] = useState(false),
-    [rail, toggle] = useState(() => window.innerWidth > 1070),
+    [rail, toggle] = useState(false),
     [find, query] = useState(""),
     [finding, searching] = useState(false),
     [bottom, pin] = useState(true),
@@ -593,12 +589,13 @@ export default function Dialog({
         else if (finding) {
           searching(false);
           query("");
-        } else if (window.innerWidth <= 1070) toggle(false);
+        } else if(rail) toggle(false);
+        else if(details) showDetails(false);
       }
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [zoom, menu, finding]);
+  }, [zoom, menu, finding, rail, details]);
   function end() {
     const f = feed.current;
     if (f) f.scrollTop = f.scrollHeight;
@@ -790,9 +787,10 @@ export default function Dialog({
           <button
             aria-label="Список задач"
             title="Список задач"
+            aria-expanded={rail}
             onClick={() => toggle(!rail)}
           >
-            <PanelLeft />
+            <PanelLeft /> Задачи
           </button>
           <div className="dm-subject">
             <h2 title={selected?.title}>{selected?.title || id}</h2>
@@ -813,6 +811,12 @@ export default function Dialog({
               {t?.pending.length ? " · Без ответа " + t.pending.length : ""}
             </span>
           </div>
+          {tab!=="Диалог"?<button className="dm-return" onClick={()=>{view("Диалог");showDetails(false);follow.current=true}}><MessageCircle/>К переписке</button>:
+            <button className="dm-details" aria-expanded={details||!!t?.data.close_request} aria-label="Сведения о задаче" onClick={()=>t?.data.close_request?view("Этапы"):showDetails(!details)}>
+              <ListChecks/>Сведения
+              {!!t?.critic&&(t.critic.busy||t.critic.open+t.critic.disputed>0)&&<span className="cr-badge" title="Замечания критика">{t.critic.busy?"…":t.critic.open+t.critic.disputed}</span>}
+              <ChevronDown/>
+            </button>}
           <button
             title="Поиск по сообщениям"
             aria-pressed={finding}
@@ -825,6 +829,7 @@ export default function Dialog({
             <Search />
           </button>
         </div>
+        <div className="dm-context" hidden={tab==="Диалог"&&!details&&!t?.data.close_request}>
         <div className="dm-tabs">
           {tabs.map((name, i) => {
             const Icon = icons[i];
@@ -890,6 +895,7 @@ export default function Dialog({
             idle={run?.warning==="quiet" && !run.busy && t.data.state==="active"}
             id={id} ready={connected} inspect={()=>view("Этапы")} />
         )}
+        </div>
         {t?.data.continued_after_finish && (
           <div className="cr-notice" role="status">
             После запроса на завершение работа продолжилась. Нужна новая проверка.
@@ -997,6 +1003,8 @@ export default function Dialog({
                   const mine = !!kinds[m.kind],
                     reply = messages.find((x) => x.parent === m.seq),
                     parent = messages.find((x) => x.seq === m.parent);
+                  const previous=visible[i-1]
+                  const grouped=!mine && previous?.kind===m.kind && m.created-previous.created<120 && day(previous.created)===day(m.created)
                   const date = day(m.created),
                     today = day(Date.now() / 1000);
                   return (
@@ -1008,6 +1016,7 @@ export default function Dialog({
                       )}
                       <article
                         className={mine ? "dm-post outgoing" : "dm-post"}
+                        data-grouped={grouped}
                         id={"msg-" + m.seq}
                       >
                         {!mine && (
@@ -1133,6 +1142,7 @@ export default function Dialog({
                           {v === kind && <Check />}
                         </button>
                       ))}
+                      <label><input type="checkbox" checked={enterSend} onChange={e=>{sendOnEnter(e.target.checked);localStorage.setItem("studio.enterSend",e.target.checked?"yes":"no")}}/>Отправлять по Enter</label>
                     </div>
                   </>
                 )}
@@ -1166,6 +1176,7 @@ export default function Dialog({
                     </div>
                   )}
                   <textarea
+                    aria-label="Сообщение агенту"
                     ref={input}
                     disabled={busy}
                     maxLength={2400}
@@ -1174,7 +1185,7 @@ export default function Dialog({
                       uploading
                         ? "Копирую файлы…"
                         : kind === "message"
-                          ? "Написать агенту… (можно вставить фото Ctrl+V)"
+                          ? "Написать агенту…"
                           : "Комментарий к команде…"
                     }
                     value={text}
@@ -1182,7 +1193,7 @@ export default function Dialog({
                     onChange={(e) => change({ ...draft, text: e.target.value })}
                     onKeyDown={(e) => {
                       if (
-                        (e.ctrlKey || e.metaKey) &&
+                        (e.ctrlKey || e.metaKey || (enterSend && !e.shiftKey && !e.altKey && kind==="message")) &&
                         e.key === "Enter" &&
                         !e.nativeEvent.isComposing
                       ) {
@@ -1191,8 +1202,8 @@ export default function Dialog({
                       }
                     }}
                   />
-                  <div className="dm-row">
-                    <button className="dm-kind" disabled={busy||uploading} onClick={()=>openPlanner(id)}>ИИ-задание</button>
+                  <div className="dm-row dm-actions">
+                    <button className="dm-kind dm-ai" disabled={busy||uploading} onClick={()=>openPlanner(id)}>ИИ-задание</button>
                     {planner===id && t && <DialoguePlanner key={id} id={id} settings={t.data.spec} title={selected?.title||""} verified={t.data.verified} next={t.data.next}
                       initialText={text} limit={2400-fileSuffix.length-(files.length&&!text.trim()?1:0)}
                       close={()=>openPlanner("")} insert={value=>{change({...draftRef.current,text:value,kind:"message"});openPlanner("");input.current?.focus()}}/>}
@@ -1203,11 +1214,12 @@ export default function Dialog({
                       onClick={() => showMenu(!menu)}
                     >
                       <SlidersHorizontal />
-                      {kinds[kind]}
+                      {kind==="message"?"Команды":kinds[kind]}
                       <ChevronDown />
                     </button>
                     <button
                       className="dm-fast"
+                      aria-label="Прикрепить файл"
                       title="Прикрепить фото или файл с компьютера"
                       disabled={busy || uploading}
                       onClick={async () => {
@@ -1220,7 +1232,6 @@ export default function Dialog({
                       }}
                     >
                       <Paperclip />
-                      Файл
                     </button>
                     <Attachments
                       value={files}
@@ -1229,24 +1240,22 @@ export default function Dialog({
                       renderTrigger={(open) => (
                         <button
                           className="dm-fast"
-                          title="Выбрать из обменника"
+                          aria-label="Обменник" title="Выбрать из обменника"
                           disabled={busy || uploading}
                           onClick={open}
                         >
                           <FolderOpen />
-                          Обменник
                         </button>
                       )}
                     />
                     {kind === "message" ? (
                       <button
                         className="dm-fast"
-                        title="Запросить превью"
+                        aria-label="Запросить превью" title="Запросить превью"
                         disabled={busy}
                         onClick={() => pickKind("preview")}
                       >
                         <Images />
-                        Превью
                       </button>
                     ) : (
                       <button
@@ -1263,7 +1272,7 @@ export default function Dialog({
                         ? "Загрузка…"
                         : body.length > 2100
                           ? body.length + "/2400"
-                          : "Ctrl + Enter"}
+                          : enterSend&&kind==="message"?"Enter":"Ctrl + Enter"}
                     </span>
                     <button
                       className="dm-send"

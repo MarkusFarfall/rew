@@ -91,7 +91,20 @@ def exchange_root(db):
     return Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent / "exchange"
 
 
-def _save_preferences(db, name, raw, linked=False):
+def _project_flags(db, name):
+    row = db.execute("SELECT prefs FROM critic_settings WHERE task=?", (name,)).fetchone()
+    try:
+        stored = dict(json.loads(row[0])) if row else {}
+    except (TypeError, ValueError):
+        stored = {}
+    return stored.get("studio_defaults") is True, stored.get("project_resume")
+
+
+def project_off(db, name):
+    return _ready(db) and _project_flags(db, name)[1] in MODES
+
+
+def _save_preferences(db, name, raw, linked=False, paused=None):
     prefs = {k: raw.get(k, v) for k, v in DEFAULT.items()}
     if (
         prefs["model"] not in (MODEL,GLM)
@@ -107,6 +120,11 @@ def _save_preferences(db, name, raw, linked=False):
         or type(prefs["auto_send"]) is not bool or type(prefs["retry_paid"]) is not bool
     ):
         raise ValueError("Проверьте параметры")
+    # Keep the effective mode off for older readers too. Linked defaults can
+    # change the mode to restore, but only the project control removes the pause.
+    if paused is True or (paused is None and _project_flags(db, name)[1] in MODES):
+        prefs["project_resume"] = prefs["mode"]
+        prefs["mode"] = "off"
     if linked:
         prefs["studio_defaults"] = True
     db.execute(
@@ -383,7 +401,7 @@ def checkpoint(db, name, rev, data, op, stage):
                 data["critic_originals"]=originals
         accepted = frames_store.register(db, exchange_root(db), name, requested, "result")
         scope = scoped(db,name,accepted)
-        if any(row["proof"] in requested and scope.get(row["proof"])!=row["proof_sha"]
+        if not project_off(db,name) and any(row["proof"] in requested and scope.get(row["proof"])!=row["proof_sha"]
                for row in db.execute("SELECT proof,proof_sha FROM critic_remarks WHERE task=? AND state='open' AND proof!=''",(name,))):
             raise ValueError("The proof changed or is unavailable. Submit the current detail with critic_progress.")
         data["visual_set"] = dict(rev=rev,stage=redact(str(stage or ("Финал" if op=="finish" else "Этап")))[:90],
@@ -756,10 +774,7 @@ PROFILES = (
 )
 
 
-def exact_visual(task):
-    if re.search(r"дуэл|pvp|мультипле|multiplayer|матч|бой\b|битв|соотношени|формат кадра|aspect ratio|квадратн\w* кадр",str(task),re.I) and not re.search(r"копи|оригинал|replica|референс",str(task),re.I):
-        return False
-    return bool(re.search(r"как на фото|копи[юия] по фото|match (?:the )?(?:photo|reference)|(?<!\d)1\s*[:кkв]\s*1(?!\d)|точн\w* копи|как в оригинале|exact replica|pixel.perfect|один в один",str(task),re.I))
+from task_review import exact_visual
 
 
 def quality_rule(data, stage=""):
@@ -915,9 +930,12 @@ def _prompt(db, name, prefs, job, results, refs):
 
     evidence=review_evidence(frozen if revision else {})
     keep = ("task", "requirements", "scene", "priority", "conversation")
+    # Preserve the most recent correction when long messages exceed the prompt budget.
+    if isinstance(info.get("conversation"),list):
+        info["conversation"]=info["conversation"][::-1]
     text = json.dumps({k: redact(str(info[k])[:7000 if k=="task" else 1200]) for k in keep if info.get(k)}, ensure_ascii=False)
     parts = [
-        "Контекст: " + text,
+        "Контекст (диалог от новых сообщений к старым): " + text,
         "Сверяй прежние замечания с последними требованиями. Не требуй вернуть удалённые по просьбе пользователя объекты. Сначала оцени пригодность для заявленного сценария, композицию и читаемость при данном свете. Указывай конкретную помеху. Не придумывай дефекты по невидимым участкам.",
         "" if detail_only else "Профиль этапа · "+focus["profile"]+". Требования текущего этапа выше профиля. "+(
             "Только компоновка и ключевые соединения." if re.search(r"blockout|блокинг|блокаут",job["stage"],re.I) else focus["rule"]),
@@ -931,6 +949,8 @@ def _prompt(db, name, prefs, job, results, refs):
         f"Результат: {len(results)} кадров. Заполни views для каждого номера 1…{len(results)}.",
         "Кадры результата: " + ", ".join(f"{i}: {f['name']}" for i, f in enumerate(results, 1)),
     ]
+    if not web_review and not detail_only and exact_visual(info.get("task","")) and refs:
+        parts.append("Сопоставь видимые части с актуальным вариантом из диалога. Для каждого сопоставимого ракурса укажи номер R, проверь силуэт, пропорции, число и шаг повторяющихся деталей, крепёж, лишние и отсутствующие элементы. Не считай различие перспективы дефектом. Укажи, какой крупный план нужен для проверки закрытых деталей.")
     if web_review:
         parts.append("Для кадров браузера смотри фактические границы окна. Сверь весь текст, цены, кнопки, отступы и положения элементов. Найди обрезку по крайним видимым буквам. В 3D проверь силуэт и материалы модели отдельно от перекрытий интерфейсом. Не додумывай невидимые причины. Локальная неудача шага не доказывает визуальный дефект. Не выдавай её за видимое замечание. Не подтверждай сохранение или игровую механику по скриншоту. Не путай масштаб листа с реальным кеглем. Если задача про игровую логику, оцени видимые последствия действий и счётчики. Стилистические предпочтения и неподтверждённые сомнения по размеру текста оставь рекомендациями, не требуй переделки без видимого дефекта.")
         for i,f in enumerate(results,1):
@@ -1134,6 +1154,8 @@ def review(path, root, key, send=request, debounce=False, notify=None):
         web_proof=json.loads(bound[0]).get("web_evidence") if bound else None
         if web_proof and not any(f["name"] in web_proof["frames"] for f in results):
             web_proof=None
+    blender_sample = job["stage"] == AUTO_STAGE and any(
+        re.fullmatch(r"renders/job-[0-9a-f]{16}-[0-9]+[.]png", f["name"]) for f in results)
     def web_current():
         if not web_proof:return True
         import web_project
@@ -1147,6 +1169,12 @@ def review(path, root, key, send=request, debounce=False, notify=None):
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM critiques WHERE id=? AND state='running'", (job_id,)).fetchone():
                 return
+            if parsed and project_off(db, name):
+                state, parsed, answer = "skip", None, ""
+                note = "Критик отключён в проекте. Ответ не передан агенту."
+            if parsed and blender_sample and frames_store.latest_photo(db, exch, name, job["created"]):
+                state, parsed, answer = "unknown", None, ""
+                note = "Получен новый референс. Выводы по прежней версии не переданы."
             if parsed and web_proof and not web_current():
                 state,parsed,answer="unknown",None,""
                 note="Проект изменился или доступ отозван. Снимки устарели, замечания не переданы."
@@ -1371,6 +1399,9 @@ def review(path, root, key, send=request, debounce=False, notify=None):
                 with connection(path) as db:
                     db.execute("BEGIN IMMEDIATE")
                     current, spent = config(db, name)
+                    if blender_sample and frames_store.latest_photo(db, exch, name, job["created"]):
+                        db.commit()
+                        return finish("skip", "Получен новый референс. Дождитесь новых кадров Blender.", cost=reserve)
                     if (job["stage"] == AUTO_STAGE and not current["discover"]) or current["agent_refs"] != prefs["agent_refs"] or current["compare"] != prefs["compare"] or current["cadence"] != prefs["cadence"] or current["model"] != prefs["model"] or current["mode"] == "off" or (kind != "manual" and current["mode"] != "auto") or (model != prefs["model"] and not current["retry_paid"]):
                         raise BeforeGeneration("Настройки проверки изменились")
                     if not secret or (model!=prefs["model"] and not getattr(secret,"alternate",None)):
@@ -1559,6 +1590,18 @@ def panel(path, q):
                 raise ValueError("Проверьте профиль и текст без секретов, до 600 символов")
             db.execute("INSERT OR REPLACE INTO critic_focus(profile,note) VALUES(?,?)",(focus["profile"],note.strip()))
             focus=focus_data(db,data)
+        if "projectOff" in q:
+            paused = q["projectOff"]
+            if type(paused) is not bool or "prefs" in q:
+                raise ValueError("Проверьте режим критика проекта")
+            linked, resume = _project_flags(db, name)
+            if paused != (resume in MODES):
+                local, _ = config(db, name)
+                if not paused:
+                    if _job(db, name, "running"):
+                        raise ValueError("Дождитесь завершения отправленного запроса")
+                    local["mode"] = resume
+                _save_preferences(db, name, local, linked=linked, paused=paused)
         if "prefs" in q:
             _save_preferences(db, name, q["prefs"])
         if "add" in q:
@@ -1675,13 +1718,9 @@ def panel(path, q):
                     ideas=[i["text"] for i in (parsed or {}).get("new",[]) if i.get("severity")=="suggestion"],
                 )
             )
-        row = db.execute("SELECT prefs FROM critic_settings WHERE task=?", (name,)).fetchone()
-        try:
-            linked = bool(row and json.loads(row["prefs"]).get("studio_defaults") is True)
-        except (ValueError,AttributeError,TypeError):
-            linked = False
+        linked, resume = _project_flags(db, name)
         return dict(
-            linked=linked,
+            linked=linked, projectOff=resume in MODES, resumeMode=resume,
             agentOriginals=list(data.get("critic_originals") or {}) if prefs["agent_refs"] else [],
             technical=data.get("technical",{}),
             quality=[c for c in data.get("quality_checks",[]) if c["state"]!="verified"],
@@ -1776,8 +1815,22 @@ def discover(path, task, started, stable, now):
         anchor=max(started,db.execute("SELECT ts FROM revisions WHERE project=? AND rev=?",(task,rev)).fetchone()[0])
         last=db.execute("SELECT created,state FROM critiques WHERE task=? ORDER BY id DESC LIMIT 1",(task,)).fetchone()
         balanced=prefs["cadence"]=="balanced"
-        if last and (last["state"]=="error" or last["created"]>=anchor/1e9 and balanced):
+        if last and last["state"]=="error":
             return
+        reviewed = last and last["created"] >= anchor/1e9
+        if balanced and reviewed and candidates[0][0] not in authorized:
+            return
+        if balanced and candidates[0][0] in authorized:
+            # A dialog photo does not advance the project revision. Reopen only for
+            # an authorized Blender snapshot started AFTER the new reference.
+            newest=candidates[0][0]
+            label=Path(newest).stem.rsplit("-",1)[0]
+            snapshot=db.execute("SELECT created FROM task_renders WHERE task=? AND label=?",
+                                (task,label)).fetchone()
+            photo=frames_store.latest_photo(db,exch,task,last["created"] if reviewed else started/1e9)
+            if (reviewed and not photo) or not snapshot or snapshot[0]<=photo*1e9:
+                return
+            anchor=max(anchor,int(photo*1e9))
         age=now-candidates[0][1]/1e9
         if age>900 or age<0 or (not balanced and age<15):
             return

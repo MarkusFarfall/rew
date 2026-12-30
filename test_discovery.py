@@ -98,3 +98,87 @@ class Discovery(Base):
         self.assertEqual([i for i in range(1,22) if mcp.milestone_due(self.db,local,1,"unity")],[8,20])
         local["marked"]=42
         self.assertFalse(mcp.milestone_due(self.db,local,1,"blender"))
+    def reference(self, i):
+        name=self.png(f"references/ref{i}.png")
+        with connection(self.db) as db:
+            db.execute("insert into messages(task,kind,body,created,nonce) values('room','message',?,?,?)",
+                       ("Новый вариант [Файлы обменника: "+name+"]",time.time(),str(i)))
+        return name
+
+    def test_reference_order(self):
+        names=[self.reference(i) for i in range(8)]
+        with connection(self.db) as db:
+            refs=critic.frames_store.references(db,self.root/"exchange","room",{})
+            self.assertEqual([f["name"] for f in refs],names[-6:])
+
+    def new_model(self):
+        import json
+        label="job-1234567890123456"
+        with connection(self.db) as db:
+            db.execute("insert into task_renders values(?,?,?)",(label,"room",time.time_ns()))
+            db.executemany("insert into receipts(run,tool,started,status) values(?,?,?,?)",
+                [(self.run_id,"blender.execute_blender_code",time.time_ns(),"returned") for _ in range(3)])
+        folder=self.root/"exchange"/"renders"
+        names=[self.png(f"renders/{label}-0{i}.png") for i in (1,2)]
+        (folder/(label+".json")).write_text(json.dumps(dict(id=label,files=names,
+            total=2,state="done",quality="preview",snapshot="exports/"+label+".blend")))
+        self.files.update((str(f),f.stat().st_size,f.stat().st_mtime_ns) for f in folder.glob("job-*.png"))
+        return names
+
+    def test_new_reference_new_blender_job(self):
+        import json
+        self.discover()
+        self.check()
+        ref=self.reference(1)
+        self.discover()
+        self.assertEqual(self.counts()[1],1)
+        names=self.new_model()
+        self.discover()
+        with connection(self.db) as db:
+            self.assertEqual(set(json.loads(db.execute("select scope from critiques where state='pending'").fetchone()[0])),set(names))
+        sent=self.check()
+        self.assertIn(ref,str(sent.call_args))
+        self.discover()
+        self.assertEqual(self.counts()[1:], [2,2])
+
+    def test_changed_original_during_review(self):
+        from test_critic import reply
+        self.reference(1)
+        self.new_model()
+        self.discover()
+        def change(*args,**kwargs):
+            self.reference(2)
+            return reply("pass","OK")
+        self.check(change)
+        with connection(self.db) as db:
+            state,note=db.execute("select state,note from critiques").fetchone()
+            self.assertEqual(state,"unknown")
+            self.assertIn("референс",note)
+
+    def test_photo_before_send_cancels_without_charge(self):
+        self.new_model()
+        self.discover()
+        self.reference(1)
+        self.assertEqual(self.check().call_count,0)
+        self.discover()
+        with connection(self.db) as db:
+            self.assertEqual(db.execute("select spent from critic_settings").fetchone()[0],0)
+            self.assertEqual([r[0] for r in db.execute("select state from critiques")],["skip"])
+
+    def test_timeout_after_new_variant_no_automatic_retry(self):
+        from unittest.mock import Mock
+        self.discover()
+        self.check()
+        self.reference(1)
+        self.new_model()
+        self.discover()
+        send=Mock(side_effect=TimeoutError())
+        self.check(send)
+        self.reference(2)
+        self.discover()
+        self.check(send)
+        self.assertEqual(send.call_count,1)
+        with connection(self.db) as db:
+            state,cost=db.execute("select state,cost from critiques order by id desc limit 1").fetchone()
+            self.assertEqual(state,"error")
+            self.assertGreater(cost,0)

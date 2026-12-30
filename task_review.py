@@ -3,6 +3,14 @@ import json
 import re
 
 
+def exact_visual(task):
+    if re.search(r"не (?:нужн\w*|требуется) (?:точн\w* )?(?:сходств|копи)|без (?:точного )?сходства|не (?:копируй|повторяй)|только для вдохновения|inspiration only|no (?:exact )?(?:match|replica)",str(task),re.I):
+        return False
+    if re.search(r"дуэл|pvp|игра\b|game\b|мультипле|multiplayer|матч|бой\b|битв|соотношени|формат кадра|aspect ratio|квадратн\w* кадр",str(task),re.I) and not re.search(r"копи|оригинал|replica|референс",str(task),re.I):
+        return False
+    return bool(re.search(r"как на (?:фото|референсе)|повтори\w* (?:по )?(?:фото|референс|оригинал)|(?:сходств\w*|соответств\w*) (?:с |по )?(?:оригинал|референс|фото)|реплик\w* (?:по |с )?(?:фото|оригинал|референс)|копи[юия] по фото|match (?:the )?(?:photo|reference)|(?<!\d)1\s*[:кkв]\s*1(?!\d)|точн\w* копи|как в оригинале|exact replica|pixel.perfect|один в один",str(task),re.I))
+
+
 def text(value, limit=180):
     if not isinstance(value, str):
         return ""

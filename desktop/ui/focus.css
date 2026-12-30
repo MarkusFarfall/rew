@@ -1,0 +1,69 @@
+/* Give the current task priority over navigation and tools. */
+#root aside button.active{background:var(--tint);border-color:transparent;box-shadow:inset 3px 0 var(--accent)}
+#root aside button{font-weight:500}
+#root aside small{color:var(--dim);letter-spacing:1.1px}
+main>header .toggle-side{padding:8px;color:var(--muted);background:none;border-color:transparent}
+@media(min-width:1071px){
+ #root aside[data-compact=true]{flex:0 0 72px;align-items:center;padding:0 9px}
+ aside[data-compact=true] :is(.nav-label,.brand span,.version){display:none}
+ aside[data-compact=true] .brand{margin:16px auto 8px}
+ aside[data-compact=true] small{font-size:0;margin:7px auto;border-bottom:1px solid var(--border);width:30px}
+ aside[data-compact=true] button{width:44px;height:44px;justify-content:center;position:relative}
+ aside[data-compact=true] .count{position:absolute;right:-5px;top:-3px}
+}
+@media(max-width:1070px){main>header .toggle-side{display:none}}
+.task-mode{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:5px auto 16px;max-width:1320px}
+.task-mode button{background:transparent;border-color:transparent;border-radius:10px;color:var(--muted);font-size:14px;gap:8px}
+.task-mode button[aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--quiet-border)}
+.task-mode span{font-size:12px;color:var(--muted);margin-left:12px}
+.compose-page .newtask .nt-top:not(:has(h2)){display:none}
+.compose-page .newtask .wp{background:var(--panel);border-color:var(--border);padding:14px}
+.wp fieldset{margin:0;grid-template-columns:minmax(0,1fr)}
+.wp .wp-row{justify-content:flex-start}
+.wp .wp-row strong{margin-right:auto}
+.wp details>summary{color:var(--muted);font-weight:500;gap:9px}
+.wp details>summary::before{content:"›";font-size:18px;line-height:1;color:var(--accent)}
+.wp details[open]>summary::before{transform:rotate(90deg)}
+.wp .wl:not([data-wide=true]) iframe{height:clamp(260px,42vh,540px)}
+.wp .wl small,.wd .wl small{line-height:1.5;color:var(--muted)}
+.wp .wl code{padding:5px}
+.wp .wl .wd-tools{min-width:0}
+.wl .wd-tools button{white-space:normal;font-size:12px}
+.wl [role=alert]{overflow-wrap:anywhere;white-space:pre-wrap}
+.dm-room .dm-title{padding:12px 16px;border-bottom:1px solid var(--quiet-border);gap:12px}
+.dm-room .dm-title button{padding:8px 10px;border-radius:10px}
+.dm-room .dm-subject{padding-left:14px;border-left:1px solid var(--border)}
+.dm-room .dm-title :is(.dm-return,.dm-details[aria-expanded=true]){color:var(--accent);background:var(--tint)}
+.dm-context{max-height:38vh;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--quiet-border)}
+.dm-context[hidden]{display:none}
+.dm-context .dm-tabs{position:sticky;top:0;z-index:1;flex-wrap:wrap}
+.dm-room .dm-context .dm-tabs button{padding-block:10px}
+.dm-room .dm-chat,.dm-room .dm-compose{padding-inline:max(18px,calc((100% - 800px)/2))}
+.dm-room .dm-chat{padding-top:20px}
+.dm-room .dm-post{margin:15px 0}
+.dm-room .dm-post:not(.outgoing) .dm-bubble{padding:1px 0 5px;background:none;border:0;max-width:calc(100% - 50px);flex:1}
+.dm-post[data-grouped=true] .dm-bot{visibility:hidden}
+.dm-room .dm-post[data-grouped=true]{margin-top:-10px}
+.dm-post[data-grouped=true] .dm-meta{float:right;margin-left:10px}
+.dm-post[data-grouped=true] .dm-meta :is(b,time){display:none}
+.dm-room .dm-post .dm-text{font-size:15px;line-height:1.6}
+.dm-room .dm-input{border-radius:20px;padding:14px;box-shadow:0 8px 28px #0001}
+.dm-room .dm-input:focus-within{border-color:var(--edge)}
+.dm-room .dm-input textarea{font-size:15px;min-height:40px}
+.dm-room .dm-input .dm-actions{gap:5px;flex-wrap:wrap}
+.dm-actions .dm-fast,.dm-actions>div:has(.dm-fast){order:-1}
+.dm-actions .dm-send{border-radius:50%;flex-shrink:0}
+.dm-actions span{white-space:nowrap}
+.dm-menu label{display:flex;align-items:center;gap:6px;border-top:1px solid var(--border);padding:10px;font-size:12px}
+.dm-menu input{width:15px;height:15px}
+.dm-actions .dm-kind:not(.dm-ai){background:transparent}
+.dm-room .dm-input .dm-actions .dm-ai{background:var(--tint);color:var(--accent)}
+@media(max-width:1120px){.dm-actions .flex+span:not(.dm-limit){display:none}}
+
+.wp .wl small,.wd .wl small{font-size:12px;text-transform:none;letter-spacing:0}
+.compose-page .nt-options .nt-flags{display:grid;gap:8px}
+.compose-page .nt-options .nt-flags label,.wp fieldset>label:has([type=checkbox]),.wp details label:has([type=checkbox]){display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;line-height:1.4}
+.compose-page .nt-options .nt-flags label input[type=checkbox],.wp fieldset>label input[type=checkbox],.wp details label input[type=checkbox]{order:2;flex:none;appearance:none;width:32px;height:18px;padding:2px;border-radius:20px;border:0;background:var(--dim);cursor:pointer}
+.compose-page .nt-options .nt-flags input[type=checkbox]:checked,.wp fieldset>label input[type=checkbox]:checked,.wp details label input[type=checkbox]:checked{background:var(--accent)}
+.compose-page .nt-options .nt-flags input[type=checkbox]::after,.wp fieldset>label input[type=checkbox]::after,.wp details label input[type=checkbox]::after{content:"";display:block;background:var(--panel);width:14px;height:14px;border-radius:50%}
+.compose-page .nt-options .nt-flags input:checked::after,.wp fieldset>label input:checked::after,.wp details label input:checked::after{transform:translateX(14px)}

@@ -18,6 +18,28 @@ def publish(state):
 try:
     scene=bpy.data.scenes[job["scene"]]
     # Only the disposable background process changes settings.
+    match=job.get("camera_match")
+    if match:
+        # This process owns the disposable copy. Never add cameras to the live scene.
+        from mathutils import Matrix
+        if job["quality"] not in ("workbench","preview") or job["total"]!=1:
+            raise ValueError("Camera matching is for one preview")
+        lens=bpy.data.cameras.new("Studio reference")
+        lens.type="PERSP"
+        lens.sensor_fit="HORIZONTAL"
+        lens.sensor_width=36
+        lens.lens=match["lens_mm"]
+        lens.clip_start,lens.clip_end=match["clip"]
+        fitted=bpy.data.objects.new("Studio reference",lens)
+        scene.collection.objects.link(fitted)
+        fitted.matrix_world=Matrix(match["matrix"])
+        for marker in scene.timeline_markers:
+            if marker.camera:marker.camera=None
+        r=scene.render
+        r.use_border=False
+        r.pixel_aspect_x=r.pixel_aspect_y=1
+        r.resolution_x,r.resolution_y=match["size"]
+        r.resolution_percentage=100
     if job.get("quality")=="workbench":
         scene.render.engine="BLENDER_WORKBENCH"
         scene.display.shading.light="STUDIO"
@@ -60,7 +82,7 @@ try:
         scene.cycles.device="CPU"
     for n,camera in enumerate(job["cameras"],1):
         if n<=len(job["files"]):continue
-        scene.camera=scene.objects[camera]
+        scene.camera=fitted if match else scene.objects[camera]
         name=job["id"]+"-"+str(n).zfill(2)+".png"
         dest=folder/name
         if dest.exists():raise ValueError("Destination already exists")
@@ -91,7 +113,9 @@ for d in (base,base/"renders",base/"exports"):
     if not d.is_dir() or d.resolve()!=d.absolute():raise ValueError("Invalid exchange folder")
 scene=bpy.context.scene
 cameras=list(dict.fromkeys(cameras))
-if render:
+if camera_match:
+    cameras=["Studio reference"]
+elif render:
     if not cameras and scene.camera:cameras=[scene.camera.name]
     if not cameras or len(cameras)>24 or any(not scene.objects.get(c) or scene.objects[c].type!="CAMERA" for c in cameras):
         raise ValueError("Choose 1-24 scene cameras: "+str([o.name for o in scene.objects if o.type=="CAMERA"][:24]))
@@ -100,6 +124,7 @@ if snapshot.exists() or snapshot.is_symlink():raise ValueError("Checkpoint occup
 if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(snapshot),copy=True,relative_remap=True,check_existing=False):
     raise RuntimeError("Snapshot failed")
 job=dict(id=label,quality=quality,scene=scene.name,cameras=cameras,total=len(cameras),files=[],snapshot="exports/"+snapshot.name,updated=time.time())
+if camera_match:job["camera_match"]=camera_match
 if render:
     folder=base/"renders"
     status=folder/(label+".json")
@@ -190,10 +215,12 @@ def quality_mode(args,proof=False):
     return "workbench" if proof and not shade else "preview"
 
 
-def command(base,label,cameras,render,quality="preview"):
+def command(base,label,cameras,render,quality="preview",camera_match=None):
+    if camera_match is not None and (not render or cameras or quality not in ("workbench","preview")):
+        raise ValueError("Use camera matching for a single preview without named cameras")
     if not JOB.fullmatch(label) or len(cameras)>24:
         raise ValueError("Expected job id and up to 24 cameras")
-    values=dict(quality=quality,base=str(base),label=label,cameras=cameras,render=render,worker=WORKER)
+    values=dict(camera_match=camera_match,quality=quality,base=str(base),label=label,cameras=cameras,render=render,worker=WORKER)
     return f"exec({LAUNCH!r},{values!r})"
 
 

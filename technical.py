@@ -200,10 +200,163 @@ def silhouette(reference, result, output=None):
     extra=ImageChops.subtract(b,a)
     common=ImageChops.darker(a,b)
     union=ImageChops.lighter(a,b).histogram()[255]
-    if output:
-        # White overlap, red missing, cyan excess.
-        overlay=Image.merge("RGB",(a,b,b))
-        with open(output,"xb") as stream:
-            overlay.save(stream,format="PNG")
-    return dict(iou=round(common.histogram()[255]/union,4),missing_px=missing.histogram()[255],
+    report=dict(iou=round(common.histogram()[255]/union,4),missing_px=missing.histogram()[255],
                 extra_px=extra.histogram()[255],missing_box=missing.getbbox(),extra_box=extra.getbbox())
+    if output:
+        # Use local windows to expose small, distant defects even at high overall IoU.
+        report["regions"] = _difference_regions(missing, extra)
+        _publish_png(Image.merge("RGB",(a,b,b)),output)
+    return report
+
+
+def _difference_regions(missing, extra):
+    """Densest non-overlapping windows for local review, not a defect classifier."""
+    w,h=missing.size
+    if min(w,h)<8:
+        return {}
+    dx,dy=w//4,h//4
+    candidates=[]
+    for row in range(7):
+        for col in range(7):
+            x,y=round(col*(w-dx)/6),round(row*(h-dy)/6)
+            box=(x,y,x+dx,y+dy)
+            red,cyan=[im.crop(box).histogram()[255] for im in (missing,extra)]
+            if red+cyan:
+                candidates.append((red+cyan,x,y,red,cyan))
+    regions={}
+    chosen=[]
+    for _,x,y,red,cyan in sorted(candidates,reverse=True):
+        if any(abs(x-a)<dx and abs(y-b)<dy for a,b in chosen):
+            continue
+        chosen.append((x,y))
+        box=[x/w,y/h,(x+dx)/w,(y+dy)/h]
+        regions[f"{len(chosen)} missing {red}px extra {cyan}px"]=[box,box]
+        if len(chosen)==4:
+            break
+    return regions
+
+
+def _publish_png(image, output):
+    """Link the completed file into place without overwriting another run."""
+    import os
+    import tempfile
+    from pathlib import Path
+    stream=tempfile.NamedTemporaryFile(dir=Path(output).parent,delete=False)
+    temporary=Path(stream.name)
+    try:
+        with stream:
+            image.save(stream,format="PNG")
+        if os.name=="nt":
+            temporary.rename(output)  # Windows refuses replacement.
+        else:
+            os.link(temporary,output)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def compare_views(reference, result, output, spec):
+    """Local paired crops. Only explicit matching anchors enable 2D measurements."""
+    import hashlib
+    import io
+    from pathlib import Path
+    from PIL import Image, ImageDraw, ImageOps
+
+    if not isinstance(spec, dict) or set(spec) - {"regions", "anchors"}:
+        raise ValueError("Expected {regions: {label: [photo_box, render_box]}, anchors?: [photo_box, render_box]}")
+    regions = spec.get("regions", {})
+    if not isinstance(regions, dict) or len(regions)>4:
+        raise ValueError("Use up to four named regions")
+    output = Path(output)
+    if output.suffix.lower() != ".png":
+        raise ValueError("Choose a new .png sheet")
+    if output.exists():
+        raise FileExistsError(str(output))
+
+    def boxes(pair):
+        if not isinstance(pair,list) or len(pair)!=2:
+            raise ValueError("Each pair needs a reference box and a result box")
+        for box in pair:
+            if (not isinstance(box,list) or len(box)!=4 or
+                not all(type(x) in (int,float) and 0<=x<=1 for x in box) or
+                box[0]>=box[2] or box[1]>=box[3]):
+                raise ValueError("Use normalized [left, top, right, bottom] from the upper left")
+        return pair
+
+    anchors = boxes(spec["anchors"]) if "anchors" in spec else None
+    if anchors and not regions:
+        raise ValueError("Select a feature to measure relative to the anchors")
+    for name,pair in regions.items():
+        if not isinstance(name,str) or not name.strip() or len(name)>80:
+            raise ValueError("Use short non-empty feature names")
+        boxes(pair)
+
+    def relative(box, anchor):
+        x,y,r,b=box
+        l,t,u,v=anchor
+        return (((x+r)/2-l)/(u-l), ((y+b)/2-t)/(v-t), (r-x)/(u-l), (b-y)/(v-t))
+
+    rows=[]
+    for number,(label,pair) in enumerate(regions.items(),1):
+        row=dict(number=number,label=label,boxes=pair)
+        if anchors:
+            a,b=[relative(box,anchor) for box,anchor in zip(pair,anchors)]
+            row["delta_pct"]={key:round(100*(y-x),2) for key,x,y in zip(("cx","cy","width","height"),a,b)}
+        rows.append(row)
+
+    sheet=Image.new("RGB",(1280,616+364*len(rows)),"#10161e")
+    draw=ImageDraw.Draw(sheet)
+    sources=[]
+    for side,path in enumerate((reference,result)):
+        with Path(path).open("rb") as src:
+            raw=src.read(32*1024*1024+1)
+        if len(raw)>32*1024*1024:
+            raise ValueError("Reduce file size to 32 MiB or less")
+        digest=hashlib.sha256(raw).hexdigest()
+        if side and sources[0]["sha256"]==digest:
+            raise ValueError("Reference and result are the same file content")
+        with Image.open(io.BytesIO(raw),formats=["PNG","JPEG","WEBP"]) as src:
+            if src.width*src.height>24000000 or getattr(src,"is_animated",False):
+                raise ValueError("Use a still image up to 24 MP")
+            image=ImageOps.exif_transpose(src)
+        if "A" in image.getbands() or "transparency" in image.info:
+            rgba=image.convert("RGBA")
+            image=Image.new("RGB",rgba.size,"#545b63")
+            image.paste(rgba,mask=rgba.getchannel("A"))
+            del rgba
+        else:
+            image=image.convert("RGB")
+        sources.append(dict(sha256=digest,size=image.size))
+        left=side*640+12
+        accent=("#84e6cd","#ffbe78")[side]
+        def tile(im,top,height,title):
+            draw.text((left+4,top+5),title,fill=accent)
+            scale=min(616/im.width,(height-28)/im.height)
+            size=tuple(max(1,round(k*scale)) for k in im.size)
+            thumb=im.resize(size,Image.Resampling.LANCZOS)
+            x,y=left+(616-thumb.width)//2,top+24+(height-28-thumb.height)//2
+            sheet.paste(thumb,(x,y))
+            return x,y,thumb.width,thumb.height
+        x,y,w,h=tile(image,4,600,("01   REFERENCE","02   BLENDER")[side]+"     %d x %d"%image.size)
+        for n,pair in enumerate(([anchors] if anchors else [None])+list(regions.values())):
+            if not pair:
+                continue
+            box=pair[side]
+            pixels=[round(f*d) for f,d in zip(box,image.size*2)]
+            if pixels[2]-pixels[0]<2 or pixels[3]-pixels[1]<2:
+                raise ValueError("Region too small for source resolution")
+            rect=[round(p+v*d) for p,v,d in zip((x,y,x,y),box,(w,h,w,h))]
+            color=accent if n else "#ffffff"
+            draw.rectangle(rect,outline=color,width=2)
+            if n:
+                draw.text((rect[0]+3,rect[1]+2),str(n),fill=color,stroke_width=2,stroke_fill="black")
+                top=608+(n-1)*364
+                draw.line((left,top,left+615,top),fill="#36404d")
+                tile(image.crop(pixels),top+4,356,"DETAIL %02d   /   %d x %d px"%(n,pixels[2]-pixels[0],pixels[3]-pixels[1]))
+        del image
+
+    _publish_png(sheet,output)
+    report=dict(sheet=str(output),sources=sources,regions=rows,
+                inspect="Open the sheet. Check missing and extra parts, feature counts, spacing and joints. Inspect uncertain depth in Blender.")
+    if anchors:
+        report.update(anchors=anchors,units="Result minus reference, percent of anchor width/height. Right and down positive. Manual boxes, comparable views only. Not physical dimensions.")
+    return report

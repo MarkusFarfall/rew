@@ -87,6 +87,8 @@ const browserFailure:Record<string,string>={covered:"перекрыт элеме
 type Data = {
   browser?:{job:string;viewport:number[];ok:boolean;crop:boolean;steps:string[];failures:{kind:string;step:number}[]}[];
   linked?:boolean;
+  projectOff?:boolean;
+  resumeMode?:"off"|"manual"|"auto"|null;
   focus?: Focus;
   technical?:Technical;
   quality?:{id:string;state:string;target:string;evidence:string}[];
@@ -442,24 +444,34 @@ export function Critic({
   const urgent=webFailure||Object.values(state.technical||{}).some(v=>!v.stale&&needsReview(v));
   const failed=!status.busy&&latest?.state==="error";
   const blocked=offline||!hasKey||exhausted||off;
-  const headline=offline?"Нет связи со Studio":status.busy?status.text:off?"Визуальный критик выключен":
+  const headline=offline?"Нет связи со Studio":state.projectOff?"Агент проверяет работу самостоятельно":status.busy?status.text:off?"Визуальный критик выключен":
     !hasKey?"Нужен ключ API":exhausted?"Лимит проверки исчерпан":failed?status.text:
     webFailure?"Не все проверки в браузере прошли":urgent?"Нужно сверить результаты проверки":pending.some(r=>r.state==="disputed")?"Агент оспорил замечание":pending.length?"Есть замечания":
     staleScan?"Нужен свежий замер":p.mode==="manual"?"Ручная проверка":status.text;
   const openSettings=()=>settings({id,focus:state.focus,linked:!!state.linked,mode:p.mode,budget:p.budget,model:p.model});
   const checked=latest?.state==="pass"&&!urgent&&!staleScan&&!pending.length&&!status.new;
-  const Icon=status.busy?LoaderCircle:failed||urgent||pending.length?CircleAlert:checked?CircleCheck:ScanEye;
+  const Icon=off?ScanEye:status.busy?LoaderCircle:failed||urgent||pending.length?CircleAlert:checked?CircleCheck:ScanEye;
   const showDetails=!!(state.focus||state.quality?.length||state.coverage);
   return (
     <div className="cr">
       <section className="cr-head">
-        <div className="cr-state" data-failed={failed} data-alert={urgent||!!pending.length||blocked&&!off}>
+        <div className="cr-state" data-failed={!off&&failed} data-alert={urgent||!off&&(!!pending.length||blocked)}>
           <Icon className={status.busy?"cr-spin":""}/>
           <div role="status"><b>{headline}</b>
-            <small>{off?"Локальные замеры работают":(p.mode==="auto"?"Авто":"Вручную")+" · "+(models[p.model]?.title||"Nyxos")+" · "+money(state.spent)+" из "+money(p.budget)}</small>
+            <small>{state.projectOff?"Критик отключён в этом проекте · локальные замеры включены":off?"Локальные замеры работают":(p.mode==="auto"?"Авто":"Вручную")+" · "+(models[p.model]?.title||"Nyxos")+" · "+money(state.spent)+" из "+money(p.budget)}</small>
             {!off && p.budget>0 && <progress aria-label="Расход лимита критика" max={p.budget} value={Math.min(state.spent,p.budget)} />}
           </div>
           <button disabled={busy} title="Настройки критика" aria-label="Настройки критика" onClick={openSettings}><Settings2/></button>
+        </div>
+        <div className="cr-line">
+          <button disabled={busy||offline||!!state.projectOff&&status.busy}
+            onClick={()=>act({projectOff:!state.projectOff})}>
+            {state.projectOff?(state.resumeMode==="auto"?"Вернуть автопроверку":state.resumeMode==="manual"?"Вернуть ручной режим":"Снять отключение в проекте")
+              :off?"Оставить выключенным в проекте":"Отключить в этом проекте"}
+          </button>
+          <small>{status.busy?"Уже отправленный запрос может быть оплачен."
+            :state.projectOff?(state.resumeMode==="off"?"В общих настройках проверка тоже выключена.":state.resumeMode==="auto"?"После включения возможны платные проверки.":"Проверку можно будет запускать вручную.")
+            :"Другие проекты сохранят свои настройки."}</small>
         </div>
         {!!state.browser?.length&&<details className="cr-coverage" open={!!webFailure}>
           <summary>Edge · последняя отметка · {state.browser.filter(x=>x.ok).length} из {state.browser.length} без ошибок</summary>
@@ -484,9 +496,9 @@ export function Critic({
       <TechnicalReview scans={state.technical} compact/>
       <section className="cr-list">
         {!!pending.length && <h3>
-          Замечания <span>{pending.length}</span>
+          {off?"Прежние замечания":"Замечания"} <span>{pending.length}</span>
         </h3>}
-        {pending.some(r=>r.released && !r.delivered) && (
+        {!off&&pending.some(r=>r.released && !r.delivered) && (
           <p className="cr-summary">Агент ещё не получил все замечания. Он заберёт их при следующем обращении. Если чат завершился, продолжите задачу в новом чате.</p>
         )}
 

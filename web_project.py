@@ -160,6 +160,10 @@ class Static(http.server.BaseHTTPRequestHandler):
             p=resolve(self.server.root,rel)
             require(p.stat().st_size<=LIMIT,"Large file")
             with p.open("rb") as f:
+                if hasattr(self.server,"watched"):
+                    with self.server.watch_lock:
+                        if len(self.server.watched)<512:
+                            self.server.watched.setdefault(rel,os.fstat(f.fileno()).st_mtime_ns)
                 self.send_response(200)
                 self.send_header("Content-Type",{"js":"text/javascript","mjs":"text/javascript","glb":"model/gltf-binary"}.get(p.suffix[1:],mimetypes.guess_type(p.name)[0] or "application/octet-stream"))
                 self.send_header("Cache-Control","no-store")
@@ -327,6 +331,58 @@ def project_action(workspace,q):
     return result
 
 
+def live_status(workspace,root,q):
+    """Only return a loopback address. Distinguish borrowed ports from Studio processes."""
+    import web_runtime as runtime
+    url=address(q.get("url",""))
+    owner=None
+    if q.get("id"):
+        with registry(workspace) as db:
+            cfg=config(db,identifier(q["id"]))
+        require(Path(cfg["root"])==root,"Папка задачи изменилась")
+        url,owner=address(cfg["url"]),cfg.get("server")
+    with runtime.guard:
+        managed=runtime.managed.get((root,False))
+        if managed and managed[0].p.poll() is None:
+            proc,info=managed
+            pid=server_identity(info["url"])
+            require(proc.owns(pid),"Сервер проекта сменился")
+            return dict(kind=info["kind"],url=info["url"],owned=True,server=pid,
+                        needsBind=bool(q.get("id") and (url!=info["url"] or owner!=pid)))
+    with LOCK:
+        static=SERVERS.get(str(root))
+    if static:
+        with static.watch_lock:
+            for rel,stamp in list(static.watched.items()):
+                try:
+                    current=resolve(root,rel).stat().st_mtime_ns
+                except (ValueError,OSError):
+                    current=None
+                if current!=stamp:
+                    static.generation+=1
+                    static.watched[rel]=current
+        return dict(kind="static",url="http://"+static.host,owned=True,generation=static.generation)
+    if url:
+        try:
+            pid=server_identity(url)
+            if not owner or owner==pid:
+                return dict(kind="external",url=url,owned=False,server=pid)
+        except ValueError:
+            pass
+    info=inventory(root)
+    kinds=info["stack"]
+    kind=next((k for k in ("next","vite") if k in kinds),"static")
+    return dict(kind=kind,url="",owned=False,offline=bool(url),modules=info["modules"])
+
+
+def close_static(root=None):
+    with LOCK:
+        keys=list(SERVERS) if root is None else [str(root)]
+        servers=[SERVERS.pop(key,None) for key in keys]
+    for server in servers:
+        stop(server)
+
+
 def desktop(workspace,q):
     op=q["op"]
     if op in ("timeline","snapshot","undo"):
@@ -357,24 +413,56 @@ def desktop(workspace,q):
         with LOCK,registry(workspace) as db:
             db.execute("DELETE FROM grants WHERE task=?",(identifier(q["id"]),))
         return True
-    if op in ("new","three"):
+    if op in ("new","three","vite"):
         root=workspace/"Projects"/("Web-"+secrets.token_hex(5))
         root.parent.mkdir(exist_ok=True)
         require(plain(root.parent),"Projects недоступна")
         root.mkdir()
         if op=="three":
             return starter(root)
+        if op=="vite":
+            for name in ("package.json","package-lock.json"):
+                shutil.copyfile(HERE/"vite-starter"/name,root/name)
         (root/"index.html").write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Web</title><main id="app"></main><script type="module" src="./main.js"></script></html>',encoding="utf8")
         (root/"main.js").write_text('document.querySelector("#app").textContent = "Проект готов к работе"\\n'.replace("\\n","\n"),encoding="utf8")
     else:
         root=project(q["root"],workspace)
-    if op in ("install","launch","halt","rebind"):
+    if op in ("liveStatus","liveBrowser","liveStop"):
+        state=live_status(workspace,root,q)
+        if op=="liveStatus":
+            return state
+        require(state["url"] and state["url"]==q["expected"] and state.get("server")==q.get("server"),
+                "Адрес изменился. Проверьте сервер.")
+        if op=="liveStop":
+            require(state["owned"],"Внешний сервер можно остановить только в его приложении")
+            if state["kind"]=="static":
+                close_static(root)
+            else:
+                import web_runtime
+                web_runtime.shutdown(root)
+            return True
+        route=q.get("path","/")
+        require(isinstance(route,str) and route.startswith("/") and not route.startswith("//")
+                and not re.search(r"[\\\x00-\x1f]",route),"Проверьте путь страницы")
+        os.startfile(state["url"]+route)
+        return True
+    if op in ("install","launch","halt","rebind","develop","bundle"):
         import web_runtime as runtime
         if op=="halt":
             runtime.shutdown(root)
             return True
         if op=="rebind":return runtime.rebind(workspace,root,identifier(q["id"]),address(q["url"]))
         require(q.get("trusted") is True,"Разрешите выполнение кода проекта")
+        if op=="bundle":
+            folder=workspace/"WebStudio"/"builds"/secrets.token_hex(10)
+            folder.mkdir(parents=True)
+            result=fresh_build(root,folder)
+            if result["ok"]:
+                result["output"]=str(folder/"dist" if result["kind"]=="vite" else root/".next")
+            return result
+        if op=="develop" and not (root/"node_modules").exists():
+            result=runtime.install(root,workspace)
+            require(result["ok"],result.get("diagnosis") or "npm ci завершился с ошибкой")
         return runtime.install(root,workspace) if op=="install" else runtime.launch(root,workspace)
     if op in ("git","push","commit","stage"):
         import web_git
@@ -397,12 +485,17 @@ def desktop(workspace,q):
             output.unlink(missing_ok=True)
     key=str(root)
     if op=="stop":
-        stop(SERVERS.pop(key,None))
+        close_static(root)
         return True
     if op=="start":
-        if key not in SERVERS:
-            SERVERS[key]=start(root)
-        return "http://"+SERVERS[key].host
+        with LOCK:
+            if key not in SERVERS:
+                server=start(root)
+                server.watched={}
+                server.watch_lock=threading.Lock()
+                server.generation=0
+                SERVERS[key]=server
+            return "http://"+SERVERS[key].host
     return dict(root=key,**inventory(root))
 
 
@@ -811,7 +904,12 @@ def fresh_build(root,folder):
     kind,args=runtime.command(root)
     stamp=revision(root)
     require(stamp,"Project too large for verification")
-    args.append("build")
+    # Only the exact standard Vite command may run via npm. Keep custom scripts
+    # and lifecycle hooks out of the agent's build permission.
+    if kind=="vite" and runtime.standard_build(root):
+        args=[runtime.node(),str(runtime.npm_cli()),"--ignore-scripts","run","build","--"]
+    else:
+        args.append("build")
     if kind=="vite":
         args.extend(["--outDir",str(folder/"dist")])
     else:

@@ -3,6 +3,7 @@
 Agent-side client for the MCP bridge (Blender + Unity in one namespace).
 
   blender detail LOCAL_DIR OBJECT [--before FILE.json] [--view auto|+x|-x|+y|-y|+z|-z] [--submit @progress.json]  inspect local geometry, no render
+  blender proof LOCAL_DIR --match @points.json [--shading] [--wait 0..120] [--originals]
   blender proof LOCAL_DIR CAMERA... [--overview | --shading | --final] | --job ID [--retry] [--wait 0..120] [--originals] [--submit @progress.json]
   Default camera proof: Workbench <=960px. --shading for material checks <=12 Cycles samples. --overview for more previews, --final uses scene quality.
   blender render [CAMERA] | render-batch CAMERA... | background [CAMERA...] | jobs [ID] | checkpoint | recover
@@ -37,8 +38,10 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   outputs [--prepare]  absolute project and exchange folders on the editor PC
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
+  review camera @points.json  estimate Blender perspective and verify landmarks locally (NumPy)
+  review compare REF RESULT NEW.png [@regions.json]  local paired views and detail crops (Pillow)
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.21, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.22, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -277,7 +280,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.21"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.22"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -645,6 +648,23 @@ def run(cmd: str, args: list[str]) -> None:
         if preferred in ("blender","unity"):scope=preferred
     if scope and scope not in SUPPORTED:
         raise BridgeError("Expected --backend blender|unity|babylon")
+    if cmd=="review" and args[:1]==["camera"]:
+        import camera_fit
+        if len(args)!=2:
+            raise ValueError("review camera @points.json")
+        print(json.dumps(camera_fit.fit(read_arguments(args[1])),ensure_ascii=False))
+        return
+    if cmd=="review" and args[:1]==["compare"]:
+        import technical
+        if len(args) not in (4,5):
+            raise ValueError("review compare REF RESULT NEW.png [@regions.json]")
+        try:
+            spec=read_arguments(args[4]) if len(args)==5 else {}
+            report=technical.compare_views(args[1],args[2],args[3],spec)
+        except ImportError:
+            raise ValueError("Local comparison needs Pillow. Inspect both originals manually.")
+        print(json.dumps(report,ensure_ascii=False))
+        return
     if cmd=="review" and args[:1]==["overlay"]:
         import technical
         if len(args)!=4:raise ValueError("review overlay REF_MASK RESULT_MASK NEW.png")
@@ -963,11 +983,22 @@ def run(cmd: str, args: list[str]) -> None:
         original="--originals" in cameras
         if original: cameras.remove("--originals")
         submit=option(cameras,"--submit")
+        camera_match=None
+        if "--match" in cameras:
+            import camera_fit
+            spec=option(cameras,"--match")
+            if label or cameras not in ([],["--shading"]):
+                raise ValueError("Use --match with one preview only, without named cameras, --job, --overview or --final")
+            report=camera_fit.fit(read_arguments(spec))
+            print(json.dumps(report,ensure_ascii=False),flush=True)
+            if report["warnings"]:
+                raise ValueError("Unreliable fit. Correct the landmarks before rendering.")
+            camera_match=report["camera"]
         quality=render_jobs.quality_mode(cameras,proof=True) if not label else None
         if quality=="final" and submit:
             raise ValueError("For critic review use blender detail or proof without --final. For requested delivery use --final separately and reuse the resulting files.")
         if not 0<=wait<=120 or any(c.startswith("--") for c in cameras) or (
-                not label and not 1<=len(cameras)<=24) or (label and (cameras or not render_jobs.JOB.fullmatch(label))):
+                not label and not camera_match and not 1<=len(cameras)<=24) or (label and (cameras or not render_jobs.JOB.fullmatch(label))):
             raise ValueError("Choose cameras OR --job ID. Use --wait 0..120")
         if submit:
             progress=read_arguments(submit)
@@ -978,7 +1009,7 @@ def run(cmd: str, args: list[str]) -> None:
             label="job-"+secrets.token_hex(8)
             folder=work.request(base,token,dict(op="folder",render_id=label,run=run_id),NoRedirect)
             print("Resume without relaunch: blender proof", json.dumps(str(dest)), "--job",label,flush=True)
-            if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True,quality))):
+            if not show(ws.blender_code(render_jobs.command(folder,label,cameras,True,quality,camera_match))):
                 raise BridgeError("Check blender jobs "+label+" before retrying")
         if retry:
             owner=work.request(base,token,dict(op="folder",render_id=label,run=run_id,retry=True),NoRedirect)
@@ -986,6 +1017,10 @@ def run(cmd: str, args: list[str]) -> None:
             if not show(ws.blender_code(render_jobs.retry_command(owner["folder"],label))):
                 raise BridgeError("Check blender jobs before continuing. Never repeat a running job.")
         result=render_jobs.collect(label,dest,lambda a:exchange.resilient_transfer(base,token,a,NoRedirect),wait,original)
+        if result["state"]=="done":
+            result["inspect"]="Inspect the sheets and verify the requested change. Reuse existing views."
+        if result["state"]=="done" and binding.get("reference_match"):
+            result["inspect"]="Open the sheets. For replicas fetch only needed originals with file get. Compare locally: review compare PHOTO RENDER NEW.png [@regions.json]. Record visible differences and recheck after editing."
         print(json.dumps(result,ensure_ascii=False),flush=True)
         if submit and result["state"]=="done":
             progress["review_frames"]=result["files"]

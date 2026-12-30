@@ -77,16 +77,24 @@ const labels: Record<string, string> = {
   create: "С нуля",
   audit: "Только анализ",
 };
+// Independent drafts keep attachments, editor options and access scope separate.
+function useDraft<T>(web:boolean,init:T|(()=>T)){
+  const editor=useState<T>(init)
+  const site=useState<T>(init)
+  return web?site:editor
+}
 export default function NewTask(p: Props) {
-  const [task, write] = useState(""),
-    [o, set] = useState<Settings>(() => {
+  const web=!!p.webPanel
+  const missingProject=web&&!p.webTarget
+  const [task, write] = useDraft(web,""),
+    [o, set] = useDraft<Settings>(web,() => {
       try { return {...initial, web:localStorage.getItem("studio.webSearch") !== "off"} }
       catch { return initial }
     }),
     [show, view] = useState(false),
     [busy, wait] = useState(false),
     [msg, notify] = useState(""),
-    [refs, attach] = useState<string[]>([]);
+    [refs, attach] = useDraft<string[]>(web,[]);
   const [pasting,pasteBusy]=useState(false);
   async function paste(e:React.ClipboardEvent<HTMLTextAreaElement>){
     const files=Array.from(e.clipboardData.files);
@@ -110,12 +118,12 @@ export default function NewTask(p: Props) {
     }catch(err){notify(String(err))}
     finally{pasteBusy(false)}
   }
-  const [removed,restore]=useState("")
+  const [removed,restore]=useDraft(web,"")
   const preview=useRef<HTMLDialogElement>(null)
   const [review,setReview]=useState({signature:"",prefix:"",error:false})
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const [manual, chooseGuides] = useState<string[]>();
+  const [manual, chooseGuides] = useDraft<string[]|undefined>(web,undefined);
   const [query, searchGuides] = useState("");
   const [topic, filterGuides] = useState("");
   const pool = availableFor(o.engine);
@@ -223,6 +231,8 @@ export default function NewTask(p: Props) {
   }
   async function send() {
     if (!task.trim() || ai.pending || busy || pasting) return;
+    if(missingProject)return notify("Выберите папку или создайте проект Web.")
+    if(target && audit)return notify("Для анализа Web отключите запись в папку и выберите режим «Доработать».")
     if(target && (!spec.history || !spec.save || !p.connected))return notify("Для Web подключите мост и включите историю и сохранение. Для проверки без правок выключите доступ к записи в карточке Web.");
     if(spec.history&&journalSize(spec)>=96000)
       return notify("Задание превышает лимит журнала. Сократите ТЗ или план в редакторе перед копированием.");
@@ -259,8 +269,8 @@ export default function NewTask(p: Props) {
       wait(false);
     }
   }
-  const copyLabel = busy?"Копирую…":p.connected?"Скопировать задание":"Копировать без моста"
-  const blocked = pasting || busy || !task.trim() || ai.pending
+  const copyLabel = busy?"Копирую…":web&&!p.connected?"Нужен мост":p.connected?"Скопировать задание":"Копировать без моста"
+  const blocked = missingProject || (web&&!p.connected) || pasting || busy || !task.trim() || ai.pending
   const success=msg.startsWith("Скопировано")
   const actions=<>
         {ai.pending?<div className="nt-plan-help">
@@ -268,10 +278,10 @@ export default function NewTask(p: Props) {
         {!ai.busy&&<button onClick={ai.local}>Продолжить без ИИ</button>}</div>:
         <div className="nt-actions">
           <button disabled={blocked} onClick={send} title="Скопировать · Ctrl + Enter">{success?<Check/>:<Copy/>}{copyLabel}</button>
-          <button disabled={!task.trim()||ai.containsKey||sensitive(task)} onClick={()=>view(true)}><Eye/>Просмотр</button>
+          <button disabled={missingProject||!task.trim()||ai.containsKey||sensitive(task)} onClick={()=>view(true)}><Eye/>Просмотр</button>
           {!p.desktop&&<button onClick={p.archive} title="Скачать архив агента"><Package/>ZIP агента</button>}
         </div>}
-        <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
+        <p role="status" data-state={msg?(success?"ok":"error"):""}>{msg||(web?(!p.connected?"Запустите мост вверху окна, чтобы передать проект агенту.":"Передайте задание в приватный чат. Проверьте доступ к папке."):!p.connected?"Без моста у агента нет доступа к редакторам.": "Вставьте промт в приватный чат. Подключение даёт доступ к редакторам.")}</p>
   </>;
   return (
     <div className="newtask">
@@ -298,6 +308,7 @@ export default function NewTask(p: Props) {
           </button>
         </div>
       )}
+      {p.webPanel}
       <div className="nt-entry">
         <textarea
           ref={textarea}
@@ -308,14 +319,14 @@ export default function NewTask(p: Props) {
           onChange={(e) => {write(e.target.value);restore("")}}
           onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}
           placeholder={
-            p.source
+            web?"Например, сделай адаптивный каталог с поиском и корзиной…":p.source
               ? examples[3][1]
               : "Например, создай самолёт и поставь его на аэродром на закате…"
           }
         />
         <div className="nt-tools">
           {!task && removed&&<button onClick={()=>{write(removed);restore("");textarea.current?.focus()}}><Undo2/>Вернуть текст</button>}
-          {p.desktop&&!removed&&!task&&<select aria-label="Примеры задач" value="" onChange={e=>{write(e.target.value);textarea.current?.focus()}}>
+          {p.desktop&&!web&&!removed&&!task&&<select aria-label="Примеры задач" value="" onChange={e=>{write(e.target.value);textarea.current?.focus()}}>
             <option value="" disabled>Примеры задач</option>{examples.slice(p.source?3:0,p.source?4:3).map(([n,t])=><option key={n} value={t}>{n}</option>)}
           </select>}
           {!p.desktop&&!removed&&!task&&examples.slice(p.source ? 3 : 0, p.source ? 4 : 3).map(([n, t]) => (
@@ -343,7 +354,6 @@ export default function NewTask(p: Props) {
       </div>
       {pasting&&<p role="status">Добавляю вложения…</p>}
       {p.attachments?.(refs, attach)}
-      {p.webPanel}
       {!p.desktop && <div className="nt-link">
         <label htmlFor="nt-connect"><PlugZap/>Подключение <span>{p.connected?"Добавлено":"Необязательно"}</span></label>
         <div>
@@ -379,7 +389,7 @@ export default function NewTask(p: Props) {
       <div className="nt-card nt-options">
         {p.desktop&&<div className="nt-commit">{actions}</div>}
         <h3><Settings2/>Параметры</h3>
-        {target?<p>{target.blender?"Web + Blender":"Web"} · {target.edit?"Можно вносить правки":"Только чтение"}</p>:buttons("engine", "Редакторы", {
+        {missingProject?<p>Откройте папку или выберите шаблон сайта.</p>:target?<p>{target.blender?"Web + Blender":"Web"} · {target.edit?"Можно вносить правки":"Только чтение"}</p>:buttons("engine", "Редакторы", {
           auto: "Авто",
           blender: "Blender",
           unity: "Unity",
@@ -445,8 +455,8 @@ export default function NewTask(p: Props) {
             creative: "Творчески",
           })}
           <div className="nt-flags">
-            {p.desktop&&!audit&&flag("save","Сохранить результат")}
-            {p.desktop&&!audit&&flag("history","История и диалог",!p.canRemember)}
+            {p.desktop&&!web&&!audit&&flag("save","Сохранить результат")}
+            {p.desktop&&!web&&!audit&&flag("history","История и диалог",!p.canRemember)}
             {(!p.desktop||spec.save)&&flag("backup", "Резервная копия", !spec.save)}
             {flag("web", "Поиск референсов в сети")}
             {(!p.desktop||!audit)&&flag("paid",p.desktop?"Платные сервисы для агента":"Разрешить платные сервисы",audit)}

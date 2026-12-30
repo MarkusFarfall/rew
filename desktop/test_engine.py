@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.21.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.22.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -45,7 +45,18 @@ with tempfile.TemporaryDirectory() as t:
                     if not r.get("pending"):return r["value"]
                     time.sleep(.2)
                 raise RuntimeError("web timeout")
+            npm_project=web("vite")
+            assert "vite" in npm_project["stack"] and "build" in npm_project["scripts"]
+            assert (Path(npm_project["root"])/"package-lock.json").is_file()
             project=web("new")
+            live=web("start",root=project["root"])
+            assert live.startswith("http://127.0.0.1:")
+            with urllib.request.urlopen(live+"/main.js",timeout=4) as response:
+                assert b"document" in response.read()
+            status=web("liveStatus",root=project["root"])
+            assert status["owned"] and status["url"]==live
+            assert web("liveStop",root=project["root"],expected=live)
+            assert not web("liveStatus",root=project["root"])["url"]
             rendered=web("preview",root=project["root"],width=390)
             assert rendered["report"]["ok"] and rendered["image"].startswith("iVBOR")
             starter=web("three")
@@ -126,7 +137,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.21.zip")
+                    agent=agent.with_name("mcp-agent-v12.22.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):

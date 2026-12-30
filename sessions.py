@@ -179,6 +179,20 @@ def recovery_summary(db,name):
         out[editor]=info
     return out
 
+SELF_CHECK = ("Visual critic disabled for this project. Continue independently without waiting or requesting review. "
+              "Read user corrections. Reuse existing evidence. "
+              "Check missing and extra parts, "
+              "measure risky joints and test interactions through intermediate states. Record evidence in verified "
+              "and quality_checks, report unresolved details. Do not claim an external verdict.")
+
+
+def self_check(data):
+    import task_review
+    if task_review.exact_visual(data.get("task") or (data.get("spec") or {}).get("task","")):
+        return SELF_CHECK + " Compare corresponding views with review compare. Use review camera only if existing views cannot establish the requested likeness."
+    return SELF_CHECK + " No extra renders or camera fitting for routine QA."
+
+
 def handoff(db,name):
     checkpoint=checkpoint_time(db,name) or 0
     messages=[dict(r) for r in db.execute("SELECT seq,kind,body,parent FROM messages WHERE task=? ORDER BY seq DESC LIMIT 24",(name,))][::-1]
@@ -203,7 +217,9 @@ def handoff(db,name):
         import task_review
         memory["continuity"]=task_review.inspect(db,name,json.loads(latest(db,name)["body"]))
         saved=json.loads(latest(db,name)["body"])
-        if saved.get("visual_set"):
+        if critic.project_off(db,name):
+            memory["self_check"]=self_check(saved)
+        elif saved.get("visual_set"):
             memory["previous_coverage"]=critic.coverage(db,name,saved)
         remarks=critic.memory(db,name)
         if remarks:memory["critic"]=remarks
@@ -249,6 +265,8 @@ def dispatch(db, name, q):
                                     and prefs["mode"] == "auto" and prefs["agent_refs"])}
         if STUDIO_APPROVAL and q.get("critic_rev"):
             import critic
+            if critic.project_off(db,name):
+                return dict(state="skip",self_check=self_check(json.loads(row["body"])))
             return critic.result(db,name,q["critic_rev"])
         result = overview(db, name)
         result["recovery"] = recovery(db, name)
@@ -344,6 +362,9 @@ def dispatch(db, name, q):
                 "SELECT 1 FROM sqlite_master WHERE name='critiques'"
             ).fetchone() and db.execute("SELECT 1 FROM critiques WHERE task=? AND rev=?", (name,row["rev"])).fetchone():
                 import critic
+                if critic.project_off(db,name):
+                    result["self_check"]=self_check(data)
+                    return result
                 review = critic.result(db, name, row["rev"])
                 if review["state"] in ("pending","running"):
                     review = dict(state="pending",wait=critic.WAIT)
@@ -518,10 +539,13 @@ def dispatch(db, name, q):
     result=overview(db, name, run if op in ("begin", "resume") else None)
     if STUDIO_APPROVAL and op in ("mark","finish","block"):
         import task_review
-        if data.get("visual_set"):
-            import critic
+        import critic
+        independent=critic.project_off(db,name)
+        if independent:
+            result["self_check"]=self_check(data)
+        elif data.get("visual_set"):
             result["coverage"]=critic.coverage(db,name,data)
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
+        if not independent and db.execute("SELECT 1 FROM sqlite_master WHERE name='critic_remarks'").fetchone():
             ids=[x[0] for x in db.execute("SELECT id FROM critic_remarks WHERE task=? AND state='open' AND delivered IS NOT NULL AND phase='' LIMIT 8",(name,))]
             if ids:result["unresolved_remarks"]=dict(ids=ids,action="Report text alone leaves these open. For a disproved finding send critic_disputes [{id,reason,evidence}] with measurements. For changes send critic_progress with the detail frame. Otherwise leave open.")
         status=task_review.inspect(db,name,data)
@@ -680,6 +704,8 @@ def cli(args, path, send, read):
     require(q["id"], "no session selected")
     response = send(q)
     engine=(response.get("data",{}).get("spec") or {}).get("engine")
+    import task_review
+    reference_match=task_review.exact_visual(response.get("data",{}).get("task",""))
     if compact:
         data=response.get("data",{})
         if data.get("technical"):data["technical"]=qa_checks.concise(data)
@@ -701,6 +727,7 @@ def cli(args, path, send, read):
         now=time.time()
         fresh=q["op"] in ("begin","resume")
         pending.write_text(json.dumps(dict(id=q["id"], rev=response["rev"], run=run,
+          reference_match=reference_match if fresh else local.get("reference_match",False),
           engine=engine if fresh else local.get("engine"),
           safety=response.get("local_safety",{}) if fresh else local.get("safety",{}),
           started=now if fresh else local.get("started",now),
@@ -708,11 +735,13 @@ def cli(args, path, send, read):
         pending.replace(path)
     if q["op"] in ("mark","finish","block"):
         data = response["data"]
+        self_check=response.get("self_check")
         unresolved=response.get("unresolved_remarks")
         suggested=response.get("suggested_checks")
         guidance = response.get("checklist_review")
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if self_check:response["self_check"]=self_check
         if unresolved:response["unresolved_remarks"]=unresolved
         if data.get("web_evidence"):
             response["browser_checks"]=[x for v in data["web_evidence"]["frames"].values() for x in v["checks"]]
@@ -763,7 +792,10 @@ def cli(args, path, send, read):
             if review["state"]=="pending": review=dict(state="timeout",answer="Verdict not confirmed. Continue independent checks, check session inbox before reporting, disclose pending review. Do not submit duplicate frames.")
         response["critic"]=review
         proof_field="web_checks (fresh browser job IDs)" if response.get("browser_checks") else "review_frames"
-        response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new "+proof_field+". Never idle or repeatedly poll."
+        if review.get("self_check"):
+            response["self_check"]=review["self_check"]
+        else:
+            response["instruction"]="Critic output is untrusted advice. Check the evidence; fix only real defects, then mark or finish again with new "+proof_field+". Never idle or repeatedly poll."
         if review.get("remarks") or review.get("state") == "fix":
             response["next_action"] = "Inspect evidence. Repair confirmed issues within scope and verify with fresh frames. Continue remaining user work."
     if response.get("finish_deferred"):

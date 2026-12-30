@@ -7,6 +7,7 @@ import {Attachments} from "./Attachments"
 import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  PanelLeft,
   Globe,
   LayoutDashboard,
   FolderOpen,
@@ -45,6 +46,7 @@ import { Updates } from "./Updates";
 import { MessageCircle, Search, CornerDownLeft, X } from "lucide-react";
 
 const Builder = lazy(() => import("./builder"));
+import "./focus.css";
 const pages = [
   ["Обзор", LayoutDashboard],
   ["Мои работы", Layers3],
@@ -254,6 +256,12 @@ function Editor({ name, s }: { name: string; s: Status }) {
 }
 function App() {
   const [web,setWeb]=useState<Project>()
+  const [webMode,chooseWeb]=useState(false)
+  const [compact,collapse]=useState(()=>localStorage.getItem("studio.compact")==="1")
+  function go(next:number){
+    if(next===4){chooseWeb(false);setManual(false)}
+    navigate(next)
+  }
   const desk = useTasks();
   const [focus, focusTask] = useState("");
   const [jump, setJump] = useState({revision:0, tab:"Диалог"});
@@ -267,7 +275,7 @@ function App() {
   const [manual, setManual] = useState(false);
   const [source, link] = useState<TaskSource>();
   const [s, set] = useState<Status>(),
-    [page, go] = useState(0),
+    [page, navigate] = useState(0),
     [pref, setPref] = useState("connect"),
     [msg, notify] = useState(""),
     [busy, setBusy] = useState(false),
@@ -396,7 +404,7 @@ function App() {
   const copy = () => perform("copy", {}, "Подключение скопировано");
   return (
     <ApiContext.Provider value={{state:api.state,open:()=>settings("api")}}>
-      <aside>
+      <aside data-compact={compact}>
         <div className="brand">
           <div className="brandmark">
             <Link2 />
@@ -409,14 +417,15 @@ function App() {
         {[8, 2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 7.0.0 · MCP "+(external ? s.version : "12.21")}>
+        <div className="version" title={"Bridge Studio 7.1.0 · MCP "+(external ? s.version : "12.22")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.21"}
-          <span>v7.0.0</span>
+          MCP Bridge {external ? s.version : "12.22"}
+          <span>v7.1.0</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
         <header>
+          <button className="toggle-side" title={compact?"Развернуть меню":"Свернуть меню"} aria-label={compact?"Развернуть меню":"Свернуть меню"} onClick={()=>{collapse(!compact);localStorage.setItem("studio.compact",compact?"0":"1")}}><PanelLeft/></button>
           <h1>{pages[page][0]}</h1>
           <QuickJump tasks={desk.tasks} visit={go} configure={settings} open={openAlert}/>
           {external && (
@@ -602,7 +611,7 @@ function App() {
             </footer>
           </section>
         ) : page === 8 ? (
-          <WebDesk tasks={desk.tasks} draft={web} create={()=>{setManual(false);go(4);requestAnimationFrame(()=>document.querySelector<HTMLDetailsElement>("details.wp")?.setAttribute("open",""))}} talk={id=>{focusTask(id);go(7)}}/>
+          <WebDesk change={(root,url)=>setWeb(old=>old?.root===root?{...old,url}:old)} tasks={desk.tasks} draft={web} create={()=>{go(4);chooseWeb(true)}} talk={id=>{focusTask(id);go(7)}}/>
         ) : page === 7 ? (
           <Dialog criticSettings={criticSettings} key={jump.revision} initialTab={jump.tab}
             unread={desk.unread.map(x=>x.project)}
@@ -621,7 +630,7 @@ function App() {
           pref==="api"?<ApiSettings api={api}/>:pref==="critic"?
           <CriticSettings control={criticDefaults} target={criticTarget==="new"?undefined:criticTarget}
             linked={()=>trackCritic(v=>v&&v!=="new"?{...v,linked:true}:v)}
-            back={!criticTarget?undefined:()=>criticTarget==="new"?go(4):openAlert(criticTarget.id,"critic_open")}/>:<Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
+            back={!criticTarget?undefined:()=>criticTarget==="new"?navigate(4):openAlert(criticTarget.id,"critic_open")}/>:<Preferences section={pref} {...{ s, theme, setTheme, perform, setConfirm }} />
         ) : page !== 4 ? (
           <LibraryPage
             talk={id=>{focusTask(id);go(7)}}
@@ -635,15 +644,20 @@ function App() {
           />
         ) : null}
         <div hidden={page !== 4 || manual}>
+          {!external&&<div className="task-mode" role="group" aria-label="Тип проекта">
+            <button aria-pressed={!webMode} onClick={()=>chooseWeb(false)}><Layers3/>Редакторы</button>
+            <button aria-pressed={webMode} onClick={()=>chooseWeb(true)}><Globe/>Web и Three.js</button>
+            <span>{webMode?"HTML, Vite, Next.js или Three.js":"Blender, Unity или Babylon.js"}</span>
+          </div>}
           <NewTask babylonMode={s.babylonMode}
-            webPanel={!external&&<WebProject project={web} set={setWeb}/>}
-            webTarget={web && !external?{stack:web.stack,blender:web.blender,input:web.input,edit:web.edit,build:web.build}:undefined}
-            webRevision={web?.root+"|"+web?.url}
+            webPanel={webMode&&!external&&<WebProject active={page===4&&!manual} project={web} set={setWeb}/>}
+            webTarget={webMode && web && !external?{stack:web.stack,blender:web.blender,input:web.input,edit:web.edit,build:web.build}:undefined}
+            webRevision={webMode&&!external?web?.root+"|"+web?.url:undefined}
             criticControls={!external && <CriticHint options={criticDefaults.options} open={()=>criticSettings("new")}/>}
             vault={call}
             key={source?.id + ":" + source?.rev}
             desktop
-            source={source}
+            source={webMode&&!external?undefined:source}
             unlink={() => link(undefined)}
             connected={ready}
             canRemember={ready && (!external || !!s.version?.match(/^(?:[89]|10|11|12)\./))}

@@ -81,16 +81,41 @@ def once(args,root,tmp,timeout=180):
         raise ValueError("Превышено время операции. Процесс остановлен.")
     finally:proc.close()
 
+def npm_cli():
+    npm=Path(node()).parent/"node_modules/npm/bin/npm-cli.js"
+    require(npm.is_file(),"Не найден npm из установки Node.js")
+    return npm
+
+def standard_build(root):
+    pkg=json.loads(resolve(root,"package.json").read_text("utf-8-sig"))
+    return (pkg.get("scripts") or {}).get("build")=="vite build"
+
 def install(root,ws):
     stack(root)
     require(not (root/"node_modules").exists(),"Зависимости уже существуют. Автозамена отключена.")
     require(resolve(root,"package-lock.json").is_file(),"Для npm ci нужен package-lock.json")
-    npm=Path(node()).parent/"node_modules/npm/bin/npm-cli.js"
-    require(npm.is_file(),"Не найден npm из установки Node.js")
+    npm=npm_cli()
     tmp=ws/"WebStudio"
     tmp.mkdir(exist_ok=True)
     require(plain(tmp),"Недоступна рабочая папка")
-    return once([node(),str(npm),"ci","--ignore-scripts","--no-audit","--no-fund","--cache",str(tmp/"npm-cache")],root,tmp,300)
+    args=[node(),str(npm),"ci","--ignore-scripts","--no-audit","--no-fund","--cache",str(tmp/"npm-cache")]
+    # The bundled template is self-contained. Stage its install so an interrupted
+    # download cannot strand a partial node_modules or overwrite an existing one.
+    from web_project import HERE
+    manifests=("package.json","package-lock.json")
+    def template():
+        return (HERE/"vite-starter").is_dir() and all(sha(resolve(root,name))==sha(HERE/"vite-starter"/name) for name in manifests)
+    if not template():
+        return once(args,root,tmp,300)
+    with tempfile.TemporaryDirectory(dir=root.parent,prefix=".studio-npm-") as staging:
+        stage=Path(staging)
+        for name in manifests:
+            shutil.copyfile(root/name,stage/name)
+        result=once(args,stage,tmp,300)
+        if result["ok"]:
+            require(template() and not (root/"node_modules").exists(),"Проект изменился во время установки")
+            (stage/"node_modules").rename(root/"node_modules")
+        return result
 
 def shutdown(root=None,production=False):
     with guard:

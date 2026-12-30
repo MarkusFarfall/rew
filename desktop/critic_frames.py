@@ -139,17 +139,37 @@ def board(db, task, limit=LIMIT):
     return _newest(rows, limit)
 
 
+def dialog_images(db, task, since=0):
+    """Newest message first. The same bounded history feeds selection and discovery."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='messages'").fetchone():
+        return
+    for body, created in db.execute(
+        "SELECT body,created FROM messages WHERE task=? AND kind NOT IN ('reply','progress','image') "
+        "AND created>? ORDER BY seq DESC LIMIT 20", (task, since)
+    ):
+        for match in FILE_TAG_RE.finditer(body or ""):
+            yield created, match.group(1).split(",")
+
+
+def latest_photo(db, exch, task, since):
+    for created, files in dialog_images(db, task, since):
+        for raw in files:
+            name = valid(exch, raw)
+            if name and not db.execute(
+                "SELECT 1 FROM critic_frames WHERE task=? AND name=? AND role='reference' AND excluded=1",
+                (task, name)
+            ).fetchone():
+                return created
+    return 0
+
+
 def references(db, exch, task, data, limit=REFERENCES):
     """User references: files of the task spec, dialog attachments and manual additions."""
     spec = data.get("spec") if isinstance(data.get("spec"), dict) else {}
     named = [path for field in ("files", "refs") if isinstance(spec.get(field),list) for path in spec[field]]
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='messages'").fetchone():
-        for (body,) in db.execute(
-            "SELECT body FROM messages WHERE task=? AND kind NOT IN ('reply','progress','image') ORDER BY seq DESC LIMIT 20",
-            (task,),
-        ).fetchall():
-            for match in FILE_TAG_RE.finditer(body or ""):
-                named.extend(match.group(1).split(","))
+    # Registration timestamps decide which originals survive the sheet limit.
+    for _, files in reversed(list(dialog_images(db, task))):
+        named.extend(files)
     register(db, exch, task, named, "reference")
     rows = db.execute(
         "SELECT rowid,* FROM critic_frames WHERE task=? AND role='reference' AND excluded=0", (task,)

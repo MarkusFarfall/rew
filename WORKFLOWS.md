@@ -57,3 +57,36 @@ Commands below follow python mcp.py. Full project inspection includes the curren
 - blender proof ./qa "Camera" "Side" --wait 45 prepares an exchange snapshot and renders in a separate process. Default 1-2 cameras in Workbench. For material inspection use --shading. --overview allows up to 24 preview cameras for broad checks. --final restores scene quality only for requested output. Use one output sheet per four frames, no extra package on the agent side. Use --originals for full copies and --submit @progress.json only for authorized review. Set verified to facts already established, check the printed local sheet paths yourself. Intermediate marks return immediately. Capture the job ID before waiting.
 - blender proof ./qa --job job-0123456789abcdef --wait 0 collects available frames without launching Blender. The wait option (0–120 seconds) limits polling, not transfers. Incomplete jobs never submit. If interrupted check blender jobs ID and the log, resume only by ID. An attempted job ID in handoff.memory.recovery is not proof of a completed snapshot. Never replay edits just because a tool call timed out.
 - review submit @progress.json renders/a.jpg renders/b.jpg verifies and deduplicates 1–24 explicit names and sends a session mark. Only include images authorized for review. Use review submit @progress.json --job ID for a specific completed render. Never choose unrelated recent images. Studio decides whether to run its critic. A timeout is not approval.
+
+## Local replica check
+
+Use authorized local originals of the current variant. No critic key is needed. With Pillow installed run
+```sh
+python mcp.py review compare ref.jpg front.png check.png @regions.json
+```
+Omit the last argument for an overview. The optional file matches up to four features. Coordinates are fractions from the displayed top left after EXIF orientation. Each pair gives reference and render bounds in that order.
+```json
+{"regions":{"button":[[0.18,0.18,0.34,0.34],[0.2,0.1,0.4,0.3]]},"anchors":[[0.1,0.1,0.9,0.9],[0,0,1,1]]}
+```
+Use anchors only for corresponding views. Draw the boxes around the same parent part. In this example the button center is 10 percent of the parent width farther right on the render. Width, height and vertical position match within the supplied annotations. These values depend on your boxes. They cannot establish real dimensions. Open the PNG and inspect details before reporting a result.
+
+For registered masks, run `python mcp.py review overlay ref-mask.png render-mask.png delta.png`. Red is missing, cyan is extra. Copy the returned regions field into regions.json as the only top-level field to inspect the densest differences on the original, identically framed images. Check for camera or mask errors before changing geometry. Neither command uploads images or requests a critic verdict. Preserve earlier files by choosing a new output name for each iteration.
+
+## Blender camera match
+
+Use this only when existing views cannot answer a shape question. The agent supplies landmarks. No image upload, critic service, object recognition or Blender change is needed for the fit. Use the same variant, pose and animation frame throughout. Read evaluated world positions from the scene. Mesh origins can be far from the feature. Use actual corners, centers of screw slots, etc. Pick 6–64 reliable landmarks spread across the frame and in depth. Reserve disputed features for independent checks.
+
+Save points.json in the agent workspace. Each entry contains world XYZ in Blender units, then photo XY in displayed pixels from top left after orientation. This synthetic example uses a centered perspective view, square pixels and a known focal length in pixels.
+
+```json
+{"size":[800,800],"focal_px":600,"points":{
+  "frontTL":[[-1,1,1],[250,250]],"frontTR":[[1,1,1],[550,250]],
+  "frontBL":[[-1,-1,1],[250,550]],"frontBR":[[1,-1,1],[550,550]],
+  "rearTL":[[-1,1,-1],[300,300]],"rearBR":[[1,-1,-1],[500,500]]
+},"check":{"center":[[0,0,0],[400,400]]}}
+```
+
+1. Run `python mcp.py review camera @points.json` locally with NumPy. Omit focal_px to estimate it. Never enter lens millimeters here. Check rms_px, each projected position and delta (projected minus observed, right and down positive). The check points do not affect camera placement. Small residuals do not establish true distance, scale or lens, especially for nearly flat objects. Avoid distorted, off-center cropped and orthographic images.
+2. A warning blocks the matched preview if RMS exceeds 2% of the larger landmark span, any fitted error exceeds 4%, or the lens reaches a search limit. Inspect correspondences and depth before retrying. Use a named camera instead if the fit is ambiguous or NumPy is unavailable.
+3. With snapshot and preview permission run `python mcp.py blender proof ./view --match @points.json --wait 90 --originals`. Only camera parameters go into the background job. No landmarks or reference image are sent by this option. Use --shading for textures. No named camera, --overview or --final with --match. Resume a pending job using --job ID alone. The temporary camera exists only during the render, not in the saved snapshot.
+4. Inspect the returned original with review compare. The preview is limited to 960 pixels on the long side. Compare normalized positions or scale coordinates back to the input photo. Recheck discrepant features from another direction before changing geometry. Record unresolved observations in quality_checks.

@@ -16,6 +16,7 @@ async function check(browser) {
       requests.push(url.pathname);
       return route.abort();
     }
+    if(url.origin==="http://127.0.0.1:49123")return route.fulfill({contentType:"text/html",body:'<button onclick="this.textContent=42">Demo</button>'})
     const root = {"studio.test":"desktop/web", "web.test":"dist"}[url.hostname];
     if (!root || url.protocol !== "http:") return route.abort();
     return route.fulfill({path:path.resolve(root, url.pathname.slice(1) || "index.html")});
@@ -35,6 +36,10 @@ async function check(browser) {
         case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
         case "web":
           if(q.op==="grants")return window.deskTest?[{root:"D:/PRIVATE_WEB_TEST/project",edit:true,id:"web1",url:""}]:[]
+          if(["liveStatus","start","liveStop"].includes(q.op))return {key:q.op}
+          if(q.op==="poll"&&q.key==="start"){window.liveDemo=true;return {value:"http://127.0.0.1:49123"}}
+          if(q.op==="poll"&&q.key==="liveStop"){window.liveDemo=false;return {value:true}}
+          if(q.op==="poll"&&q.key==="liveStatus")return {value:{kind:"static",owned:!!window.liveDemo,url:window.liveDemo?"http://127.0.0.1:49123":""}}
           if(q.op==="timeline"||q.op==="undo"||q.op==="snapshot"||q.op==="preview")return {key:q.op}
           if(q.op==="poll"&&q.key==="timeline")return {value:[{id:"screen1",ts:1770000000,kind:"check",shot:true,viewport:[1440,900],state:"done",ok:true,files:[]},{id:"fix1",ts:1770000000,kind:"apply",files:["src/main.js"],state:"done"}]}
           if(q.op==="poll"&&q.key==="undo"){window.undone=true;return {value:{restored:true}}}
@@ -90,7 +95,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.0.0",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.1.0",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -124,8 +129,17 @@ async function check(browser) {
   await page.evaluate(()=>{ window.boundAgain=true; });
   await detached.waitFor({state:"detached"});
   await nav("Новая задача");
+  await text.fill("Создай стол в Blender")
+  const commit=page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true})
+  await commit.click()
+  await page.waitForFunction(()=>window.taskSpec&&!window.taskSpec.webProject)
+  await click("Web и Three.js",page.locator(".task-mode"))
+  assert.equal(await text.inputValue(),"")
+  await text.fill("Создай сайт")
+  assert(await commit.isDisabled())
+  await text.press("Control+Enter")
+  assert(!await page.evaluate(()=>window.taskSpec.webProject))
   const wp=page.locator(".wp")
-  await wp.locator(":scope > summary").click()
   await click("Новый HTML",wp)
   await wp.getByText("D:/PRIVATE_WEB_TEST/project").waitFor()
   await wp.getByLabel(/Создать или доработать модели/).check()
@@ -133,11 +147,19 @@ async function check(browser) {
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
   await page.waitForFunction(()=>window.taskSpec?.webProject?.blender)
   const webText=await page.evaluate(()=>window.copied)
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.21.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.22.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
   await nav("Web-проекты")
+  await page.locator(".wd-stats").waitFor()
+  await click("Запустить сервер",page.locator(".wl"))
+  const liveFrame=page.frameLocator('iframe[title="Живой сайт"]')
+  await liveFrame.getByText("Demo").click()
+  await liveFrame.getByText("42").waitFor()
+  await click("Развернуть сайт",page.locator(".wl"))
+  await click("Свернуть сайт",page.locator(".wl"))
+  await click("Остановить сервер",page.locator(".wl"))
   await page.locator(".wd-stats").waitFor()
   await click("Сравнить с другим кадром")
   assert.equal(await page.locator(".wd-pane .wd-gallery img").count(),1)
@@ -163,9 +185,18 @@ async function check(browser) {
   await click("Откатить")
   await page.waitForFunction(()=>window.undone)
   await page.evaluate(()=>window.deskTest=false)
+  await nav("Диалог")
   await nav("Новая задача")
+  assert.equal(await text.inputValue(),"Создай стол в Blender")
+  await page.getByLabel("Редакторы",{exact:true}).selectOption("blender")
+  await commit.click()
+  await page.waitForFunction(()=>window.taskSpec.engine==="blender"&&!window.taskSpec.webProject)
+  assert(await page.evaluate(()=>window.copied.includes("Создай стол")&&!window.copied.includes("MCP-WEB-V1")&&!window.copied.includes("web overview")))
+  await page.getByLabel("Редакторы",{exact:true}).selectOption("auto")
+  await click("Web и Three.js",page.locator(".task-mode"))
+  assert.equal(await text.inputValue(),"Сделай сайт с моделью из Blender")
   await click("Отсоединить",wp)
-  await wp.locator(":scope > summary").click()
+  await click("Редакторы",page.locator(".task-mode"))
   await text.fill("")
   const defaults = page.locator(".review-defaults");
   const hint=page.locator(".rd-hint");
@@ -379,6 +410,15 @@ async function check(browser) {
   await click("ИИ-задание");
   await page.keyboard.press("Escape");
   await dp.waitFor({state:"detached"});
+  assert(!await page.locator(".dm-tabs").isVisible())
+  await click("Команды",page.locator(".dm-actions"))
+  await page.getByLabel("Отправлять по Enter").check()
+  await page.keyboard.press("Escape")
+  const conversation=page.getByLabel("Сообщение агенту")
+  await conversation.fill("первая")
+  await conversation.press("Shift+Enter")
+  assert.equal(await conversation.inputValue(),"первая\n")
+  await click("Сведения о задаче")
   await page.getByText("Пауза · проверьте состояние агента",{exact:true}).waitFor();
   await page.getByText("2/5 Стол").waitFor();
   await page.getByText(/Возражение агента · #7/).click();
@@ -462,6 +502,7 @@ async function check(browser) {
   await click("Повторить оставшиеся · 16 · платно");
   assert.equal(await page.evaluate(()=>window.retryRequest?.retry),123);
   await click("Диалог",page.locator(".dm-tabs"));
+  if(!await page.locator(".dm-tabs").isVisible())await click("Сведения о задаче")
   await click("Сверить пункты");
   await page.getByText("r2 · Проверить окно",{exact:true}).waitFor();
   await click("Диалог",page.locator(".dm-tabs"));
