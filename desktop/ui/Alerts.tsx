@@ -9,6 +9,7 @@ import { call } from "./api";
 import type { useTasks } from "./Desk";
 
 export type Feed = {
+  detached?: string[];
   renders?: {id:string;state:string;done:number;total:number;camera:string}[];
   error: string;
   sound?:string;

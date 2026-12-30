@@ -26,7 +26,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   tools [filter] [--refresh]     list blender.* and unity.* tools
   describe <tool>                description and input schema
   call <tool> ['{json}' | @file.json | -]
-  session begin ID @spec.json | resume ID | status | mark/finish/block @progress.json | off
+  session begin ID @spec.json | resume ID | status | mark/finish/block @progress.json | off --detach
   work projects | save ID REV @file | load ID [REV] | history ID
   work submit ID editor.tool @args | jobs | result ID | wait ID
   doctor | checkpoint ID --backend blender | views ID --backend blender
@@ -38,7 +38,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   unity push @files.json | unity guard Assets/Path.unity
   file folder | file list | file view NAME  inspect shared files
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.19, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.20, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -112,6 +112,23 @@ def update_state(path: Path, key: str, value):
             Path(f.name).unlink(missing_ok=True)
 
 
+def conflict_hint(code):
+    hints={
+        "run_changed":"Another run took over or the session is unknown. Stop edits. Do not take over automatically.",
+        "session_closed":"The session is closed. Check session status.",
+        "journal_busy":"Studio history is busy. Keep this run and inspect session status before retrying.",
+        "journal_full":"No space for Studio history. Free space on the workspace drive.",
+        "journal_readonly":"Studio history is read-only. Check workspace permissions.",
+        "journal_conflict":"History record conflict. Keep this session. Restart updated Studio to repair history.",
+        "journal_storage":"Studio history unavailable. Check workspace disk and permissions.",
+        "journal_internal":"Studio history handler failed. Report the error and keep the session.",
+        "binding_changed":"Editor binding changed. Check Studio diagnostics.",
+        "binding_guard":"Editor access guard refused this operation. Check the editor binding and target.",
+        "editor_busy":"Editor busy. Inspect job status before continuing."
+    }
+    if isinstance(code,str) and code in hints:return hints[code]+" Command not forwarded."
+    return "Check session status and Studio diagnostics. Do not detach or replay uncertain edits."
+
 class BridgeError(RuntimeError):
     def __init__(self, message: str, status: int = 0):
         super().__init__(message)
@@ -169,6 +186,12 @@ def http_get(url: str, token: str, extra: dict | None = None, timeout: int = 200
         hint = {401: " (wrong token: paste the current MCP-CONNECT line)",
                 524: " (tunnel timeout: split the work into smaller steps)",
                 530: " (tunnel is gone: restart the bridge and paste the new line)"}.get(exc.code, "")
+        if exc.code==409:
+            try:
+                problem=json.loads(exc.read(2048)).get("code")
+            except (AttributeError,ValueError,OSError,http.client.HTTPException):
+                problem=None
+            hint=" · "+conflict_hint(problem)
         exc.close()
         raise BridgeError(f"HTTP {exc.code}{hint}", exc.code) from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
@@ -245,7 +268,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.19"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.20"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -463,6 +486,12 @@ def connect(args: list[str], backend: str = "") -> None:
     if not url or not token:
         sys.exit("Could not find both an address and a token in that text.")
     verify_connection(url, token)
+    binding=load_json(RUN_PATH,{})
+    if binding.get("run") and (url,token)!=(old_url,old_token):
+        waiting=RUN_PATH.with_suffix(".pending")
+        waiting.write_text(json.dumps(dict(needs_resume=True,id=binding.get("id"))),encoding="utf8")
+        waiting.replace(RUN_PATH)
+        print("Connection changed. Resume your task ID before editor commands.",file=sys.stderr)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=HERE,
                                      prefix=".env-", delete=False) as pending:
         pending.write(f"BRIDGE_BASE_URL={url}\nBRIDGE_TOKEN={token}\n")
@@ -471,7 +500,7 @@ def connect(args: list[str], backend: str = "") -> None:
         os.replace(pending.name, ENV_PATH)
     finally:
         Path(pending.name).unlink(missing_ok=True)
-    for path in (SESSIONS_PATH, CACHE_PATH, RUN_PATH):
+    for path in (SESSIONS_PATH, CACHE_PATH):
         path.unlink(missing_ok=True)
     print("Saved verified connection to .env")
     show_catalog(url, token, backend)
@@ -596,7 +625,14 @@ def attach_references(progress, allowed, upload):
 
 
 def run(cmd: str, args: list[str]) -> None:
+    binding=load_json(RUN_PATH,{})
+    if cmd!="connect" and (binding.get("needs_resume") or (RUN_PATH.exists() and not binding.get("run"))) and not (
+            cmd=="session" and args and args[0] in ("begin","resume","off")) and cmd not in ("skills","skill","stage","check-skills"):
+        raise BridgeError("Session needs recovery. Use session resume TASK_ID --brief before editing. Do not detach.")
     scope = option(args, "--backend") if cmd not in ("skills","skill","check-skills","skill-ref") else ""
+    if not scope and binding.get("run") and cmd in ("doctor","status","tools","project","session"):
+        preferred=binding.get("engine") or (binding.get("safety") or {}).get("engine")
+        if preferred in ("blender","unity"):scope=preferred
     if scope and scope not in SUPPORTED:
         raise BridgeError("Expected --backend blender|unity|babylon")
     if cmd=="review" and args[:1]==["overlay"]:

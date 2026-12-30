@@ -551,6 +551,8 @@ def delete_project(project_id):
                 (project_id,),
             )
         if "receipts" in tables and "runs" in tables:
+            if "studio_events" in tables:
+                db.execute("DELETE FROM studio_events WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",(project_id,))
             if "technical_receipts" in tables:
                 db.execute("DELETE FROM technical_receipts WHERE receipt IN (SELECT id FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?))",(project_id,))
             db.execute("DELETE FROM receipts WHERE run IN (SELECT id FROM runs WHERE task=?)", (project_id,))
@@ -768,7 +770,7 @@ def command(q):
             state.update(editors={}, checking=False, address="")
         return dict(
             **state,
-            monitor=dict(alerts.status(),renders=render_jobs.recent(b.EXCHANGE,overview=True)),
+            monitor=dict(alerts.status(),detached=trace_feed.detached() if active() else [],renders=render_jobs.recent(b.EXCHANGE,overview=True)),
             babylonMode=cfg.get("babylon_mode","off") if active() else "off",
             active=active(),
             legacy=legacy,

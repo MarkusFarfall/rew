@@ -21,6 +21,18 @@ CREATE TABLE IF NOT EXISTS receipts (
  id INTEGER PRIMARY KEY, run TEXT NOT NULL, tool TEXT NOT NULL,
  started INTEGER NOT NULL, status TEXT NOT NULL, ended INTEGER);
 CREATE INDEX IF NOT EXISTS by_run ON receipts(run,id);
+CREATE TABLE IF NOT EXISTS studio_events(receipt INTEGER PRIMARY KEY,editor TEXT,kind TEXT,outcome TEXT,filename TEXT);
+CREATE TRIGGER IF NOT EXISTS cleanup_studio_events AFTER DELETE ON receipts
+BEGIN
+    DELETE FROM studio_events WHERE receipt=OLD.id;
+END;
+-- Older builds reused receipt numbers after deletion. Do not attribute stale
+-- backups to another editor, scene queries or the bridge's read-only QA probes.
+DELETE FROM studio_events WHERE NOT EXISTS (
+    SELECT 1 FROM receipts r WHERE r.id=studio_events.receipt
+      AND substr(r.tool,1,length(editor)+1)=editor||'.'
+      AND (editor!='blender' OR r.tool='blender.execute_blender_code')
+) OR receipt IN (SELECT receipt FROM technical_receipts);
 CREATE TABLE IF NOT EXISTS review_tips(
  task TEXT NOT NULL, kind TEXT NOT NULL, run TEXT NOT NULL, anchor INTEGER NOT NULL,
  PRIMARY KEY(task,kind));
@@ -536,7 +548,6 @@ def record(journal, run, backend, body):
             if isinstance(args,dict):
                 kind="snapshot" if "STUDIO_RECOVERY" in str(args.get("code","")) else safety.mutation(backend,params)
                 if kind:
-                    db.execute("CREATE TABLE IF NOT EXISTS studio_events(receipt INTEGER PRIMARY KEY,editor TEXT,kind TEXT,outcome TEXT,filename TEXT)")
                     db.execute("INSERT INTO studio_events VALUES(?,?,?,'','')",(receipt,backend,kind))
         if backend=="babylon" and (tool not in {"get_active_scene","get_console_logs","get_scene_hierarchy","get_node","get_mesh_bounding_info"}):
             args=msg.get("params",{}).get("arguments") or {}
@@ -634,15 +645,18 @@ def cli(args, path, send, read):
             q = dict(op="summary", id=local.get("id"))
         case ["mark" | "finish" | "block" as op, source]:
             q = dict(op=op, **local, data=read(source), update=secrets.token_hex(12))
-        case ["off"]:
+        case ["off"] if local.get("run") or local.get("needs_resume"):
+            raise ValueError("Session kept. Use session handoff --brief to inspect it. Only for an intentional switch to standalone work: session off --detach")
+        case ["off"] | ["off","--detach"]:
             path.unlink(missing_ok=True)
             return
         case _:
             raise ValueError(
-                "session begin ID @spec.json | resume ID | status | mark/finish/block @progress.json | off"
+                "session begin ID @spec.json | resume ID | status | mark/finish/block @progress.json | off --detach"
             )
     require(q["id"], "no session selected")
     response = send(q)
+    engine=(response.get("data",{}).get("spec") or {}).get("engine")
     if compact:
         data=response.get("data",{})
         if data.get("technical"):data["technical"]=qa_checks.concise(data)
@@ -664,6 +678,7 @@ def cli(args, path, send, read):
         now=time.time()
         fresh=q["op"] in ("begin","resume")
         pending.write_text(json.dumps(dict(id=q["id"], rev=response["rev"], run=run,
+          engine=engine if fresh else local.get("engine"),
           safety=response.get("local_safety",{}) if fresh else local.get("safety",{}),
           started=now if fresh else local.get("started",now),
           marked=now if fresh or q["op"]=="mark" else local.get("marked",now))))

@@ -25,6 +25,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -36,7 +37,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-BRIDGE_VERSION = "12.19"
+BRIDGE_VERSION = "12.20"
 EXCHANGE = Path(__file__).resolve().parent / "exchange"
 HERE = Path(__file__).resolve().parent
 LOGS_DIR = HERE / "logs"
@@ -622,10 +623,10 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             guard = coordination.lock(backend,sp.port or 80)
             call = body and method == "POST" and json.loads(body).get("method") == "tools/call"
             if call and not guard.acquire(timeout=90):
-                return self._json(409,{"error":"Editor busy. Inspect job status."})
+                return self._json(409,{"code":"editor_busy","error":"Editor busy. Inspect job status."})
             try:
                 if active() != (sp,target):
-                    return self._json(409,{"error":"Studio binding changed. Reconnect."})
+                    return self._json(409,{"code":"binding_changed","error":"Studio binding changed. Reconnect."})
                 if sp != urlsplit(default):
                     headers = {k:v for k,v in headers.items() if k.lower() in
                                ("mcp-session-id","accept","content-type","mcp-protocol-version")}
@@ -637,7 +638,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 if call:
                     guard.release()
         except ValueError as exc:
-            return self._json(409,{"error":str(exc)})
+            return self._json(409,{"code":"run_changed" if "Unknown run" in str(exc) else "binding_guard","error":str(exc)})
         except Exception:
             return self._json(503,{"error":"Check Studio binding and editor connection"})
 
@@ -649,8 +650,19 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         if run and body:
             try:
                 receipt=sessions.record(self.server.journal,run,backend,original or body)
+            except ValueError as exc:
+                code="session_closed" if str(exc)=="closed session" else "run_changed"
+                return self._json(409,{"code":code,"error":"Session changed. Command not forwarded."})
+            except sqlite3.IntegrityError:
+                return self._json(409,{"code":"journal_conflict","error":"History conflict. Command not forwarded."})
+            except sqlite3.Error as exc:
+                key=getattr(exc,"sqlite_errorname","")
+                code=("journal_busy" if key.startswith(("SQLITE_BUSY","SQLITE_LOCKED")) else
+                      "journal_full" if key=="SQLITE_FULL" else
+                      "journal_readonly" if key.startswith("SQLITE_READONLY") else "journal_storage")
+                return self._json(409,{"code":code,"error":"Cannot record operation. Command not forwarded."})
             except Exception:
-                return self._json(409,{"error":"Session inactive or storage unavailable; inspect before retrying"})
+                return self._json(409,{"code":"journal_internal","error":"Studio could not prepare the operation. Command not forwarded."})
         observer = getattr(self, "observer", None)
         trace = observer.begin(self, backend, body) if observer else None
         cause = ""

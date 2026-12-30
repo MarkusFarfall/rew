@@ -7,6 +7,9 @@ import mcp
 LOCK = threading.Lock()
 LIMIT = 16384
 ROWS = OrderedDict()
+# Only timestamps per editor. Never send run identifiers to the UI.
+LINKED = {}
+OUTSIDE = {}
 KEY = re.compile(
     r"(?i)password|passwd|secret|authorization|cookie|api[ _-]?key|token|credential|private[ _-]?key"
 )
@@ -73,6 +76,7 @@ def begin(handler, editor, body):
         publish(
             uid=uid,
             editor=editor,
+            linked=bool(handler.headers.get("X-Bridge-Run")) if method=="tools/call" else None,
             tool=clean(tool, token)[:150],
             at=int(time.time() * 1000),
             action=clean(str(args.get("action", "")), token)[:80]
@@ -123,6 +127,14 @@ def accept(raw):
             uid = row["uid"]
             if "tool" in row:
                 ROWS[uid] = row
+                editor = row.get("editor")
+                if editor in ("blender","unity") and isinstance(row.get("linked"),bool):
+                    now = time.monotonic()
+                    if row["linked"]:
+                        LINKED[editor] = now
+                        OUTSIDE.pop(editor,None)
+                    elif editor in LINKED and now-LINKED[editor] <= 1800:
+                        OUTSIDE[editor] = now
                 while len(ROWS) > 150:
                     ROWS.popitem(last=False)
             elif uid in ROWS:
@@ -131,10 +143,18 @@ def accept(raw):
         pass
 
 
+def detached():
+    with LOCK:
+        now = time.monotonic()
+        return [e.title() for e,at in OUTSIDE.items() if now-at < 90]
+
+
 def query(q):
     with LOCK:
         if q.get("clear"):
             ROWS.clear()
+            LINKED.clear()
+            OUTSIDE.clear()
         if q.get("uid"):
             return dict(ROWS.get(q["uid"], {}))
         return [

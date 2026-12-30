@@ -30,7 +30,7 @@ async function check(browser) {
           active:true,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
-          monitor:{events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
+          monitor:{detached:window.boundAgain?[]:['Blender'],events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
         };
         case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
         case "pick_babylon":return "D:/Пример/project.bjseditor";
@@ -109,6 +109,10 @@ async function check(browser) {
   const nav = name => click(name,page.locator("aside"));
   const text = page.getByLabel("Задача",{exact:true});
   await page.goto("http://studio.test/");
+  const detached = page.getByText("Blender · Запросы вне истории",{exact:true});
+  await detached.waitFor();
+  await page.evaluate(()=>{ window.boundAgain=true; });
+  await detached.waitFor({state:"detached"});
   await nav("Новая задача");
   const defaults = page.locator(".review-defaults");
   const hint=page.locator(".rd-hint");

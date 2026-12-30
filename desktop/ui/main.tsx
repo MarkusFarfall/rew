@@ -404,10 +404,10 @@ function App() {
         {[2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 6.9.1 · MCP "+(external ? s.version : "12.19")}>
+        <div className="version" title={"Bridge Studio 6.9.2 · MCP "+(external ? s.version : "12.20")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.19"}
-          <span>v6.9.1</span>
+          MCP Bridge {external ? s.version : "12.20"}
+          <span>v6.9.2</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -452,6 +452,9 @@ function App() {
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
         </nav>}
         <Updates running={!!s.active || !!s.legacy} settings={page===6 && pref==="updates"} />
+        {!!s.monitor?.detached?.length && <div className="agent-line attention" role="status">
+          <span><strong>{s.monitor.detached.join(", ")} · Запросы вне истории</strong> Если агент продолжает прежнюю работу, попросите его восстановить сессию перед правками.</span>
+        </div>}
         {page===6 ? <div className="alert-view" hidden={pref!=="alerts"}><Alerts model={desk} feed={s.monitor} open={openAlert}/></div> :
           page!==7 && <AgentStatus compact={page!==0} feed={s.monitor} open={openAlert} settings={()=>settings("alerts")}/>}
         {s.storageError && <p className="warn">{s.storageError} <button onClick={()=>settings("app")}>Хранение</button></p>}
