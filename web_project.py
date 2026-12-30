@@ -237,6 +237,7 @@ def registry(workspace):
         db.execute("CREATE TABLE IF NOT EXISTS workers(task TEXT,id TEXT,root TEXT,pid INTEGER,kind TEXT,PRIMARY KEY(task,id))")
         db.execute("CREATE TABLE IF NOT EXISTS binding(task TEXT PRIMARY KEY,root TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS model_links(task TEXT,path TEXT,blend TEXT,src TEXT,asset TEXT,PRIMARY KEY(task,path))")
+        db.execute("CREATE TABLE IF NOT EXISTS server_queue(task TEXT,id TEXT,run TEXT,verb TEXT,PRIMARY KEY(task,id))")
         yield db
 
 
@@ -244,6 +245,13 @@ def grant(workspace,task,options,spec):
     require(spec.get("history") and spec.get("mode")!="audit","Для Web включите историю. Для просмотра выберите доступ «Чтение».")
     root=project(options["root"],workspace)
     cfg=dict(root=str(root),url=address(options.get("url","")),edit=options.get("edit") is True and spec.get("save") is True,input=options.get("input") is True,build=options.get("build") is True and spec.get("save") is True)
+    if options.get("environment") is True:
+        require(cfg["edit"] and cfg["build"] and (spec.get("webProject") or {}).get("environment") is True,
+                "Environment access requires an explicit desktop grant")
+        cfg["environment"]=True
+        if options.get("commands") is True:
+            require(spec["webProject"].get("commands") is True,"Confirm project commands in Studio")
+            cfg["commands"]=True
     cfg["server"]=server_identity(cfg["url"])
     if (spec.get("webProject") or {}).get("blender"):cfg["blender"]=True
     with LOCK,registry(workspace) as db:
@@ -413,11 +421,12 @@ def desktop(workspace,q):
         with LOCK,registry(workspace) as db:
             db.execute("DELETE FROM grants WHERE task=?",(identifier(q["id"]),))
         return True
-    if op in ("new","three","vite"):
+    if op in ("new","three","vite","empty"):
         root=workspace/"Projects"/("Web-"+secrets.token_hex(5))
         root.parent.mkdir(exist_ok=True)
         require(plain(root.parent),"Projects недоступна")
         root.mkdir()
+        if op=="empty":return dict(root=str(root),**inventory(root))
         if op=="three":
             return starter(root)
         if op=="vite":
@@ -597,6 +606,7 @@ def dispatch(path,q):
     with registry(workspace) as db:
         db.execute("BEGIN IMMEDIATE")
         recover_jobs(db,workspace,root)
+    import web_environment as env
     if action=="overview":
         with registry(workspace) as db:
             jobs=[dict(r) for r in db.execute("SELECT id,state,ts FROM webjobs WHERE task=? ORDER BY ts DESC LIMIT 8",(task,))]
@@ -608,7 +618,7 @@ def dispatch(path,q):
                    adapter="studio-scene.mjs" in paths,server="external" if cfg["url"] else "static",
                    last_edit=next((r for r in recent if r["kind"] in ("apply","restore")),None),
                    last_check=next((r for r in recent if r["kind"]=="check"),None))
-        return dict(project=root.name,blender=bool(cfg.get('blender')),audit=audit,exports=linked_exports(workspace,task,root),edit=cfg["edit"],input=cfg["input"],build=cfg["build"],jobs=jobs,**info)
+        return dict(project=root.name,environment=env.authorized(cfg),commands=env.authorized(cfg) and cfg.get("commands") is True,tooling=env.inspect(root) if env.authorized(cfg) else None,blender=bool(cfg.get('blender')),audit=audit,exports=linked_exports(workspace,task,root),edit=cfg["edit"],input=cfg["input"],build=cfg["build"],jobs=jobs,**info)
     if action=="history":
         with registry(workspace) as db:
             return [dict(id=r["id"],state=r["state"],ts=r["ts"],result=json.loads(r["answer"])) for r in db.execute("SELECT * FROM webjobs WHERE task=? ORDER BY ts DESC LIMIT 8",(task,))]
@@ -643,7 +653,7 @@ def dispatch(path,q):
         if job:
             require(action=="status" or fingerprint==job["hash"],"Job ID already used for different contents")
             state=job["state"]
-            if state=="running" and time.time()-job["ts"]>240:
+            if state=="running" and time.time()-job["ts"]>1000:
                 state="unknown"
             result=dict(job=jid,state=state,result=json.loads(job["answer"]))
             if action=="check" and state=="done" and q.get("wait") is True:
@@ -655,13 +665,25 @@ def dispatch(path,q):
             if state in ("unknown","error") and (folder/"manifest.json").exists():
                 result["files"]=[{**m,"current":sha(resolve(root,m["path"]))} for m in json.loads((folder/"manifest.json").read_text())]
             return result
-        require(action in ("apply","restore","check","build","link"),"Unknown job or action")
+        require(action in ("apply","restore","check","build","link","deps","run","server","exec"),"Unknown job or action")
         require(action=="check" or cfg["edit"],"Read only")
+        if action in ("deps","run","server","exec"):
+            require(env.authorized(cfg),"Environment access disabled. Select autonomous development in Studio.")
+        if action=="exec":
+            require(cfg.get("commands") is True,"Project commands disabled. Create a new autonomous task in Studio.")
+        if action=="server":
+            verb=params.get("action","start")
+            require(verb in ("start","restart","stop") and set(params)<={"action"},"Use start, restart or stop")
+            db.execute("INSERT INTO server_queue VALUES(?,?,?,?)",(task,jid,run,verb))
+        if action=="restore":
+            original=db.execute("SELECT kind FROM workers WHERE task=? AND id=?",(task,identifier(params["job"]))).fetchone()
+            require(original and original[0]=="apply","Restore applies only to source edits")
         require(action!="link" or cfg.get("blender"),"Not a Blender task")
         require(action!="build" or cfg["build"],"Build disabled")
         require(not db.execute("SELECT 1 FROM webjobs JOIN workers USING(task,id) WHERE state='running' AND root=?",(str(root),)).fetchone(),"Web operation in progress. Check status.")
         db.execute("INSERT INTO workers VALUES(?,?,?,?,?)",(task,jid,str(root),os.getpid(),action))
         db.execute("INSERT INTO webjobs VALUES(?,?,?,'running','null',?)",(task,jid,fingerprint,time.time()))
+    if action=="server":return dict(job=jid,state="running")
     def current():
         require(owner(path,run)==task,"Changed owner")
         with registry(workspace) as db:
@@ -671,7 +693,13 @@ def dispatch(path,q):
         try:
             folder.mkdir(parents=True,exist_ok=False)
             current()
-            if action=="link":
+            if action=="deps":
+                result=env.dependencies(root,folder,workspace,params,current)
+            elif action=="exec":
+                result=env.execute_tool(root,folder,params,current)
+            elif action=="run":
+                result=env.run_script(root,folder,params,current)
+            elif action=="link":
                 current()
                 result=link_export(workspace,task,root,params)
             elif action=="build":
@@ -878,7 +906,15 @@ def recover_jobs(db,workspace,root):
         state="unknown"
         answer=dict(interrupted=True,error="Worker stopped. Inspect the project before retrying with a new ID.")
         try:
-            if row["kind"]=="apply":
+            if row["kind"]=="deps":
+                import web_environment as env
+                if (folder/"committed").exists():
+                    state="done"
+                    answer=dict(ok=True,recovered=True,verified=False)
+                else:
+                    answer.update(env.recover(root,folder))
+                    state="error"
+            elif row["kind"]=="apply":
                 manifest=folder/"manifest.json"
                 if manifest.is_file():
                     require(folder.resolve()==folder and plain(manifest),"Redirected backup")

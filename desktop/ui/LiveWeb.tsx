@@ -3,7 +3,7 @@ import {ArrowUpRight, Maximize2, Minimize2, Play, RefreshCw, Square, Images, Mon
 import {job} from "./webJob"
 
 type Server={kind:"vite"|"next"|"static"|"external";url:string;owned:boolean;offline?:boolean;generation?:number;server?:number;needsBind?:boolean;modules?:boolean}
-type Target={id:string;root:string;url:string}
+type Target={environment?:boolean;id:string;root:string;url:string}
 const names={static:"HTML · Three.js",next:"Next.js",vite:"Vite",external:"Внешний сервер"}
 function locationFor(base:string,path:string){
  if(!/^http:\/\/(127\.0\.0\.1|localhost):[0-9]{4,5}$/.test(base)||!/^\/(?!\/)/.test(path)||/[\\\x00-\x1f]/.test(path))
@@ -21,15 +21,23 @@ export function LiveWeb({project,visible,display,change}:{project:Target;visible
  const lock=useRef(false),serial=useRef(0),seen=useRef(0)
  const {root,id,url}=project
  const fields={root,id,url}
+ const watch=!!project.environment
+ const dismissed=useRef(false)
+ const lastAuto=useRef("")
  async function status(){
   const ticket=++serial.current
   const next:Server=await job("liveStatus",fields)
   if(ticket!==serial.current)return
   if(next.url)locationFor(next.url,"/")
-  if(visible&&server?.url&&(server.url!==next.url||server.server!==next.server)){
+  const identity=next.url?next.url+"#"+(next.server??""):""
+  const changed=!!server?.url&&(server.url!==next.url||server.server!==next.server)
+  if(watch&&next.owned&&next.url&&!dismissed.current&&(lastAuto.current!==identity||changed)){
+   display(true);warn("")
+  }else if(visible&&changed){
    display(false);expand(false);warn("Сервер остановлен или изменился. Откройте сайт заново.")
   }
   if(auto&&visible&&next.generation!==undefined&&next.generation!==seen.current)reload(v=>v+1)
+  lastAuto.current=identity
   seen.current=next.generation||0
   set(next)
   return next
@@ -39,11 +47,11 @@ export function LiveWeb({project,visible,display,change}:{project:Target;visible
   async function poll(){
    try{if(!lock.current&&!document.hidden)await status()}
    catch(e){if(active&&!lock.current){warn(String(e));display(false);expand(false)}}
-   if(active&&visible)timer=window.setTimeout(poll,1600)
+   if(active&&(visible||watch))timer=window.setTimeout(poll,visible?1600:3000)
   }
   void poll()
   return()=>{active=false;serial.current++;clearTimeout(timer)}
- },[root,id,url,visible,auto])
+ },[root,id,url,visible,auto,watch])
  useEffect(()=>{
   if(!expanded)return
   const close=(e:KeyboardEvent)=>{if(e.key==="Escape")expand(false)}
@@ -67,7 +75,7 @@ export function LiveWeb({project,visible,display,change}:{project:Target;visible
    if(!next?.url)throw Error("Не удалось подключиться к серверу")
    locationFor(next.url,path)
    if(next.owned&&next.kind!=="static")change(next.url)
-   go(path);display(true)
+   dismissed.current=false;go(path);display(true)
   })
  }
  function close(){display(false);expand(false)}
@@ -77,11 +85,12 @@ export function LiveWeb({project,visible,display,change}:{project:Target;visible
    {server?.url&&<code>{server.url}</code>}
    {!visible?<button className="primary" disabled={!!busy||!server||(!server.url&&framework&&!trusted)} onClick={open}>
     {server?.url?<MonitorPlay/>:<Play/>}{server?.url?"Открыть сайт":framework&&!server?.modules?"npm ci и запуск":"Запустить сервер"}</button>:
-    <button onClick={close}><Images/>{id?"К снимкам":"Скрыть сайт"}</button>}
+    <button onClick={()=>{dismissed.current=true;close()}}><Images/>{id?"К снимкам":"Скрыть сайт"}</button>}
    {server?.owned&&<button disabled={!!busy} onClick={()=>void run("Останавливаю",async()=>{
     await job("liveStop",expected);close();if(framework)change("");set({...server,url:"",owned:false,needsBind:false,modules:framework})
    })}><Square/>Остановить сервер</button>}
   </div>
+  {watch&&!server?.url&&<small>Когда агент запустит сервер, сайт откроется здесь автоматически.</small>}
   {server?.offline&&!server.url&&<small>Прежний адрес недоступен. Можно запустить сервер из папки проекта.</small>}
   {framework&&<div className="wd-tools">
    <label><input type="checkbox" checked={trusted} onChange={e=>trust(e.target.checked)}/> Доверяю коду проекта на этом ПК</label>

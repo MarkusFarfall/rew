@@ -1,9 +1,11 @@
 import data from "./library.json";
+import web from "./webGuides.json";
 
-export const library = data.map(item=>({...item, match:new RegExp(item.pattern,"iu")}));
-export const engines:Record<string,string>={blender:"Blender",unity:"Unity",babylon:"Babylon.js"};
+function compile<T extends {pattern:string}>(item:T){return {...item,match:new RegExp(item.pattern,"iu")}}
+export const library = [...data.map(item=>compile({...item,reference:"",source:""})),...web.map(compile)];
+export const engines:Record<string,string>={web:"Web",blender:"Blender",unity:"Unity",babylon:"Babylon.js"};
 export function availableFor(engine:string) {
-  return library.filter(p=>engine==="auto" || (engine==="both" ? p.engine!=="babylon" : engine.split("-").includes(p.engine)));
+  return library.filter(p=>engine==="auto" ? p.engine!=="web" : engine==="both" ? ["blender","unity"].includes(p.engine) : engine.split("-").includes(p.engine));
 }
 export function selectGuides(task:string,engine:string,manual?:string[]) {
   const pool=availableFor(engine);
@@ -20,6 +22,7 @@ export function selectGuides(task:string,engine:string,manual?:string[]) {
 export function guideText(ids:string[]|undefined,engine:string,audit:boolean) {
   const items=availableFor(engine).filter(p=>ids?.includes(p.id)).slice(0,5);
   if(!items.length)return "";
+  if(engine.startsWith("web"))return items.map(p=>[p.title,audit?"":p.work,"Проверка · "+p.check].filter(Boolean).join("\n")).join("\n\n")
   const context = audit ? "Только наблюдение. Не правь проект, не запускай Play, симуляцию или экспорт. Для недоступной проверки дай воспроизводимый тест."
     : "Сначала осмотри существующий результат и зафиксируй исходное состояние. Для правок воспроизведи проблему, сохрани совместимость и проверь регрессию. Для создания сначала собери проверяемую основу. После каждого этапа сравни результат с целью и исправь конкретные расхождения.";
   const evidence = !audit && items.some(p=>p.engine==="blender")

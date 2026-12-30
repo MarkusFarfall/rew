@@ -1,11 +1,12 @@
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
+import sys
 import hashlib
 import re
 
 root = Path("target/release")
-agent = Path("binaries/agent/mcp-agent-v12.22.zip")
+agent = Path("binaries/agent/mcp-agent-v12.23.zip")
 digest = hashlib.sha256(agent.read_bytes()).hexdigest()
 ui, = Path("web/assets").glob("index-*.js")
 archives = {name for chunk in ui.parent.glob("*.js")
@@ -15,10 +16,17 @@ if archives != {agent.name}:
 if ui.name.encode() not in (root/"bridge-studio.exe").read_bytes() or digest not in ui.read_text("utf8"):
     raise RuntimeError("Rebuild Studio UI and EXE with the current agent checksum before packaging")
 
-with ZipFile("release/Bridge-Studio-7.1.0-Portable.zip", "w", ZIP_DEFLATED) as out:
+preview = "--preview" in sys.argv
+output = Path("release/Bridge-Studio-7.2.0-Portable.zip")
+if preview:
+    output = output.with_name("Bridge-Studio-7.2.0-Preview.zip")
+with ZipFile(output, "w", ZIP_DEFLATED) as out:
     out.write(root / "bridge-studio.exe", "Bridge Studio/Bridge Studio.exe")
     out.writestr("Bridge Studio/portable.flag", "1")
     out.write("README.md", "Bridge Studio/README.md")
+    out.write("../docs/WEB-PROMPTS-2026.md", "Bridge Studio/WEB-PROMPTS-2026.md")
+    if preview:
+        out.writestr("Bridge Studio/PREVIEW.txt", "Тестовая сборка. Распакуйте в новую папку. Закройте другие копии Studio перед запуском. Приложите binaries/agent/mcp-agent-v12.23.zip к чату с агентом. До публикации ссылка из задания недоступна.")
     for path in sorted(Path("binaries").rglob("*")):
         if path.is_file():
             assert path.name not in (
@@ -28,6 +36,10 @@ with ZipFile("release/Bridge-Studio-7.1.0-Portable.zip", "w", ZIP_DEFLATED) as o
                 "bridge.config.json",
             )
             out.write(path, "Bridge Studio/" + path.as_posix())
+
+if preview:
+    print(output)
+    sys.exit(0)
 
 # Publish alongside both packages for clients without access to api.github.com.
 import json

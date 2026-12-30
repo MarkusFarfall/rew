@@ -1,4 +1,4 @@
-"""Local, explicit, fixed commands only. No shell and no ownership of external servers."""
+"""Local project processes with explicit argument vectors. No shell and no ownership of external servers."""
 import os, re, ctypes, socket, time, subprocess, tempfile, shutil, threading, json
 from pathlib import Path
 from web_project import require, plain, inventory, server_identity, registry, revision, resolve, sha
@@ -29,15 +29,19 @@ def command(root):
     require(entry.is_file() and entry.resolve().is_relative_to(root),"Установите зависимости проекта из lock-файла")
     return kind,[node(),str(entry)]
 
-def error_tail(raw):
+def error_tail(raw,limit=900):
     msg=re.sub(r"\x1b\[[0-9;]*m","",raw.decode("utf8","replace"))
-    return re.sub(r"(?i)(?:https?://|bearer\s+|sk-|(?:password|token|key|secret)\s*[:=]\s*)\S+","[hidden]",msg)[-900:]
+    return re.sub(r"(?i)(?:https?://|bearer\s+|sk-|(?:password|token|key|secret)\s*[:=]\s*)\S+","[hidden]",msg)[-limit:]
 
 class Tree:
     def __init__(self,args,root,tmp):
         self.handle=None
         self.output=tempfile.TemporaryFile(dir=tmp)
-        self.p=subprocess.Popen(args,cwd=root,env=environment(tmp),stdin=subprocess.DEVNULL,stdout=self.output,stderr=subprocess.STDOUT,creationflags=CREATE)
+        try:
+            self.p=subprocess.Popen(args,cwd=root,env=environment(tmp),stdin=subprocess.DEVNULL,stdout=self.output,stderr=subprocess.STDOUT,creationflags=CREATE)
+        except Exception:
+            self.output.close()
+            raise
         if os.name=="nt":
             kernel=ctypes.WinDLL("kernel32",use_last_error=True)
             ptr=ctypes.c_void_p
@@ -59,9 +63,10 @@ class Tree:
         buf=ctypes.create_string_buffer(8192)
         ok=self.kernel.QueryInformationJobObject(ctypes.c_void_p(self.handle),3,buf,len(buf),None)
         return bool(ok and any(ctypes.c_size_t.from_buffer(buf,8+8*i).value==pid for i in range(ctypes.c_uint32.from_buffer(buf,4).value)))
-    def tail(self):
-        self.output.seek(max(0,os.fstat(self.output.fileno()).st_size-3500))
-        return error_tail(self.output.read(3500))
+    def tail(self,limit=900):
+        size=max(3500,limit*4)
+        self.output.seek(max(0,os.fstat(self.output.fileno()).st_size-size))
+        return error_tail(self.output.read(size),limit)
     def close(self):
         if self.handle:
             self.kernel.CloseHandle(self.handle)

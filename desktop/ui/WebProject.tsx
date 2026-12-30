@@ -24,21 +24,26 @@ export function WebProject({project:p,set,active}:{active:boolean;project?:Proje
    const root=op==="open"?await call("pick_search"):undefined
    if(op==="open"&&!root)return
    const r=await job(op,{root,url:repo.trim(),branch:branch.trim()})
-   set({root:r.root,url:"",edit:["new","three","vite"].includes(op),input:false,build:false,stack:r.stack,blender:false})
+   const autonomous=op==="empty"
+   set({root:r.root,url:"",environment:autonomous,commands:autonomous,edit:autonomous||["new","three","vite"].includes(op),input:autonomous,build:autonomous,stack:r.stack,blender:false})
    if(r.branch)tell("Открыта ветка "+r.branch);setBranch("");link("");review(undefined);show(undefined);display(false);go("/");choose([])
  }
  function check(width:number){
-   void run("Проверяю страницу в Edge",async()=>{show(undefined);show(await job("preview",{root:p!.root,url:p!.url,width,path:route}))})
+   void run("Проверяю страницу в Edge",async()=>{show(undefined);const address=p!.environment?(await job("liveStatus",{root:p!.root,url:p!.url})).url:p!.url;show(await job("preview",{root:p!.root,url:address,width,path:route}))})
  }
  async function permissions(){list(await call("web",{op:"grants"}))}
  return <div className="wp">
   <fieldset disabled={!!busy}>
-  {!p?<><div className="wp-row"><button onClick={()=>run("Читаю папку",()=>open("open"))}><FolderOpen/>Открыть папку</button><button onClick={()=>run("Создаю проект Vite",()=>open("vite"))}><Plus/>Vite + npm</button><button onClick={()=>run("Создаю проект",()=>open("new"))}><Plus/>Новый HTML</button><button onClick={()=>run("Готовлю сцену",()=>open("three"))}><Plus/>Three.js</button></div>
+  {!p?<><button className="primary" onClick={()=>run("Создаю рабочую папку",()=>open("empty"))}><Plus/>Новый проект для агента</button>
+   <p>Пустая папка с автономной разработкой. Агент выберет стек, установит пакеты и запустит сайт. Агент сможет запускать программы с вашими правами Windows, включая доступ за пределами папки.</p>
+   <div className="wp-row"><button onClick={()=>run("Читаю папку",()=>open("open"))}><FolderOpen/>Открыть папку</button><button onClick={()=>run("Создаю проект Vite",()=>open("vite"))}><Plus/>Vite + npm</button><button onClick={()=>run("Создаю проект",()=>open("new"))}><Plus/>Новый HTML</button><button onClick={()=>run("Готовлю сцену",()=>open("three"))}><Plus/>Three.js</button></div>
    <details><summary>Клонировать с GitHub</summary><div className="wp-row"><input aria-label="Репозиторий" value={repo} placeholder="https://github.com/owner/repo" onChange={e=>link(e.target.value)}/><input aria-label="Ветка" value={branch} placeholder="Ветка · по умолчанию" onChange={e=>setBranch(e.target.value)}/><button disabled={!repo.trim()} onClick={()=>run("Клонирую в Workspace",()=>open("clone"))}>Клонировать</button></div></details></>:
   <><div className="wp-row"><strong>{p.stack.join(" · ")}</strong><button onClick={()=>run("Отсоединяю проект",async()=>{const state=await job("liveStatus",{root:p.root,url:""});if(state.owned)await job("liveStop",{root:p.root,expected:state.url,server:state.server});set();display(false);show(undefined);review(undefined);choose([])})}>Отсоединить</button></div>
   <code>{p.root}</code>
+  <label><input type="checkbox" checked={!!p.environment} onChange={e=>update({environment:e.target.checked,commands:e.target.checked,edit:e.target.checked,input:e.target.checked,build:e.target.checked})}/>Автономная разработка</label>
+  {p.environment&&<p>Агент сможет изменять файлы, устанавливать любые зависимости, запускать программы, сервер и сборку. Команды работают с вашими правами Windows и могут затронуть файлы вне проекта. Доверяйте только проверенному агенту и проекту.</p>}
   {active&&<LiveWeb key={p.root} project={{...p,id:""}} visible={site} display={display} change={url=>update({url})}/>}
-  {framework&&!p.url&&<p>Для проверки агентом запустите сервер выше или укажите адрес ниже.</p>}
+  {framework&&!p.environment&&!p.url&&<p>Для проверки агентом запустите сервер выше или укажите адрес ниже.</p>}
   <details><summary>Свой localhost и проверка снимком</summary>
   <label>Локальный адрес<input value={p.url} readOnly={site} placeholder="http://localhost:5173" onChange={e=>update({url:e.target.value})}/></label>
   <label>Страница<input value={route} placeholder="/catalog" onChange={e=>{go(e.target.value);show(undefined)}}/></label>
@@ -47,14 +52,14 @@ export function WebProject({project:p,set,active}:{active:boolean;project?:Proje
   {shot&&<div className="wp-preview"><img alt="Снимок проверки" src={"data:image/png;base64,"+shot.image}/><b>{shot.report.ok?"Ошибок при открытии не найдено":"Найдены проблемы"} · {shot.report.elapsedMs} мс</b>{shot.report.issues.slice(0,5).map((x,i)=><code key={i}>{x.kind} · {x.detail}</code>)}</div>}
   </details>
   <label><input type="checkbox" checked={p.blender} onChange={()=>update({blender:!p.blender})}/>Создать или доработать модели в Blender</label>
-  <label><input type="checkbox" checked={p.edit} onChange={()=>update({edit:!p.edit,build:false})}/>Разрешить агенту запись в эту папку</label>
-  <p>Доступ выдаётся при копировании. Критик может отправлять снимки и сводку действий в Nyxos. Используйте тестовые данные.</p>
-  <details><summary>Доступ агента{p.build?" · сборка":""}{p.input?" · тестовый ввод":""}</summary>
+  {!p.environment&&<label><input type="checkbox" checked={p.edit} onChange={()=>update({edit:!p.edit,build:false})}/>Разрешить агенту запись в эту папку</label>}
+  <p>Настройки доступа применятся при копировании нового задания. Для существующей задачи используйте «Выданный доступ». Критик может отправлять снимки и сводку действий в Nyxos. Используйте тестовые данные.</p>
+  {!p.environment&&<details><summary>Доступ агента{p.build?" · сборка":""}{p.input?" · тестовый ввод":""}</summary>
   <label><input type="checkbox" checked={p.input} onChange={()=>update({input:!p.input})}/>Разрешить тестовый ввод и запросы к серверу</label>
   {p.edit&&framework&&<label><input type="checkbox" checked={p.build} onChange={()=>update({build:!p.build})}/>Разрешить агенту запускать сборку доверенного проекта на ПК</label>}
   <p><ShieldCheck/>Только для доверенного проекта без секретов. Агент увидит исходники и снимки. Доступ выдаётся при копировании задания и сохраняется для продолжения этой задачи.</p>
-  <button onClick={()=>call("open",{group:"agent"}).catch(e=>warn(String(e)))}>Показать mcp-agent-v12.22.zip для вложения</button>
-  </details>
+  </details>}
+  <button onClick={()=>call("open",{group:"agent"}).catch(e=>warn(String(e)))}>Показать mcp-agent-v12.23.zip для вложения</button>
   <details><summary>Git · проверить изменения</summary>
    <button onClick={()=>run("Читаю Git",async()=>review(await job("git",{root:p.root})))}>Обновить статус</button>
    {git&&<><code>{git.branch} · {git.head.slice(0,12)}</code><pre>{git.changes.join("\n")||"Нет локальных изменений"}</pre>
@@ -64,7 +69,7 @@ export function WebProject({project:p,set,active}:{active:boolean;project?:Proje
   </details></>}
   <details onToggle={e=>{if(e.currentTarget.open)void permissions().catch(e=>warn(String(e)))}}><summary>Выданный доступ · {access.length}</summary>
    <button onClick={()=>run("Обновляю доступ",permissions)}>Обновить список задач</button>
-   {access.map(x=><div key={x.id}><code>{x.id} · {x.root}</code>{p&&p.url&&p.root===x.root&&<button onClick={()=>run("Обновляю адрес",async()=>{await job("rebind",{root:p.root,url:p.url,id:x.id});tell("Адрес сервера обновлён для этой задачи")})}>Подключить к новому порту</button>}<button onClick={()=>run("Загружаю журнал",async()=>log(await call("web",{op:"activity",id:x.id})))}>Последние операции</button><button onClick={()=>run("Отключаю",async()=>{await call("web",{op:"revoke",id:x.id});await permissions()})}><Unplug/>Отозвать доступ</button></div>)}</details>
+   {access.map(x=><div key={x.id}><code>{x.id} · {x.root}{x.commands?' · Команды разрешены':''}</code>{p&&p.url&&p.root===x.root&&<button onClick={()=>run("Обновляю адрес",async()=>{await job("rebind",{root:p.root,url:p.url,id:x.id});tell("Адрес сервера обновлён для этой задачи")})}>Подключить к новому порту</button>}<button onClick={()=>run("Загружаю журнал",async()=>log(await call("web",{op:"activity",id:x.id})))}>Последние операции</button><button onClick={()=>run("Отключаю",async()=>{await call("web",{op:"revoke",id:x.id});await permissions()})}><Unplug/>Отозвать доступ</button></div>)}</details>
   {events.map(x=><code key={x.id}>{new Date(x.ts*1000).toLocaleTimeString()} · {x.id} · {x.status}{x.issues?" · замечаний "+x.issues:""}{x.files?" · файлов "+x.files:""}</code>)}
   </fieldset>
   {(busy||info)&&<p role="status">{busy||info}</p>}{error&&<p role="alert">{error}</p>}

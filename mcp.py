@@ -41,7 +41,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   review camera @points.json  estimate Blender perspective and verify landmarks locally (NumPy)
   review compare REF RESULT NEW.png [@regions.json]  local paired views and detail crops (Pillow)
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.22, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.23, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -58,7 +58,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   qc [--intent intent.json] [--budget 60] [--report] [--simulate]  memory only unless --report
   scene                          Blender scene + Unity editor state
   resources [unity|blender]      resource <uri> [backend]
-  skills [filter] [--json] | check-skills <names...>
+  web overview | web exec JOB @command.json | web deps JOB @packages.json | web server JOB [@action.json] | web run JOB @script.json\n  skills [filter] [--json] | check-skills <names...>
   skill <name> | skill-ref <name> <relative/path>
 
 Python 3.10+, standard library only.
@@ -280,7 +280,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.22"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.23"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})

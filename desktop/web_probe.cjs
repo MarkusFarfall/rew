@@ -37,7 +37,7 @@ async function probe(q){
   result.hmr={connected:false,updates:0}
   await context.routeWebSocket("**/*",socket=>{
    const u=new URL(socket.url())
-   if(u.protocol!=="ws:"||u.host!==base.host||!(u.pathname==="/_next/webpack-hmr"||u.pathname==="/"&&u.searchParams.has("token")))return socket.close()
+   if(u.protocol!=="ws:"||u.host!==base.host||!(u.pathname==="/_next/webpack-hmr"||u.pathname==="/_next/hmr"||u.pathname==="/"&&u.searchParams.has("token")))return socket.close()
    const server=socket.connectToServer()
    server.onMessage(message=>{
     try{

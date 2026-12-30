@@ -1,5 +1,5 @@
 import {recommend,type WebTarget} from "./webMethods";
-import {availableFor,engines,library} from "./library";
+import {availableFor,engines,library,selectGuides} from "./library";
 import { useState, useRef, useEffect } from "react";
 import {
   Copy,
@@ -124,9 +124,10 @@ export default function NewTask(p: Props) {
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [manual, chooseGuides] = useDraft<string[]|undefined>(web,undefined);
-  const [query, searchGuides] = useState("");
-  const [topic, filterGuides] = useState("");
-  const pool = availableFor(o.engine);
+  const [query, searchGuides] = useDraft(web,"");
+  const [topic, filterGuides] = useDraft(web,"");
+  const scope=web?(p.webTarget?.blender?"web-blender":"web"):o.engine
+  const pool = availableFor(scope);
   const visibleGuides = pool.filter(g=>(!topic || g.engine===topic) &&
     (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
   // Read-only intent must reach both planner stages before the task is compiled.
@@ -140,6 +141,8 @@ export default function NewTask(p: Props) {
     target?target.blender?undefined:[]:manual,
   );
   if(target){
+    inputSpec.guides=selectGuides(task,scope,manual).map(g=>g.id)
+    inputSpec.manualGuides=manual!==undefined
     inputSpec.hints.skills=[...recommend(target,task),...(target.blender?inputSpec.hints.skills:[])];
     if(!target.blender)inputSpec.hints.editor="auto";
   }
@@ -470,9 +473,9 @@ export default function NewTask(p: Props) {
       </div>
       <div className="nt-end">
         {!p.desktop&&actions}
-      <details className="guide-shelf" hidden={!!target}>
+      <details className="guide-shelf">
         <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small>{p.desktop&&<ChevronDown/>}</summary>
-        <p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>
+        {web?<p>Примеры 2026 года. Вставьте задачу или выберите до пяти шаблонов для своего описания. Ссылки на исходные проекты доступны внутри каждого примера.</p>:<p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>}
         <div className="guide-tools">
           <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>
           <button type="button" onClick={()=>chooseGuides([])}>Без шаблонов</button>
@@ -480,7 +483,7 @@ export default function NewTask(p: Props) {
             <option value="">Все доступные</option>
             {Object.entries(engines).filter(([id])=>pool.some(g=>g.engine===id)).map(([id,t])=><option key={id} value={id}>{t}</option>)}
           </select>
-          <input type="search" value={query} aria-label="Поиск промтов" placeholder="Например, локти" onChange={e=>searchGuides(e.target.value)}/>
+          <input type="search" value={query} aria-label="Поиск промтов" placeholder={web?"Например, каталог или R3F":"Например, локти"} onChange={e=>searchGuides(e.target.value)}/>
         </div>
         <div className="guide-tools">{library.filter(g=>activeGuides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>chooseGuides(activeGuides.filter(id=>id!==g.id))}>{g.title} ×</button>)}</div>
         <div className="guide-list">
@@ -491,7 +494,15 @@ export default function NewTask(p: Props) {
               <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&activeGuides.length>=5}
                 onChange={()=>chooseGuides(on?activeGuides.filter(id=>id!==g.id):[...activeGuides,g.id])}/>
               <details><summary>{g.title} <small>{engines[g.engine]}</small></summary>
-              {g.example && <p><i>{g.example}</i></p>}{!audit && <p>{g.work}</p>}<p><b>Проверка</b> · {g.check}</p></details>
+              {g.example && <p><i>{g.example}</i></p>}
+              {g.reference&&g.example&&<>
+                <button type="button" disabled={!!task.trim()&&task.includes(g.example)} onClick={()=>{
+                  write(task.trim()?task.trimEnd()+"\n"+g.example:g.example!)
+                  chooseGuides([g.id,...activeGuides.filter(k=>k!==g.id)].slice(0,5))
+                  textarea.current?.focus()
+                }}>{task.trim()?"Добавить к задаче":"Вставить пример"}</button>
+                <p>{g.reference}</p><code className="guide-link">{g.source}</code>
+              </>}{!audit && <p>{g.work}</p>}<p><b>Проверка</b> · {g.check}</p></details>
             </div>
           })}
         </div>

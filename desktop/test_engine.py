@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.22.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.23.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as t:
         assert not routes["backup"]
         assert not ask("nyx_api",op="configure",backup=False)["backup"]
         assert not ask("signals")["items"]
-        assert len(ask("skills")) == 140
+        assert len(ask("skills")) == 155
         assert ask("skill", name=ask("skills")[0])
         opts = ask("status")["options"]
         opts.update(
@@ -137,7 +137,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.22.zip")
+                    agent=agent.with_name("mcp-agent-v12.23.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):
@@ -150,11 +150,28 @@ with tempfile.TemporaryDirectory() as t:
                     sys.path.insert(0,str(root.resolve().parent))
                     import web_project
                     base=Path(t).resolve()/"workspace"
-                    web_project.grant(base,"hub",dict(root=project["root"],edit=True),dict(history=True,mode="create",save=True))
+                    web_project.grant(base,"hub",dict(root=project["root"],edit=True,build=True,environment=True,commands=True),
+                                      dict(history=True,mode="create",save=True,webProject=dict(environment=True,commands=True)))
                     with zipfile.ZipFile(agent) as preview_zip:
                         preview_zip.extractall(sandbox)
                     invoke("session","resume","hub","--brief")
-                    assert json.loads(invoke("web","overview"))["edit"]
+                    overview=json.loads(invoke("web","overview"))
+                    assert overview["environment"] and overview["commands"] and "npm" in overview["tooling"]["tools"]
+                    result=json.loads(invoke("web","exec","npmversion","-",stdin='{"argv":["npm","--version"]}'))["result"]
+                    assert result["ok"] and result["output"].strip()[0].isdigit(),result
+                    print("Packaged project command OK",flush=True)
+                    assert json.loads(invoke("web","server","local1"))["result"]["running"]
+                    assert web("liveStatus",root=project["root"],id="hub")["owned"]
+                    assert not json.loads(invoke("web","server","local2","-",stdin='{"action":"stop"}'))["result"]["running"]
+                    if "--environment" in sys.argv:
+                        pkg=dict(private=True,scripts=dict(test="node --version"))
+                        batch=dict(files=[dict(path="package.json",before=None,text=json.dumps(pkg))])
+                        invoke("web","apply","manifest","-",stdin=json.dumps(batch))
+                        invoke("web","deps","install","-",stdin='{"add":["vite@8.4.6","react@19.3.1"]}')
+                        assert json.loads(invoke("web","run","npmtest","-",stdin='{"script":"test"}'))["result"]["ok"]
+                        assert json.loads(invoke("web","server","dev"))["result"]["bound"]
+                        assert web("liveStatus",root=project["root"],id="hub")["kind"]=="vite"
+                        print("Packaged agent npm install, script and desktop binding OK",flush=True)
                     before=json.loads(invoke("web","read","main.js"))["sha256"]
                     data=dict(files=[dict(path="main.js",before=before,text="document.querySelector('#app').textContent='test'")])
                     invoke("web","apply","write1","-",stdin=json.dumps(data))

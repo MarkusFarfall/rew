@@ -417,10 +417,10 @@ function App() {
         {[8, 2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 7.1.0 · MCP "+(external ? s.version : "12.22")}>
+        <div className="version" title={"Bridge Studio 7.2.0 · MCP "+(external ? s.version : "12.23")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.22"}
-          <span>v7.1.0</span>
+          MCP Bridge {external ? s.version : "12.23"}
+          <span>v7.2.0</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -651,7 +651,7 @@ function App() {
           </div>}
           <NewTask babylonMode={s.babylonMode}
             webPanel={webMode&&!external&&<WebProject active={page===4&&!manual} project={web} set={setWeb}/>}
-            webTarget={webMode && web && !external?{stack:web.stack,blender:web.blender,input:web.input,edit:web.edit,build:web.build}:undefined}
+            webTarget={webMode && web && !external?{stack:web.stack,environment:web.environment,commands:web.commands,blender:web.blender,input:web.input,edit:web.edit,build:web.build}:undefined}
             webRevision={webMode&&!external?web?.root+"|"+web?.url:undefined}
             criticControls={!external && <CriticHint options={criticDefaults.options} open={()=>criticSettings("new")}/>}
             vault={call}

@@ -3,11 +3,11 @@ import json, subprocess, tempfile, unittest, zipfile, sys
 class Skills(unittest.TestCase):
     def test_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with zipfile.ZipFile("mcp-agent-v12.22.zip") as z:
+            with zipfile.ZipFile("mcp-agent-v12.23.zip") as z:
                 z.extractall(tmp)
                 cards=json.loads(z.read("cards.json"))
-                self.assertEqual(len(cards),140)
-                self.assertEqual(sum(p.endswith("/REFERENCE.md") for p in z.namelist()),140)
+                self.assertEqual(len(cards),155)
+                self.assertEqual(sum(p.endswith("/REFERENCE.md") for p in z.namelist()),155)
             def cli(*args):
                 return subprocess.run([sys.executable,"-X","utf8","-B","mcp.py",*args],capture_output=True,encoding="utf8",cwd=tmp)
             self.assertEqual(cli("check-skills",*cards).returncode,0)

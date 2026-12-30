@@ -19,7 +19,7 @@ def run(secret,fixtures,archive=None):
             root=t/"Bridge Studio"
         ws=t/"Workspace"
         cfg=t/"Config"
-        kit=root/"binaries/agent/mcp-agent-v12.22.zip"
+        kit=root/"binaries/agent/mcp-agent-v12.23.zip"
         env={**os.environ,"STUDIO_DATA":str(ws),"STUDIO_CONFIG":str(cfg),"STUDIO_ISOLATED":"1",
              "STUDIO_AGENT":str(kit),"PYTHONUTF8":"1"}
         for name in ("NODE_PATH","PYTHONPATH"):env.pop(name,None)

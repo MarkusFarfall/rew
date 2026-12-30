@@ -971,6 +971,8 @@ def main():
     if not legacy and not storage_error:
         import critic
         import observations
+        import web_environment
+        threading.Thread(target=web_environment.monitor,args=(DB,),daemon=True).start()
         threading.Thread(target=observations.monitor,args=(DB, ROOT),daemon=True).start()
         threading.Thread(target=critic.monitor,args=(DB,ROOT,assistant.key,alerts.add),daemon=True).start()
         threading.Thread(target=assistant.monitor,daemon=True).start()

@@ -67,3 +67,5 @@ main>header .toggle-side{padding:8px;color:var(--muted);background:none;border-c
 .compose-page .nt-options .nt-flags input[type=checkbox]:checked,.wp fieldset>label input[type=checkbox]:checked,.wp details label input[type=checkbox]:checked{background:var(--accent)}
 .compose-page .nt-options .nt-flags input[type=checkbox]::after,.wp fieldset>label input[type=checkbox]::after,.wp details label input[type=checkbox]::after{content:"";display:block;background:var(--panel);width:14px;height:14px;border-radius:50%}
 .compose-page .nt-options .nt-flags input:checked::after,.wp fieldset>label input:checked::after,.wp details label input:checked::after{transform:translateX(14px)}
+
+.guide-shelf .guide-link{display:block;user-select:text;font-size:12px;overflow-wrap:anywhere;white-space:normal;color:var(--muted);margin:6px 0 12px}

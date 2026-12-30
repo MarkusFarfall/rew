@@ -7,10 +7,10 @@ import {type Project} from "./WebProject"
 import "./webDesk.css"
 import {LiveWeb} from "./LiveWeb"
 
-type Grant={id:string,root:string,url:string,edit:boolean}
+type Grant={environment?:boolean,id:string,root:string,url:string,edit:boolean}
 type Event={id:string,ts:number,kind:string,state:string,files:string[],viewport?:number[],shot:boolean,ok?:boolean,error?:string,original?:string,conflicts:string[],failures:string[]}
 type Photo={image:string,report:{viewport:number[],issues:{detail:string}[],performance?:{scene?:Record<string,number>}},label:string,source?:string}
-const types:Record<string,string>={check:"Проверка",apply:"Изменения",restore:"Откат",build:"Сборка",link:"Модель"}
+const types:Record<string,string>={exec:"Команда проекта",deps:"Зависимости",run:"Скрипт npm",server:"Сервер",check:"Проверка",apply:"Изменения",restore:"Откат",build:"Сборка",link:"Модель"}
 const sizes=[[390,844],[768,1024],[1440,900]]
 const moment=(ts:number)=>new Date(ts*1000).toLocaleString("ru",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
 const fail=(x:Event)=>x.state==="error"||x.state==="unknown"||x.ok===false||!!x.conflicts?.length
@@ -18,7 +18,7 @@ const name=(path:string)=>path.split(/[\\/]/).pop()
 export function WebDesk({tasks,draft,create,talk,change}:{change:(root:string,url:string)=>void;tasks:{project:string,title?:string}[],draft?:Project,create:()=>void,talk:(id:string)=>void}){
  const [grants,set]=useState<Grant[]>([]),[key,select]=useState("default"),[error,warn]=useState(""),[loaded,ready]=useState(false)
  useEffect(()=>{let active=true;call("web",{op:"grants"}).then(v=>{if(active)set(v)}).catch(e=>warn(String(e))).finally(()=>ready(true));return()=>{active=false}},[])
- const all=draft?[{id:"",root:draft.root,url:draft.url,edit:false},...grants]:grants
+ const all=draft?[{id:"",root:draft.root,url:draft.url,environment:draft.environment,edit:false},...grants]:grants
  const current=all.find(g=>g.id===key)||grants.find(g=>g.root===draft?.root)||all[0]
  return <section className="wd">
   <div className="wd-bar"><Globe size={18}/>{current?<select aria-label="Выбрать веб-проект" value={current.id} onChange={e=>select(e.target.value)}>{all.map(g=><option key={g.id} value={g.id}>{!g.id?"Черновик":tasks.find(t=>t.project===g.id)?.title||g.id} · {name(g.root)}</option>)}</select>:<strong>Web и Three.js</strong>}<button onClick={create}><Plus/>Новая задача</button></div>
@@ -64,7 +64,8 @@ function Board({project:p,talk,change}:{change:(url:string)=>void;project:Grant,
   resize(index);follow(false)
   const [width,height]=sizes[index]
   void run("Открываю в Edge",async()=>{
-   const shot=await job("preview",{root:p.root,url:p.url,width,height,path})
+   const address=p.environment?(await job("liveStatus",p)).url:p.url
+   const shot=await job("preview",{root:p.root,url:address,width,height,path})
    show({...shot,label:"Локально · "+path+" · "+new Date().toLocaleTimeString()})
   })
  }

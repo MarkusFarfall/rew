@@ -8,7 +8,7 @@ release=Path(__file__).resolve().parent/"release"
 def test(setup):
     with tempfile.TemporaryDirectory(prefix="Studio storage ") as d:
         folder=Path(d).resolve()
-        def extract(version="7.1.0"):
+        def extract(version="7.2.0"):
             if setup:
                 subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(folder),str(release/f"Bridge-Studio-{version}-Setup.exe")],stdout=subprocess.DEVNULL,check=True)
             else:
@@ -26,7 +26,7 @@ def test(setup):
         project.write_bytes(b"keep")
         db=work.Journal(ws/"projects.sqlite3")
         db.dispatch(dict(op="begin",id="demo",spec=dict(task="storage check",mode="edit",history=True,save=True),run="a"*32))
-        def verify(offline,agent="12.22"):
+        def verify(offline,agent="12.23"):
             env={**os.environ,"STUDIO_AGENT":str(root/f"binaries/agent/mcp-agent-v{agent}.zip"),"STUDIO_DATA":str(default),"STUDIO_ISOLATED":"1"}
             env["STUDIO_CONFIG"]=str(folder/"QAConfig")
             for name in ("PYTHONPATH","NODE_PATH"):env.pop(name,None)
@@ -51,6 +51,8 @@ def test(setup):
         verify(False,"12.20")
         assert root==extract("7.0.0")
         verify(False,"12.21")
+        assert root==extract("7.1.0")
+        verify(False,"12.22")
         assert root==extract()
         verify(False)
         assert root==extract()

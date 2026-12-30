@@ -106,14 +106,14 @@ def cli(args,run,send,read):
             spec=call("scenario",params=dict(job=old))
             if len(rest)==2:spec["build"]=rest.pop()
             return cli(["check",new,json.dumps(spec),*rest],run,send,read)
-        case ["apply"|"link"|"build"|"check"|"restore"|"status" as action,job,*rest]:
+        case ["exec"|"deps"|"run"|"server"|"apply"|"link"|"build"|"check"|"restore"|"status" as action,job,*rest]:
             options={} if action=="status" else dict(job=rest.pop(0)) if action=="restore" else read(rest.pop(0)) if rest else {}
             if len(rest)>1:raise ValueError("See WEB.md")
             result=wait(action,job,options)
             if rest and result["state"]=="done" and "sha256" in result["result"]:
                 download(job,rest[0],result["result"])
         case _:
-            raise ValueError("web overview | history | matrix PREFIX @scenario.json [folder] | read/hash/glb PATH | apply JOB @batch.json | link JOB @export.json | restore JOB OLD_JOB | check JOB @scenario.json [shot.png] | status JOB [shot.png]")
+            raise ValueError("web overview | history | matrix PREFIX @scenario.json [folder] | read/hash/glb PATH | exec JOB @command.json | deps JOB @packages.json | run JOB @script.json | server JOB [@action.json] | apply JOB @batch.json | link JOB @export.json | restore JOB OLD_JOB | check JOB @scenario.json [shot.png] | status JOB [shot.png]")
     print(json.dumps(result,ensure_ascii=False))
     if isinstance(result,list):return
     if result.get("state") in ("unknown","error","running") or (result.get("result") or {}).get("ok") is False or (result.get("result") or {}).get("conflicts"):

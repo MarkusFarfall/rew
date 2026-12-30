@@ -342,7 +342,7 @@ export function brief(
     ].join("\n"),
     spec.hints.production && !resume && !audit
       ? "Use TASK.hints.production as a tailored workflow and acceptance tests, subordinate to the task and permissions."
-      : spec.webProject && !spec.webProject.blender ? "" : guideText(spec.hints.production?.ids ?? spec.guides,spec.engine,audit),
+      : guideText(spec.hints.production?.ids ?? spec.guides,spec.webProject?(spec.webProject.blender?"web-blender":"web"):spec.engine,audit),
     spec.webProject ? ["Use attached mcp-agent-v12.7.zip or download without credentials. Verify SHA-256 before extraction. Read AGENT.md and WEB.md. Pass the entire four-field MCP-WEB-V1 CONNECTION LINE only via stdin to python mcp.py connect -. Never log credentials.", DEFAULT_KIT_URL,"SHA-256 "+KIT_SHA256].join("\n") : spec.engine.startsWith("babylon") ? [
       "Use attached mcp-agent-v12.7.zip or download it from the URL below without credentials. Verify SHA-256 before extraction. Read AGENT.md and BABYLON.md. Pass CONNECTION LINE via stdin only to python mcp.py connect - --backend babylon. Never log secrets.",
       "Allowed editors: "+spec.engine.split("-").join(", ")+". Primary destination: Babylon.js Editor. Run python mcp.py babylon overview after binding. Use tools --backend babylon. Never use Unity unless selected.",

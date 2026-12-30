@@ -44,7 +44,7 @@ async function check(browser) {
           if(q.op==="poll"&&q.key==="timeline")return {value:[{id:"screen1",ts:1770000000,kind:"check",shot:true,viewport:[1440,900],state:"done",ok:true,files:[]},{id:"fix1",ts:1770000000,kind:"apply",files:["src/main.js"],state:"done"}]}
           if(q.op==="poll"&&q.key==="undo"){window.undone=true;return {value:{restored:true}}}
           if(q.op==="poll"&&["preview","snapshot"].includes(q.key))return {value:{image:window.qaShots?.[q.key]||"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3cAAAAASUVORK5CYII=",report:{viewport:q.key==="snapshot"?[1440,900]:[390,844],issues:[],performance:{scene:{triangles:36500,calls:45}}}}}
-          if(q.op==="new")return {key:"new"}
+          if(q.op==="new"||q.op==="empty")return {key:q.op}
           if(q.op==="poll")return {value:{root:"D:/PRIVATE_WEB_TEST/project",stack:["HTML"]}}
           throw Error("Unexpected Web request")
         case "pick_babylon":return "D:/Пример/project.bjseditor";
@@ -95,7 +95,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.1.0",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.2.0",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -140,6 +140,26 @@ async function check(browser) {
   await text.press("Control+Enter")
   assert(!await page.evaluate(()=>window.taskSpec.webProject))
   const wp=page.locator(".wp")
+  await click("Новый проект для агента",wp)
+  await wp.getByLabel("Автономная разработка").waitFor()
+  assert(await wp.getByLabel("Автономная разработка").isChecked())
+  await text.fill("")
+  const shelf=page.locator(".guide-shelf")
+  await shelf.locator(":scope > summary").click()
+  await shelf.getByText("3D-конфигуратор товара",{exact:false}).last().click()
+  await click("Вставить пример",shelf)
+  assert((await text.inputValue()).includes("React Three Fiber"))
+  await commit.click()
+  await page.waitForFunction(()=>window.taskSpec?.webProject?.environment && window.taskSpec.webProject.commands)
+  assert(await page.evaluate(()=>window.taskSpec.webProject.build&&window.taskSpec.webProject.input&&window.taskSpec.guides.includes("web-fiber-config")&&window.copied.includes("web deps")&&window.copied.includes("Изолируй материалы")))
+  await page.evaluate(()=>window.liveDemo=true)
+  await page.frameLocator(".wp iframe").getByText("Demo").click()
+  await page.frameLocator(".wp iframe").getByText("42").waitFor()
+  await click("Скрыть сайт",wp)
+  await page.evaluate(()=>window.liveDemo=false)
+  await click("Авто",shelf)
+  await shelf.locator(":scope > summary").click()
+  await click("Отсоединить",wp)
   await click("Новый HTML",wp)
   await wp.getByText("D:/PRIVATE_WEB_TEST/project").waitFor()
   await wp.getByLabel(/Создать или доработать модели/).check()
@@ -147,7 +167,7 @@ async function check(browser) {
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
   await page.waitForFunction(()=>window.taskSpec?.webProject?.blender)
   const webText=await page.evaluate(()=>window.copied)
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.22.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.23.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)

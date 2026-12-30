@@ -41,6 +41,14 @@ def compile_cards(root,files,routes,checks):
             needs=", ".join(card["requires"]) or "none"
             files[path]=f"---\nname: {skill}\ndescription: {r['title']} / {phase}\n---\n{tip}\n\nCheck prerequisite state before work: {needs}.\n\nVerify: {check}\n".encode()
     assert next(tips,None) is None and len(set(v["tip"] for v in index.values()))==len(index)
+    # Web cards are authored for Studio's scoped bridge and shipped offline.
+    for skill,entry in json.loads((root/"src/webSkills.json").read_text("utf8")).items():
+        index[skill]=dict(group=len(routes),engine="web",requires=[],**entry)
+        title=entry["tip"]
+        check=entry["check"]
+        source=entry["source"]
+        files[f"skills/{skill}/SKILL.md"]=f"---\nname: {skill}\ndescription: Studio Web / {skill}\n---\n{title}\n\nVerify: {check}\n\nReference: {source}\n".encode()
+        files[f"skills/{skill}/REFERENCE.md"]=f"See WEB.md for local commands and permissions.\n\nFurther reading: {source}\n".encode()
     files["cards.json"]=json.dumps(index,ensure_ascii=False).encode()
     files["playbook.py"]=(root/"playbook.py").read_bytes().replace(b"\r\n",b"\n")
     (root/"SKILLS_2.md").write_text("# Skills 2.0\n\n| ID | Stage | Prerequisite | Procedure |\n|---|---|---|---|\n"+"".join(f"| {k} | {v['phase']} | {', '.join(v['requires'])} | {v['tip']} |\n" for k,v in index.items()),encoding="utf8")

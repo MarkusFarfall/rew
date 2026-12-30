@@ -26,8 +26,8 @@ import { TaskSource } from "../../src/tasks";
 import routes from "../../src/routes.json";
 function skillInfo(name: string) {
   const match=routes.filter(r=>r.skills.includes(name));
-  const editors=["unity","blender","babylon"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
-  return {editors, topic:match.map(r=>r.title).join(" · ")};
+  const editors=["unity","blender","babylon","web"].filter(v=>name.startsWith(v+"-") || match.some(r=>r.engine===v || r.engine==="both"));
+  return {editors, topic:name.startsWith("web-")?"Web · React, Vite, Next.js и Three.js":match.map(r=>r.title).join(" · ")};
 }
 function EntryIcon({name,skill}:{name:string,skill:boolean}){
   if(skill)return <BookOpen/>;
@@ -397,7 +397,7 @@ export function LibraryPage({
           · {filtered.length}
         </h2>
       </div>
-      {skills && <div className="skill-switch">{[["","Все"],["blender","Blender"],["unity","Unity"],["babylon","Babylon.js"]].map(([key,title])=>
+      {skills && <div className="skill-switch">{[["","Все"],["blender","Blender"],["unity","Unity"],["babylon","Babylon.js"],["web","Web"]].map(([key,title])=>
         <button key={key} aria-pressed={editor===key} onClick={()=>selectEditor(key)}>{title}</button>)}</div>}
       {projects&&<div className="work-filter">{[["","Все"],["active","В работе"],["prepared","Ожидают"],["done","Готовые"],["blocked","На паузе"]].map(([key,label])=><button key={key} aria-pressed={key===stateFilter} onClick={()=>setStateFilter(key)}>{label}</button>)}
       <button onClick={()=>sort(!oldest)}><ArrowDownWideNarrow/>{oldest?"Сначала старые":"Сначала новые"}</button></div>}

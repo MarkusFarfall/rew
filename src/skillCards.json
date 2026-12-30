@@ -874,5 +874,95 @@
     "Сопоставь требования с наблюдаемыми признаками. Проверь консоль до и после, состояние узлов, финальный ракурс и повторный запуск. В режиме просмотра не запускай Play самостоятельно.",
     "Укажи воспроизведение, ожидаемое и фактическое поведение, артефакты проверки и всё, что осталось непроверенным.",
     []
+  ],
+  "web-interface": [
+    "build",
+    "Use the existing design system. Verify real routes, loading, empty, success, error and recovery states. Inspect the hit target and focus order. Test narrow and wide layouts.",
+    "Check narrow and wide viewports with real controls.",
+    []
+  ],
+  "web-debug": [
+    "verify",
+    "Reproduce before editing. Separate DOM obstruction, exceptions, transport failures, HTTP errors and false success. Assert persisted state after reload with test data. Retest neighboring actions.",
+    "Verify failure, recovery and persistence.",
+    []
+  ],
+  "web-three": [
+    "build",
+    "Use the project's actual Three.js version and render loop. Check canvas dimensions and pixel ratio, color spaces, lighting, loaded resources, draw counts, resize, controls and disposal. Verify motion by comparing frames and world matrices.",
+    "Verify frames after input, resize and teardown.",
+    []
+  ],
+  "web-fiber": [
+    "build",
+    "Keep hooks under Canvas. Preserve shared cached resources, avoid React state per frame, invalidate after imperative changes in demand mode. Confirm a fresh frame after input and idle stability.",
+    "Confirm active and idle frame behavior.",
+    []
+  ],
+  "web-glb": [
+    "build",
+    "Preserve the editable Blender source. Confirm scale, pivots, names, independent materials and action clips before export. Inspect the delivered GLB, load via the real app, verify interactions and return to rest.",
+    "Check exported mesh, material names and pivot in the viewer.",
+    []
+  ],
+  "web-game": [
+    "build",
+    "Play via player inputs. Exercise failure, retry, transitions, duplicate triggers, collision, scoring and reset. Assert visible state and movement. Do not set victory state directly. For a disputed interaction, show a short ordered sequence at the same viewport (before, action result, return if relevant). In checkpoints.review.features identify visible actors and the HUD meaning. In checkpoints.review.tests give actual state transitions, inventory counts, and separately tested negative cases. Avoid full playthrough screenshot dumps.",
+    "Replay a loss, restart and a valid win through controls.",
+    []
+  ],
+  "web-release": [
+    "verify",
+    "Check the exact branch and diff. Verify production assets and direct entry in a clean build. Never publish without explicit task authorization. Report the actual verified commit or the remaining blocker.",
+    "Verify production entry points and the actual commit.",
+    []
+  ],
+  "web-npm": [
+    "inspect",
+    "Read overview tooling and lockfile before choosing a framework. For an empty project select a template. For existing repos preserve the package manager. When overview.commands is true use web exec with argv for workspace managers, local dependencies and code generation. Stop dev before changing dependencies. Pin compatible peers, install a batch and verify the server before styling.",
+    "Check resolved versions, lockfile and production entry.",
+    []
+  ],
+  "web-vite": [
+    "build",
+    "Identify Vite major, React plugin and Node range. For Vite 8 check Rolldown-compatible plugins and import paths. Split lazy chunks by feature and respect base paths for assets.",
+    "Open a nested URL in a fresh build, trigger the dynamic import and verify asset MIME.",
+    []
+  ],
+  "web-react": [
+    "build",
+    "Derive filtered views from data and URL state, keep editable state separate. Use stable item IDs and cancel stale requests. Fetch independent data concurrently and defer expensive views.",
+    "Reverse two delayed responses. Confirm current data wins, focus remains usable and failed saves retain the draft.",
+    []
+  ],
+  "web-next": [
+    "inspect",
+    "Identify the router, framework version and actual routes. Follow the matching Next guidance. Keep secrets server-side and minimize client boundaries. Validate and authorize mutations on the server. Stream slow sections independently.",
+    "Test direct entry, history navigation, pending, error and retry states. Stop dev before building and replay the production route.",
+    []
+  ],
+  "web-vitals": [
+    "finish",
+    "Profile cold navigation and first interaction separately. Defer heavy viewers behind an accessible poster. Reserve image dimensions. Distinguish GPU cost, long JS tasks and network delays.",
+    "Compare the same action and viewport before and after. Report measured timing, not inferred field metrics.",
+    []
+  ],
+  "web-vitest": [
+    "verify",
+    "Use the project's runner. When appropriate add Vitest as a dev dependency and a finite vitest run script. Isolate clocks and storage and keep fixtures deterministic.",
+    "Reproduce one failure, run the focused regression and relevant suite. Check the integrated UI in a browser.",
+    []
+  ],
+  "web-access": [
+    "verify",
+    "Use semantic controls and accessible names. Keep visible focus, Escape and focus return. Provide reduced motion and alternatives to pointer-only 3D controls.",
+    "Complete the main flow by keyboard and check narrow layout, focus return and recovery from invalid input.",
+    []
+  ],
+  "web-webgpu": [
+    "build",
+    "Check renderer and shader support in the installed Three.js revision. Probe WebGPU availability and keep a usable fallback. Separate texture color spaces from lighting and tone mapping.",
+    "Exercise the fallback and resizing. If WebGPU is unavailable mark that path unverified.",
+    []
   ]
 }
