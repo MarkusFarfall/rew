@@ -1,4 +1,4 @@
-# Bridge 12.23 · one chat
+# Bridge 12.24 · one chat
 
 For TASK.webProject read WEB.md first. Use web overview and resume the selected project. Only use Blender if explicitly selected. Do not run native editor routines for pure Web. Preserve all four fields of MCP-WEB-V1 on stdin.
 
@@ -107,7 +107,7 @@ Before delivery run blender audit. For real-world assets run blender audit @dime
 For a visual submission put review_stage (clear version and milestone), review_total (only the views needed for this particular change), and review_frames (authorized actual files for this stage only) into mark or finish. For edits submit only affected areas. Previous camera counts are not targets. Never mix old and new versions or rerun paid checks on unchanged images. Read coverage_at_checkpoint as a snapshot before pending review. In finish_reason state why work is ending, evidence, missing deliverables and any external blocker. If a delivered critic remark is contradicted by direct inspection, include critic_disputes e.g. [{"id":7,"reason":"No gap between parts","evidence":"Underside view and measured contact"}] in mark or finish. Give concrete evidence and leave the decision to the user.
 After further edits following finish, checkpoint again with session mark before a lengthy render. Use a new output label per batch. Prefer tracked background rendering and a completion manifest. Record the source path, output folder, expected count and unfinished steps for handoff. Check that final outputs are newer than the last save and from this batch. Submit only changed final images with review_frames. Do not claim the previous review covers new outputs. Never terminate an unverified process by PID alone.
 
-## Bridge 12.23 shortcuts
+## Bridge 12.24 shortcuts
 Only run checks relevant to the request and authorized editors. Avoid unneeded loops. Continue useful independent work during review.
 - With history, session recover reads the handoff without changing the run. since_checkpoint summarizes calls, observed files and jobs. They may be incomplete. Inspect unknown outcomes in the editor before repeating. work submit UNIQUE_ID editor.tool @args.json persists a job. Reattach via work result ID or work wait ID, even after resuming the task. Never replay unknown changes. session progress "[code] Implementing ..." distinguishes writing from a pause.
 - outputs --prepare returns task_folders. Prefer renders/TASK_ID and exports/TASK_ID for new work. A pinned editor may require guarded code. On a path mismatch stop that edit and report it. Never disable guards.

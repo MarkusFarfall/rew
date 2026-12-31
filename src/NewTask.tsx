@@ -1,5 +1,6 @@
-import {recommend,type WebTarget} from "./webMethods";
-import {availableFor,engines,library,selectGuides} from "./library";
+import {type WebTarget} from "./webMethods";
+import {intent,webGuideLimit} from "./webPlan";
+import {availableFor,engines,library,mergeWeb} from "./library";
 import { useState, useRef, useEffect } from "react";
 import {
   Copy,
@@ -56,6 +57,7 @@ type Props = {
   webPanel?:React.ReactNode;
   webTarget?:WebTarget;
   webRevision?:string;
+  enableBlender?:()=>void;
   babylonMode?:string;
   vault?: (action: string, fields?: object) => Promise<string>;
   en?: boolean;
@@ -124,12 +126,15 @@ export default function NewTask(p: Props) {
   const [id, change] = useState(makeId);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [manual, chooseGuides] = useDraft<string[]|undefined>(web,undefined);
+  const [pinned,pin]=useDraft<string[]>(web,[])
+  const [excluded,exclude]=useDraft<string[]>(web,[])
   const [query, searchGuides] = useDraft(web,"");
   const [topic, filterGuides] = useDraft(web,"");
   const scope=web?(p.webTarget?.blender?"web-blender":"web"):o.engine
   const pool = availableFor(scope);
-  const visibleGuides = pool.filter(g=>(!topic || g.engine===topic) &&
-    (g.match.test(query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
+  const filter=pool.some(g=>g.engine===topic)||web&&topic==="projects"?topic:""
+  const visibleGuides = pool.filter(g=>(!filter || g.engine===filter || filter==="projects"&&g.id.startsWith("project-")) &&
+    (g.match.test(web?intent(query.trim()):query.trim().toLowerCase()) || (g.title+" "+g.work+" "+g.id+" "+g.pattern).toLowerCase().includes(query.trim().toLowerCase())));
   // Read-only intent must reach both planner stages before the task is compiled.
   const autoAudit=p.desktop && o.mode==="auto" && readOnlyRequest(task);
   const target=p.webTarget;
@@ -138,19 +143,32 @@ export default function NewTask(p: Props) {
     { ...o, ...(target?{engine:target.blender?"blender" as const:"auto" as const,webProject:target}:{}), mode:autoAudit?"audit":o.mode, history: o.history && p.canRemember },
     p.source,
     refs,
-    target?target.blender?undefined:[]:manual,
+    manual,
   );
-  if(target){
-    inputSpec.guides=selectGuides(task,scope,manual).map(g=>g.id)
-    inputSpec.manualGuides=manual!==undefined
-    inputSpec.hints.skills=[...recommend(target,task),...(target.blender?inputSpec.hints.skills:[])];
-    if(!target.blender)inputSpec.hints.editor="auto";
+  if(target&&!manual){
+    inputSpec.pinned=pinned.filter(id=>pool.some(g=>g.id===id))
+    inputSpec.excluded=excluded.filter(id=>pool.some(g=>g.id===id))
+    inputSpec.guides=mergeWeb(scope,[...inputSpec.pinned,...inputSpec.guides],excluded).map(g=>g.id)
   }
-  const ai = usePlanner(inputSpec, p.vault);
+  const ai = usePlanner(inputSpec, p.vault,undefined,p.webRevision);
   const h = ai.hints;
   const merged={...inputSpec,hints:h??inputSpec.hints,guides:ai.selected?.ids??inputSpec.guides};
   const spec=p.desktop?studioTask(merged):merged;
   const activeGuides=h?.production?.ids ?? ai.selected?.ids ?? spec.guides;
+  const rows=spec.outcomes??[]
+  const unavailable=rows.filter(o=>o.blocked)
+  function resetGuides(){
+    chooseGuides(undefined);pin([]);exclude([])
+  }
+  function toggleGuide(id:string,on:boolean){
+    const keep=(ids:string[])=>ids.filter(k=>k!==id&&!(on&&id.startsWith("project-")&&k.startsWith("project-")))
+    if(!web||manual){
+      chooseGuides([...keep(manual??activeGuides),...(on?[id]:[])])
+    }else{
+      pin([...keep(pinned),...(on?[id]:[])])
+      exclude([...excluded.filter(k=>k!==id),...(on?[]:[id])])
+    }
+  }
   const plan = h || p.desktop
       ? {
           engine: spec.hints.editor,
@@ -348,13 +366,26 @@ export default function NewTask(p: Props) {
             <button
               className="nt-clear"
               title="Очистить задачу"
-              onClick={() => {restore(task);write("");chooseGuides(undefined);textarea.current?.focus()}}
+              onClick={() => {restore(task);write("");resetGuides();textarea.current?.focus()}}
             >
               <X />
             </button>
           )}
         </div>
       </div>
+      {web&&target&&rows.length>0&&<div className="nt-requirements">
+        <details>
+          <summary>В задании · {rows.length-unavailable.length} из {rows.length} требований</summary>
+          <ul>{rows.map(o=><li key={o.id} className={o.blocked?"missing":""}>{o.title}
+            {o.blocked&&<small> · {o.blocked}</small>}
+            {o.id==="sound"&&o.title==="Реальные звуки"&&<small> · Проверить источник записей</small>}
+          </li>)}</ul>
+          <p>Список составлен по тексту. Агент проверит результат во время работы.</p>
+        </details>
+        {!!unavailable.length&&<div role="status">Для создания модели нужен Blender.
+          {p.enableBlender&&<button type="button" onClick={p.enableBlender}>Подключить Blender к задаче</button>}
+        </div>}
+      </div>}
       {pasting&&<p role="status">Добавляю вложения…</p>}
       {p.attachments?.(refs, attach)}
       {!p.desktop && <div className="nt-link">
@@ -474,31 +505,33 @@ export default function NewTask(p: Props) {
       <div className="nt-end">
         {!p.desktop&&actions}
       <details className="guide-shelf">
-        <summary>Библиотека промтов <small>{manual?"Вручную":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small>{p.desktop&&<ChevronDown/>}</summary>
-        {web?<p>Примеры 2026 года. Вставьте задачу или выберите до пяти шаблонов для своего описания. Ссылки на исходные проекты доступны внутри каждого примера.</p>:<p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>}
+        <summary>Библиотека промтов <small>{manual?manual.length?"Только выбранные":"Без шаблонов":web&&pinned.length?"С закреплёнными":ai.selected?"Подбор ИИ":"Авто"} · {activeGuides.length} из {pool.length}</small>{p.desktop&&<ChevronDown/>}</summary>
+        {web?<p>Вставка примера меняет только текст. Закрепите нужные шаблоны, остальные Studio подберёт по задаче. Снятая отметка исключает шаблон до сброса.</p>:<p>ИИ выбирает и объединяет до пяти шаблонов. В бесплатном режиме используются исходные тексты. Выбор вручную заменяет автоподбор. В режиме «Авто» выбранные шаблоны задают редакторы. При смене редактора вернётся автоматический режим.</p>}
         <div className="guide-tools">
-          <button type="button" aria-pressed={!manual} onClick={()=>chooseGuides(undefined)}>Авто</button>
+          <button type="button" aria-pressed={!manual} onClick={resetGuides}>Авто</button>
+          {web&&<button type="button" aria-pressed={!!manual?.length} disabled={!activeGuides.length} onClick={()=>chooseGuides(activeGuides)}>Только выбранные</button>}
+          {web&&(excluded.length>0||pinned.length>0)&&<button type="button" onClick={resetGuides}>Сбросить выбор</button>}
           <button type="button" onClick={()=>chooseGuides([])}>Без шаблонов</button>
-          <select aria-label="Редактор шаблона" value={topic} onChange={e=>filterGuides(e.target.value)}>
-            <option value="">Все доступные</option>
+          <select aria-label="Редактор шаблона" value={filter} onChange={e=>filterGuides(e.target.value)}>
+            <option value="">Все доступные</option>{web&&<option value="projects">Готовые проекты</option>}
             {Object.entries(engines).filter(([id])=>pool.some(g=>g.engine===id)).map(([id,t])=><option key={id} value={id}>{t}</option>)}
           </select>
           <input type="search" value={query} aria-label="Поиск промтов" placeholder={web?"Например, каталог или R3F":"Например, локти"} onChange={e=>searchGuides(e.target.value)}/>
         </div>
-        <div className="guide-tools">{library.filter(g=>activeGuides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>chooseGuides(activeGuides.filter(id=>id!==g.id))}>{g.title} ×</button>)}</div>
+        <div className="guide-tools">{library.filter(g=>activeGuides.includes(g.id)).map(g=><button type="button" key={g.id} onClick={()=>toggleGuide(g.id,false)}>{g.title} ×</button>)}</div>
         <div className="guide-list">
           {!visibleGuides.length && <p>Ничего не найдено. Измените запрос или редактор.</p>}
           {visibleGuides.map(g=>{
             const on=activeGuides.includes(g.id);
             return <div key={g.id}>
-              <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&activeGuides.length>=5}
-                onChange={()=>chooseGuides(on?activeGuides.filter(id=>id!==g.id):[...activeGuides,g.id])}/>
-              <details><summary>{g.title} <small>{engines[g.engine]}</small></summary>
+              <input type="checkbox" aria-label={g.title} checked={on} disabled={!on&&activeGuides.length>=(web?webGuideLimit:5)}
+                onChange={()=>toggleGuide(g.id,!on)}/>
+              <details><summary>{g.title} <small>{g.id.startsWith("project-")?"Проект":engines[g.engine]}</small></summary>
+              {web&&on&&!manual&&<button type="button" onClick={()=>pinned.includes(g.id)?pin(pinned.filter(id=>id!==g.id)):toggleGuide(g.id,true)}>{pinned.includes(g.id)?"Открепить":"Закрепить"}</button>}
               {g.example && <p><i>{g.example}</i></p>}
               {g.reference&&g.example&&<>
-                <button type="button" disabled={!!task.trim()&&task.includes(g.example)} onClick={()=>{
+                <button type="button" disabled={task.includes(g.example)||task.trimEnd().length+g.example.length+(task.trim()?1:0)>7000} onClick={()=>{
                   write(task.trim()?task.trimEnd()+"\n"+g.example:g.example!)
-                  chooseGuides([g.id,...activeGuides.filter(k=>k!==g.id)].slice(0,5))
                   textarea.current?.focus()
                 }}>{task.trim()?"Добавить к задаче":"Вставить пример"}</button>
                 <p>{g.reference}</p><code className="guide-link">{g.source}</code>

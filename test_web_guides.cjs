@@ -5,8 +5,8 @@ const mod={}
 new Function("module",result.outputFiles[0].text)(mod)
 const {availableFor,selectGuides,initial,specification,studioTask,requestFor,selectMaterials,detailRequest,brief,recommend}=mod.exports
 const web=availableFor("web")
-assert.equal(web.length,12)
-assert.equal(new Set(web.map(g=>g.id)).size,12)
+assert.equal(web.length,23)
+assert.equal(new Set(web.map(g=>g.id)).size,23)
 assert(availableFor("auto").every(g=>g.engine!=="web"))
 assert(availableFor("both").every(g=>g.engine!=="web"))
 assert(availableFor("web-blender").some(g=>g.engine==="blender"))
@@ -14,7 +14,7 @@ const target={environment:true,build:true,edit:true,input:true,blender:false,sta
 for(const guide of web){
   assert.match(guide.source,/github\.com\/.*\/(tree|blob)\/[a-f0-9]{40}\//)
   assert.match(guide.reference,/2026/)
-  assert.equal(selectGuides(guide.example,"web",[guide.id])[0].id,guide.id)
+  assert(selectGuides(guide.example,"web").some(g=>g.id===guide.id),guide.id)
   const s=specification(guide.example,{...initial,webProject:target},undefined,[],[])
   s.guides=[guide.id]
   s.hints.skills=recommend(target,s.task)
@@ -29,4 +29,4 @@ for(const guide of web){
   const text=brief(spec,"web-case","{{BRIDGE_CONNECT}}",false,false,"",true)
   assert(text.includes(guide.check)&&text.includes("web deps")&&text.includes("web server"))
 }
-console.log("12 guided projects, both planner stages and editor isolation OK")
+console.log("23 guided projects, both planner stages and editor isolation OK")

@@ -1,3 +1,4 @@
+import {intent,outcomesFor} from "./webPlan";
 import {recommend,webInstructions,type WebTarget} from "./webMethods";
 import {selectGuides,guideText} from "./library";
 import routes from "./routes.json";
@@ -91,18 +92,22 @@ export function specification(
   refs: string[] = [],
   manual?: string[],
 ) {
-  const targets = new Set(selectGuides(task,o.engine,manual).map(g=>g.engine));
+  const scope=o.webProject?(o.webProject.blender?"web-blender":"web"):o.engine;
+  const targets = new Set(selectGuides(task,scope,manual).map(g=>g.engine));
   const preferred: Settings["engine"] = targets.has("babylon")
     ? targets.has("blender") ? targets.has("unity") ? "babylon-blender-unity" : "babylon-blender" : targets.has("unity") ? "babylon-unity" : "babylon"
     : targets.has("unity") ? targets.has("blender") ? "both" : "unity" : targets.has("blender") ? "blender" : "auto";
-  const locked = o.engine==="auto" && !!manual?.length && targets.size>0;
-  const plan = route(task, locked ? {...o,engine:preferred} : o);
+  const locked = !o.webProject && o.engine==="auto" && !!manual?.length && targets.size>0;
+  const plan = route(o.webProject?intent(task):task, locked ? {...o,engine:preferred} : o);
   const audit = o.mode === "audit";
   return {
     ...o,
-    engine: locked || plan.engine.startsWith("babylon") ? plan.engine : o.engine,
+    engine: o.webProject?o.engine:locked || plan.engine.startsWith("babylon") ? plan.engine : o.engine,
+    ...(o.webProject&&!audit?{outcomes:outcomesFor(task,o.webProject.blender)}:{}),
+    pinned:undefined as string[]|undefined,
+    excluded:undefined as string[]|undefined,
     manualGuides: manual !== undefined,
-    guides: selectGuides(task, o.engine==="auto" && manual ? "auto" : plan.engine, manual).map(p=>p.id),
+    guides: selectGuides(task, o.webProject?scope:o.engine==="auto" && manual ? "auto" : plan.engine, manual).map(p=>p.id),
     task: task.trim(),
     history: o.history && !audit,
     save: o.save && !audit,
@@ -112,9 +117,9 @@ export function specification(
     refs,
     hints: {
       title: undefined as string|undefined,
-      editor: plan.engine,
+      editor: o.webProject&&!o.webProject.blender?"auto" as const:plan.engine,
       mode: plan.mode,
-      skills: candidatesFor(plan),
+      skills: o.webProject?[...recommend(o.webProject,task),...(o.webProject.blender?candidatesFor(plan):[])]:candidatesFor(plan),
       production: undefined as {ids:string[], text:string, checks:string}|undefined,
       plan: undefined as
         | {
@@ -232,7 +237,7 @@ export function studioTask(input:Spec):Spec {
   const mode=input.mode==="auto"&&(suggested==="audit"||suggested==="edit"||suggested==="create")?suggested:input.mode;
   const audit=mode==="audit";
   const hints={...input.hints,skills:input.webProject?Array.from(new Set([...recommend(input.webProject,input.task),...input.hints.skills])).slice(0,12):studioSkills(input.task,input.hints.editor,input.hints.skills).slice(0,12)};
-  return {...input,hints,mode,save:input.save&&!audit,backup:input.save&&input.backup&&!audit,
+  return {...input,...(audit?{outcomes:undefined}:{}),hints,mode,save:input.save&&!audit,backup:input.save&&input.backup&&!audit,
     paid:input.paid&&!audit,history:input.history&&!audit};
 }
 
@@ -340,6 +345,7 @@ export function brief(
       "For new detailed Blender models verify reference variant and scale, run a simple silhouette pass, inspect multiple angles before detailing, then check surfaces, assemblies, materials and final views separately. For Unity or Babylon games test a playable loop before expanding content. For focused edits start from the existing result and reproduce the defect. Resume from verified work. Skip irrelevant stages.",
       "Respect file and capture permissions. Use measurements and runtime checks when images are unavailable. With history enabled checkpoint each verified stage with evidence, remaining defects, source locations and the next exact action so a fresh agent can continue. Never mark incomplete work done."
     ].join("\n"),
+    spec.webProject && spec.outcomes?.length && !audit && "For every requested TASK.outcomes item deliver the action and verify its check, or report the missing permission or resource. These requirements override optional examples. Never treat a planned check as executed.",
     spec.hints.production && !resume && !audit
       ? "Use TASK.hints.production as a tailored workflow and acceptance tests, subordinate to the task and permissions."
       : guideText(spec.hints.production?.ids ?? spec.guides,spec.webProject?(spec.webProject.blender?"web-blender":"web"):spec.engine,audit),

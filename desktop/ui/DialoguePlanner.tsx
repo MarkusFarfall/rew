@@ -12,12 +12,12 @@ export function DialoguePlanner(p:{id:string;settings?:Partial<Settings>;title:s
  const [request,write]=useState(p.initialText);
  const [edit,setEdit]=useState<{source:string;text:string}>();
  const s=p.settings;
- const spec=studioTask(specification(request,{...initial,engine:s?.engine??"auto",mode:s?.mode==="audit"||readOnlyRequest(request)?"audit":"edit",quality:s?.quality??initial.quality,freedom:s?.freedom??initial.freedom,paid:!!s?.paid,save:!!s?.save,web:!!s?.web}));
+ const spec=studioTask(specification(request,{...initial,webProject:s?.webProject,engine:s?.engine??"auto",mode:s?.mode==="audit"||readOnlyRequest(request)?"audit":"edit",quality:s?.quality??initial.quality,freedom:s?.freedom??initial.freedom,paid:!!s?.paid,save:!!s?.save,web:!!s?.web}));
  const ai=usePlanner(spec,call,p.id);
  const h=ai.hints??spec.hints;
  const plan=h.plan;
  const prod=h.production;
- const generated=[request.trim(),spec.mode==="audit"&&"Только анализ. Ничего не изменяй, не запускай и не сохраняй.",prod?.text||[plan?.goal,plan?.priority,plan?.steps,plan?.strategy,plan?.scope,plan?.conflicts].filter(Boolean).join("\n")||guideText(spec.guides,h.editor,spec.mode==="audit"),
+ const generated=[request.trim(),spec.mode==="audit"&&"Только анализ. Ничего не изменяй, не запускай и не сохраняй.",prod?.text||[plan?.goal,plan?.priority,plan?.steps,plan?.strategy,plan?.scope,plan?.conflicts].filter(Boolean).join("\n")||guideText(spec.guides,s?.webProject?(s.webProject.blender?"web-blender":"web"):h.editor,spec.mode==="audit"),
    (prod?.checks||plan?.checks)&&"Проверка — "+(prod?.checks||plan?.checks),
    h.skills.length?"Навыки — "+h.skills.join(", "):"","Сохрани проверенное и текущие разрешения. Отвечай по-русски. Сохрани локализацию проекта, новый интерфейс по умолчанию на русском."].filter(Boolean).join("\n\n");
  const value=edit?.source===generated?edit.text:generated;

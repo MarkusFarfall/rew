@@ -23,18 +23,27 @@ def exercise(ws,kind):
     web.grant(ws,"demo",dict(root=str(root),**target),spec)
     def send(op,jid=None,**params):
         return web.dispatch(db.path,dict(action=op,job=jid,params=params,run=run))
-    def job(op,jid,**params):
+    def job(op,jid,missing_audio=False,**params):
         result=send(op,jid,**params)
         for _ in range(3600):
             if result["state"]!="running":break
             if op=="server":env.serve_pending(db.path)
             time.sleep(.15)
             result=send("status",jid)
+        if missing_audio:
+            report=result["result"]
+            errors=report["issues"]
+            assert result["state"]=="done" and not report["ok"]
+            assert any(i["kind"]=="http" and i["detail"]=="404 /missing.wav" for i in errors),errors
+            assert all(i["kind"] in ("http","console") and "404" in i["detail"] for i in errors),errors
+            assert len(report["steps"])==len(params["steps"])
+            print("Missing recording detected, fallback and controls verified",flush=True)
+            return report
         assert result["state"]=="done" and result["result"].get("ok"),str({k:v for k,v in (result["result"] or {}).items() if k in ("error","diagnosis","issues","conflicts")})[:1200]
         print(kind,op,jid,"OK",flush=True)
         return result["result"]
     assert send("overview")["environment"]
-    properties=dict(template=kind)
+    properties=dict(template="three" if kind=="air" else kind)
     if kind=="react":
         properties.update(add=["clsx"],dev=["@types/react"])
     job("deps","init",**properties)
@@ -49,10 +58,13 @@ def exercise(ws,kind):
         pkg["scripts"]["test"]="node -e \"process.exit(0)\""
         (root/"package.json").write_text(json.dumps(pkg))
         job("run","tests",script="test")
+    steps=[]
+    if kind=="air":
+        from planner_asset_fixture import prepare
+        steps=prepare(ws,root,sys.argv[2])
     job("server","start")
     initial=web.live_status(ws,root,dict(id="demo"))
     assert initial["owned"] and initial["url"] and not initial["needsBind"]
-    steps=[]
     if kind in ("react","next","fiber","next-fiber"):
         steps=[dict(op="click",selector="#demo"),dict(op="text",selector="#demo",value="Coral" if "fiber" in kind else "Clicks 1")]
     job("check","dev",steps=steps,width=800)
@@ -60,10 +72,13 @@ def exercise(ws,kind):
     job("server","stop",action="stop")
     assert not web.live_status(ws,root,dict(id="demo"))["url"]
     job("build","production")
-    job("check","final",steps=steps,build="production",width=800)
+    if kind=="air":
+        failed=[dict(op="click",selector="#missing"),dict(op="text",selector="#status",value="Recording unavailable"),*steps[:-1]]
+        job("check","missing",missing_audio=True,steps=failed,build="production",width=390)
+    job("check","final",steps=steps,build="production",width=1440 if kind=="air" else 800)
 
 if __name__=="__main__":
-    for kind in sys.argv[1:] or env.TEMPLATES:
+    for kind in (["air"] if sys.argv[1:2]==["air"] else sys.argv[1:] or env.TEMPLATES):
         with tempfile.TemporaryDirectory(prefix="Studio npm ",ignore_cleanup_errors=True) as temp:
             try:exercise(Path(temp).resolve(),kind)
             finally:runtime.shutdown()

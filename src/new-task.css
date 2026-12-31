@@ -317,3 +317,12 @@
 .dp-modal textarea {box-sizing:border-box;display:block;width:100%;margin-top:8px;padding:12px;resize:vertical;line-height:1.5}
 .dp-modal p {white-space:pre-wrap;overflow-wrap:anywhere}
 .dp-modal .newtask>button:last-child:enabled {background:#147560;color:white}
+
+.nt-requirements {margin:10px 0;padding:10px 14px;border:1px solid var(--line,#80808055);border-radius:12px;font-size:13px}
+.nt-requirements summary {cursor:pointer;font-weight:600}
+.nt-requirements ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:6px 16px;padding-left:18px}
+.nt-requirements li::marker {color:#209b84}
+.nt-requirements li.missing::marker {color:#cf882a}
+.nt-requirements p,.nt-requirements small {color:var(--muted);font-size:12px}
+.nt-requirements [role=status] {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.nt-requirements button {font:inherit;cursor:pointer;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:6px 10px}

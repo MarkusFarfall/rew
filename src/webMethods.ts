@@ -1,7 +1,9 @@
+import {intent} from "./webPlan"
 import skills from "./webSkills.json"
 export type WebTarget={stack:string[],blender:boolean,edit:boolean,input:boolean,build:boolean,environment?:boolean,commands?:boolean}
 export const methods: Record<string,string>=Object.fromEntries(Object.entries(skills).map(([id,v])=>[id,v.tip+" "+v.check]))
 export function recommend(t:WebTarget,task:string){
+ task=intent(task)
  const three=t.blender||t.stack.includes("three")||/three|3д|3d|glb|gltf|r3f/i.test(task)
  const fiber=t.stack.includes("@react-three/fiber")||/fiber|r3f/i.test(task)
  const next=t.stack.includes("next")||/next[. ]?js|next\b|некст/i.test(task)

@@ -20,7 +20,7 @@ import http.client
 import ctypes as ct
 import urllib.parse
 
-CURRENT = "7.2.0"
+CURRENT = "7.3.0"
 REPO = "MarkusFarfall/rew"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 CAP = 300 * 1024**2

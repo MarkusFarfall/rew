@@ -1,3 +1,4 @@
+import {catalogVersion} from "./webPlan";
 import {library} from "./library";
 import {QualityMemory} from "./QualityMemory";
 import {FirstPass} from "./nyx";
@@ -19,6 +20,7 @@ export function usePlanner(
   spec: Spec,
   vault?: (action: string, fields?: object) => Promise<string>,
   projectId?: string,
+  localRevision?:string,
 ) {
   const [first,rememberFirst]=useState<{signature:string,pass:FirstPass}>();
   const [choice, choose] = useState<Choice>("local"),
@@ -80,6 +82,7 @@ export function usePlanner(
     spec.task,
     spec.guides,
     spec.manualGuides,
+    spec.webProject, localRevision, spec.pinned, spec.excluded, catalogVersion, spec.refs,
     spec.engine,
     spec.mode,
     spec.quality,
@@ -87,7 +90,7 @@ export function usePlanner(
     spec.save,
     spec.web,
     spec.paid,
-    vault&&!projectId?spec.refs?.length:undefined,
+    spec.source, spec.history, spec.backup,
     visible,
     sourceKey,
     choice,
@@ -148,7 +151,7 @@ export function usePlanner(
       {choice !== "local" && (
         <>
           {(!current||!vault)&&<p>
-            Два платных запроса к Nyxos. Сначала отправим задачу, настройки, контекст и названия материалов. Затем отправим задачу с контекстом и выбранными инструкциями. Уберите секреты.{vault&&!projectId?" Из вложений передаётся только их количество.":""}
+            Два платных запроса к Nyxos. Сначала отправим задачу, настройки, контекст, названия материалов и примеры заданий. Затем отправим задачу с контекстом и выбранными инструкциями. Уберите секреты.{vault&&!projectId?" Из вложений передаётся только их количество.":""}
           </p>}
           <details className="nt-context">
             <summary>{visible?"Контекст добавлен · "+visible.length+" симв.":"Добавить контекст проекта"}</summary>

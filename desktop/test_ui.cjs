@@ -17,7 +17,7 @@ async function check(browser) {
       return route.abort();
     }
     if(url.origin==="http://127.0.0.1:49123")return route.fulfill({contentType:"text/html",body:'<button onclick="this.textContent=42">Demo</button>'})
-    const root = {"studio.test":"desktop/web", "web.test":"dist"}[url.hostname];
+    const root = {"studio.test":process.env.STUDIO_UI_TEST_ROOT||"desktop/web", "web.test":"dist"}[url.hostname];
     if (!root || url.protocol !== "http:") return route.abort();
     return route.fulfill({path:path.resolve(root, url.pathname.slice(1) || "index.html")});
   });
@@ -95,7 +95,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.2.0",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.3.0",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -157,7 +157,29 @@ async function check(browser) {
   await page.frameLocator(".wp iframe").getByText("42").waitFor()
   await click("Скрыть сайт",wp)
   await page.evaluate(()=>window.liveDemo=false)
+  assert((await shelf.locator(":scope > summary").innerText()).includes("Авто"))
+  await shelf.getByRole("button",{name:"Закрепить",exact:true}).click()
+  await text.fill("мне надо веб проект лютый красивый с анимациями и т.д. , так же надо сделать уникальный дизайн, интегрировать три джс, и использовать блендер для создания реалитсичных моделей.  так же сделай модель в блендере очень реалистичную кондиционера, и сделай ему анимации и взрыв схему, и реальные звуки. так же интегрируй в три джс это все чтобы отлично работало и добавь персонажа анимировано тудаже.")
+  const outcomes=page.locator(".nt-requirements")
+  await outcomes.getByText("В задании · 7 из 8 требований").waitFor()
+  await outcomes.getByRole("button",{name:"Подключить Blender к задаче"}).click()
+  await outcomes.getByText("В задании · 8 из 8 требований").waitFor()
+  const explode=shelf.getByLabel("Взрыв-схема и обратная сборка",{exact:true})
+  assert(await explode.isChecked())
+  await explode.uncheck()
+  assert(!await explode.isChecked())
+  await click("Сбросить выбор",shelf)
+  assert(await explode.isChecked())
+  await click("Только выбранные",shelf)
+  await wp.getByLabel(/Создать или доработать модели/).uncheck()
+  assert.equal(await explode.count(),0)
+  await wp.getByLabel(/Создать или доработать модели/).check()
+  assert(await explode.isChecked())
   await click("Авто",shelf)
+  await commit.click()
+  await page.waitForFunction(()=>window.taskSpec?.outcomes?.length===8)
+  assert(await page.evaluate(()=>window.copied.includes("project-air")&&window.copied.includes("Verify recording sources")&&window.taskSpec.guides.includes("explode")))
+  await wp.getByLabel(/Создать или доработать модели/).uncheck()
   await shelf.locator(":scope > summary").click()
   await click("Отсоединить",wp)
   await click("Новый HTML",wp)
@@ -165,9 +187,9 @@ async function check(browser) {
   await wp.getByLabel(/Создать или доработать модели/).check()
   await text.fill("Сделай сайт с моделью из Blender")
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
-  await page.waitForFunction(()=>window.taskSpec?.webProject?.blender)
+  await page.waitForFunction(()=>window.taskSpec?.webProject?.blender&&window.taskSpec.task==="Сделай сайт с моделью из Blender")
   const webText=await page.evaluate(()=>window.copied)
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.23.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.24.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
