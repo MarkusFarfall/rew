@@ -194,7 +194,7 @@ def stop(server):
         server.server_close()
 
 
-def capture(root,cfg,params,output):
+def capture(root,cfg,params,output,*,expected=None):
     require(shutil.which("node"),"Для проверки установите Node.js 22 и Microsoft Edge")
     url=address(cfg.get("url",""))
     require(not params.get("dist"),"Use build: JOB_ID to verify an isolated production build")
@@ -206,6 +206,7 @@ def capture(root,cfg,params,output):
         q={k:v for k,v in params.items() if k in ("path","selector","width","height","steps")}
         if url and cfg.get("server"):
             require(server_identity(url)==cfg["server"],"Server owner changed")
+        if expected:q["expectedGLB"]=expected
         q.update(staticPreview=server is not None,starter=(root/"studio-scene.mjs").is_file() and (root/"model.json").is_file(),output=str(output),url=url or "http://"+server.host,interactive=cfg.get("input") is True)
         env={k:v for k,v in os.environ.items() if k.upper() in {"SYSTEMROOT","PATH","PROGRAMFILES","PROGRAMFILES(X86)","LOCALAPPDATA","USERPROFILE","WINDIR","COMSPEC"}}
         # Chromium appends a large profile tree. Avoid the two 64-character job path components.
@@ -307,12 +308,12 @@ def project_action(workspace,q):
         data=json.loads(row["answer"])
         if op=="snapshot":
             image=folder/"page.png"
-            require(row["kind"]=="check" and plain(image) and image.stat().st_nlink==1 and
+            require(row["kind"] in ("check","trial") and plain(image) and image.stat().st_nlink==1 and
                     image.stat().st_size<=12*1024*1024,"Снимок недоступен или слишком большой")
             raw=image.read_bytes()
             require(hashlib.sha256(raw).hexdigest()==data["sha256"],"Снимок изменился")
             return dict(image=base64.b64encode(raw).decode(),report=data)
-        require(op=="undo" and cfg["edit"] and row["kind"]=="apply","Откат недоступен")
+        require(op=="undo" and cfg["edit"] and row["kind"] in ("apply","trial"),"Откат недоступен")
         db.execute("BEGIN IMMEDIATE")
         recover_jobs(db,workspace,root)
         require(config(db,task)==cfg,"Права доступа изменились")
@@ -593,6 +594,40 @@ def restore(root,folder):
     return dict(restored=not conflicts,conflicts=conflicts)
 
 
+def trial(root,folder,params,workspace,current,cfg,task):
+    """One speculative batch. An interrupted worker is rolled back by recover_jobs."""
+    check=params.get("check")
+    require(isinstance(check,dict) and check.get("steps") and not check.get("build"),"Supply a live check with assertions")
+    require(any(s.get("op") in ("fits","visible","hidden","scene","text","state","range","apart")
+                for s in check["steps"]),"Missing observable assertion")
+    models=[f for f in params["files"] if f["path"].lower().endswith(".glb")]
+    if models:
+        require(len(models)==1 and any(s.get("op")=="scene" and s.get("meshes") and s.get("object")
+                and not s.get("absent") for s in check["steps"]),"Assert a named mesh scene")
+        check=dict(check,expectedGLB=models[0]["sha256"])
+    with LOCK:
+        current()
+        batch=mutate(root,folder,params,workspace,current)
+    result=dict(files=batch["files"],ok=False)
+    try:
+        stamp=revision(root)
+        require(stamp,"Source scan incomplete")
+        report=capture(root,cfg,check,folder/"page.png",expected=check.get("expectedGLB") if models else None)
+        current()
+        result.update(report)
+        require(stamp==revision(root) and all(sha(resolve(root,f["path"]))==f["after"] for f in batch["files"]),
+                "Project changed during trial")
+        require(report.get("ok") and 200<=report.get("documentStatus",0)<300,"Browser assertions failed")
+        if models:
+            require(report.get("assetMatched"),"Browser did not load this GLB")
+        return dict(result,source_stamp=stamp,dev_server=bool(cfg.get("url")),verified=True)
+    except Exception as exc:
+        with LOCK:
+            result.update(restore(root,folder))
+        return dict(result,ok=False,stale=True,verified=False,
+                    error=str(exc)[:220] if isinstance(exc,ValueError) else type(exc).__name__)
+
+
 def dispatch(path,q):
     workspace=path.parent
     run=q.get("run")
@@ -616,8 +651,8 @@ def dispatch(path,q):
         audit=dict(entries=[p for p in paths if p in ("index.html","main.js","model.json","package.json") or p.endswith(("/main.ts","/main.tsx","/page.tsx","/App.tsx","/main.js"))][:16],
                    models=[p for p in paths if p.lower().endswith((".glb",".gltf"))][:24],
                    adapter="studio-scene.mjs" in paths,server="external" if cfg["url"] else "static",
-                   last_edit=next((r for r in recent if r["kind"] in ("apply","restore")),None),
-                   last_check=next((r for r in recent if r["kind"]=="check"),None))
+                   last_edit=next((r for r in recent if r["kind"] in ("apply","trial","restore")),None),
+                   last_check=next((r for r in recent if r["kind"] in ("check","trial")),None))
         return dict(project=root.name,environment=env.authorized(cfg),commands=env.authorized(cfg) and cfg.get("commands") is True,tooling=env.inspect(root) if env.authorized(cfg) else None,blender=bool(cfg.get('blender')),audit=audit,exports=linked_exports(workspace,task,root),edit=cfg["edit"],input=cfg["input"],build=cfg["build"],jobs=jobs,**info)
     if action=="history":
         with registry(workspace) as db:
@@ -656,7 +691,7 @@ def dispatch(path,q):
             if state=="running" and time.time()-job["ts"]>1000:
                 state="unknown"
             result=dict(job=jid,state=state,result=json.loads(job["answer"]))
-            if action=="check" and state=="done" and q.get("wait") is True:
+            if state=="done" and (action=="trial" or action=="check" and q.get("wait") is True):
                 db.commit()  # Release writer lock before scanning sources.
                 saved=result["result"]
                 if saved.get("source_stamp") and saved["source_stamp"]!=revision(root):
@@ -665,7 +700,7 @@ def dispatch(path,q):
             if state in ("unknown","error") and (folder/"manifest.json").exists():
                 result["files"]=[{**m,"current":sha(resolve(root,m["path"]))} for m in json.loads((folder/"manifest.json").read_text())]
             return result
-        require(action in ("apply","restore","check","build","link","deps","run","server","exec"),"Unknown job or action")
+        require(action in ("apply","trial","restore","check","build","link","deps","run","server","exec"),"Unknown job or action")
         require(action=="check" or cfg["edit"],"Read only")
         if action in ("deps","run","server","exec"):
             require(env.authorized(cfg),"Environment access disabled. Select autonomous development in Studio.")
@@ -677,7 +712,7 @@ def dispatch(path,q):
             db.execute("INSERT INTO server_queue VALUES(?,?,?,?)",(task,jid,run,verb))
         if action=="restore":
             original=db.execute("SELECT kind FROM workers WHERE task=? AND id=?",(task,identifier(params["job"]))).fetchone()
-            require(original and original[0]=="apply","Restore applies only to source edits")
+            require(original and original[0] in ("apply","trial"),"Restore applies only to source edits")
         require(action!="link" or cfg.get("blender"),"Not a Blender task")
         require(action!="build" or cfg["build"],"Build disabled")
         require(not db.execute("SELECT 1 FROM webjobs JOIN workers USING(task,id) WHERE state='running' AND root=?",(str(root),)).fetchone(),"Web operation in progress. Check status.")
@@ -699,6 +734,8 @@ def dispatch(path,q):
                 result=env.execute_tool(root,folder,params,current)
             elif action=="run":
                 result=env.run_script(root,folder,params,current)
+            elif action=="trial":
+                result=trial(root,folder,params,workspace,current,cfg,task)
             elif action=="link":
                 current()
                 result=link_export(workspace,task,root,params)
@@ -914,13 +951,13 @@ def recover_jobs(db,workspace,root):
                 else:
                     answer.update(env.recover(root,folder))
                     state="error"
-            elif row["kind"]=="apply":
+            elif row["kind"] in ("apply","trial"):
                 manifest=folder/"manifest.json"
                 if manifest.is_file():
                     require(folder.resolve()==folder and plain(manifest),"Redirected backup")
                     files=json.loads(manifest.read_text("utf8"))
                     current=[sha(resolve(root,f["path"])) for f in files]
-                    if all(val==item["after"] for val,item in zip(current,files)):
+                    if row["kind"]=="apply" and all(val==item["after"] for val,item in zip(current,files)):
                         answer=dict(files=files,verified=False,recovered=True)
                         state="done"
                     else:

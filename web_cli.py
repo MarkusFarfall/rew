@@ -47,6 +47,26 @@ def cli(args,run,send,read):
             delay=min(3,delay*1.6)
         return result
     match args:
+        case ["repair",prefix,source,shot]:
+            spec=read(source)
+            choices=spec["candidates"]
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,55}",prefix) or not isinstance(choices,list) or not 1<=len(choices)<=2:
+                raise ValueError("web repair PREFIX @repair.json shot.png requires 1–2 candidates")
+            attempts=[]
+            for i,files in enumerate(choices,1):
+                job=f"{prefix}-try{i}"
+                part=wait("trial",job,dict(files=files,check=spec["check"]))
+                report=part.get("result") or {}
+                attempts.append(dict(job=job,state=part["state"],error=report.get("error"),issues=report.get("issues",[])[:5],
+                                     restored=report.get("restored"),conflicts=report.get("conflicts",[])))
+                if part["state"]!="done":break
+                if report.get("ok") and report.get("verified"):
+                    download(job,shot,report)
+                    print(json.dumps(dict(ok=True,attempts=attempts,result=report),ensure_ascii=False))
+                    return
+                if not report.get("restored") or not report.get("issues"):break
+            print(json.dumps(dict(ok=False,attempts=attempts,reason="Inspect last job and file hashes before further edits"),ensure_ascii=False))
+            raise SystemExit(1)
         case ["publish-model",prefix,source,shot]:
             spec=read(source)
             if not re.fullmatch(r"[a-zA-Z0-9_-]{1,55}",prefix) or not isinstance(spec,dict):

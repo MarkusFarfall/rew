@@ -61,6 +61,24 @@ async function test(){
  const repaired=await analyze(...args.slice(0,5),async()=>({content:[{type:"text",text:JSON.stringify(partial)}]}),undefined,pass)
  assert(repaired.hints.production.text.includes("shape of the front panel"))
  assert(repaired.hints.production.checks.includes("foot contact"))
+ const shared="Verify the complete workflow after a cold reload."
+ const mobile="Inspect the mobile layout at 390px and desktop at 1440px, including keyboard focus."
+ const replay={...partial,production:{text:task,checks:[shared,"design: "+mobile,"[design] "+mobile,"character: ok"].join("\n")}}
+ const merged=await analyze(...args.slice(0,5),async()=>({content:[{type:"text",text:JSON.stringify(replay)}]}),undefined,pass)
+ const lines=merged.hints.production.checks.split("\n")
+ assert.equal(lines.length,1+spec.outcomes.length)
+ assert.equal(lines[0],shared)
+ assert(lines.find(x=>x.startsWith("[design] ")).includes(mobile))
+ assert.equal(lines.join("").split(mobile).length,2)
+ assert(lines.join("").includes("Inspect mobile layout at 390px and 1440px."))
+ const legacy={...replay,coverage:undefined,production:{text:task+" Design a hero layout based on the panel.",checks:[shared,"design: "+mobile,"design: 320px","sound: Missing audio must not freeze controls. Verify recording rights.","model: invoke Blender"].join("\n")}}
+ const denied=make(task,{...target,blender:false})
+ const again=await analyze(denied,...args.slice(1,5),async()=>({content:[{type:"text",text:JSON.stringify(legacy)}]}),undefined,{...pass,selected:selectMaterials(JSON.stringify(aiPick),denied)})
+ const checks=again.hints.production.checks
+ for(const value of [shared,mobile,"320px","Missing audio","recording rights","without invoking Blender"])assert(checks.includes(value),checks)
+ assert(!checks.includes("invoke Blender"))
+ assert(merged.hints.production.checks.includes("foot contact"))
+ assert(detailRequest(spec,"fixture","",selected).system.includes("shared integration tests"))
  console.log("Web project selection, 8 outcomes, grants, exclusions, interrupted planner and recovery OK")
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

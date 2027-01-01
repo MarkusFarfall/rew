@@ -29,6 +29,26 @@ class Web(unittest.TestCase):
             time.sleep(.06)
         self.fail("job timed out")
 
+    def test_interruption(self):
+        file=self.root/"main.js"
+        original=file.read_bytes()
+        options=dict(files=[dict(path=file.name,before=w.sha(file),text="test")],
+                     check=dict(steps=[dict(op="visible",selector="#ok")]))
+        with patch.object(w,"capture",side_effect=TimeoutError()):
+            self.send("trial","fault",**options)
+            report=self.wait("fault")["result"]
+        self.assertTrue(report["restored"])
+        self.assertEqual(file.read_bytes(),original)
+        with patch.object(w,"capture",return_value=dict(ok=True,documentStatus=200)):
+            self.send("trial","crash",**options)
+            self.assertTrue(self.wait("crash")["result"]["ok"])
+        with w.registry(self.home) as db:
+            db.execute("UPDATE webjobs SET state='running',answer='null' WHERE id='crash'")
+            with patch.object(w,"worker_alive",return_value=False):
+                w.recover_jobs(db,self.home,self.root)
+        self.assertEqual(file.read_bytes(),original)
+        self.assertTrue(self.send("status","crash")["result"]["restored"])
+
     def test_batch(self):
         p=self.root/"main.js"
         old=p.read_bytes()
@@ -117,8 +137,10 @@ class Web(unittest.TestCase):
         url=w.desktop(self.home,q)
         try:
             self.assertEqual(w.desktop(self.home,q),url)
-            with urllib.request.urlopen(url) as res:self.assertIn(b"main.js",res.read())
-            with self.assertRaises(urllib.error.HTTPError):urllib.request.urlopen(url+"/.env")
+            # Always exercise the local server, even on machines with a system proxy.
+            direct=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with direct.open(url) as res:self.assertIn(b"main.js",res.read())
+            with self.assertRaises(urllib.error.HTTPError):direct.open(url+"/.env")
         finally:w.desktop(self.home,{**q,"op":"stop"})
 
     @unittest.skipUnless(os.environ.get("STUDIO_TEST_EDGE"),"requires Edge")

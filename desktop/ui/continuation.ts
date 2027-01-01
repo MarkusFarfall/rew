@@ -5,7 +5,7 @@ type Item={text:string;state:string;evidence?:string};
 type Snapshot={
  rev:number;
  babylon?:{events:{id:number;tool:string;subject:string;status:string}[];save_returned:boolean};
- data:{technical?:Technical;plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
+ data:{outcome_report?:{id:string;state:string;evidence:string}[];technical?:Technical;plan?:Item[];verified?:string;next?:string;issues?:string[];requirements?:string[];scene?:string;files?:string[];spec?:{hints?:{production?:{checks?:string};plan?:{checks?:string}}}};
  review?:{plan_review?:{test:string}[];criteria?:{id:string;comparisons?:{label:string;expected:unknown;actual:unknown;match:boolean}[]}[];unlinked?:{id:string;text:string}[];removed?:string[]};
  calls?:{tool:string;status:string;n:number}[];
  pending?:{seq:number;body:string}[];
@@ -51,6 +51,7 @@ export function continuation(s:Snapshot,report?:string){
  section("Открытые замечания критика · проверь до исправления",s.remarks?.map(x=>"#"+x.id+" "+x.text+(x.how?" · "+x.how:"")));
  section("Сохранить после сверки с редактором",[d.verified,...plan.filter(p=>p.state==="done"&&clean(p.evidence)).map(p=>p.text+" — "+p.evidence)],10,600);
  section("Сцена и файлы",[d.scene,...(Array.isArray(d.files)?d.files:[])],6);
+ section("Проверки агента · сверь с текущей версией",d.outcome_report?.map(x=>x.id+" · "+x.state+" · "+x.evidence),32);
  section("Требования из журнала · сверь статус",d.requirements,12);
  section("Критерии приёмки",[h?.production?.checks,h?.plan?.checks],2,1400);
  section("Дополнительный отчёт · не подтверждён",[report],1,3000);

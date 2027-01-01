@@ -201,6 +201,7 @@ def handoff(db,name):
     # Only share task-level notes. Never export private questions or API settings.
     memory={"since_checkpoint":coordination.evidence(db,name,checkpoint)}
     saved=json.loads(latest(db,name)["body"])
+    if saved.get("outcome_report"):memory["outcome_report"]=saved["outcome_report"]
     technical=qa_checks.concise(saved)
     # Keep independent measurements separate from an agent-authored milestone.
     if technical:memory["technical"]=technical
@@ -426,7 +427,10 @@ def dispatch(db, name, q):
                 checks[item["id"]]=saved
             pending_checks=[v for v in checks.values() if v["state"]!="verified"]
             require(len(pending_checks)<=64,"Resolve earlier checks before adding more")
-            data["quality_checks"]=pending_checks+[v for v in checks.values() if v["state"]=="verified"][-12:]
+            reserved={r["id"] for r in qa_checks.outcome_report(data)}
+            verified=[v for v in checks.values() if v["state"]=="verified"]
+            data["quality_checks"]=(pending_checks+[v for v in verified if v["id"] in reserved]
+                                    +[v for v in verified if v["id"] not in reserved][-12:])
         if "plan" in update:
             plan=update["plan"]
             require(isinstance(plan,list) and len(plan)<=50 and all(isinstance(item,dict) and
@@ -446,6 +450,9 @@ def dispatch(db, name, q):
         if STUDIO_APPROVAL and op in ("finish","block"):
             data["close_request"]=op
             data["state"]="active"
+    outcomes=qa_checks.outcome_report(data)
+    if outcomes:
+        data["outcome_report"]=outcomes
     review=None
     data.pop("review_frames",None)
     if STUDIO_APPROVAL and op in ("mark","finish"):
@@ -741,6 +748,7 @@ def cli(args, path, send, read):
         guidance = response.get("checklist_review")
         scope=response.get("coverage")
         response = dict(id=q["id"], rev=response["rev"], state=data["state"])
+        if data.get("outcome_report"):response["outcome_report"]=data["outcome_report"]
         if self_check:response["self_check"]=self_check
         if unresolved:response["unresolved_remarks"]=unresolved
         if data.get("web_evidence"):
@@ -751,7 +759,7 @@ def cli(args, path, send, read):
         if data.get("review_required"):
             response["finish_deferred"]=data["review_required"]
         if qa_checks.outstanding(data):
-            response["review_action"]="Before finish inspect technical.review IDs. Fix actual defects then mark for a fresh measurement. For intentional or unrelated contacts send quality_checks with exact id, target, state verified and evidence including object name and observed reason. Never mark unresolved faults verified. Use block if genuinely stuck. Reuse unchanged frames."
+            response["review_action"]="For outcome.* supply quality_checks with matching id, target, state and concrete evidence or block. Inspect technical.review IDs. Fix actual defects then mark for a fresh measurement. For intentional or unrelated contacts send quality_checks with exact id, target, state verified and evidence including object name and observed reason. Never mark unresolved faults verified. Use block if genuinely stuck. Reuse unchanged frames."
         if suggested:
             response["evidence_to_check"]=suggested
             response["assess"]="session assess lists suggested tests. Record relevant quality_checks with stable IDs and concrete results. Skip irrelevant checks."

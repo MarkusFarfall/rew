@@ -216,9 +216,37 @@ def evaluate(data):
                        not any(not x["match"] for x in claim.get("comparisons",[])))
             r["review"].append(dict(id=key,index=idx,prior=prior,addressed=addressed))
 
+def outcome_report(data):
+    """Agent observations, never a claim that Studio ran the stated test."""
+    spec=data.get("spec") or {}
+    rows=spec.get("outcomes")
+    if not spec.get("webProject") or not isinstance(rows,list):
+        return []
+    checks={c["id"]:c for c in data.get("quality_checks",[])}
+    report=[]
+    for row in rows[:32]:
+        if not isinstance(row,dict) or not isinstance(row.get("id"),str):
+            continue
+        key="outcome."+row["id"]
+        claim=checks.get(key,{})
+        evidence=claim.get("evidence","").strip()
+        state="open"
+        if row.get("blocked") or claim.get("state")=="blocked":
+            state="blocked"
+            evidence=str(row.get("blocked") or evidence)
+        elif (claim.get("state")=="verified" and len(evidence)>=16
+              and evidence not in (row.get("action"),row.get("check"),row.get("title"))
+              and all(x["match"] for x in claim.get("comparisons",[]))):
+            state="verified"
+        report.append(dict(id=key,target=str(row.get("title",row["id"]))[:160],state=state,evidence=evidence))
+    return report
+
+
 def outstanding(data):
     signals=[v["id"] for r in data.get("technical",{}).values()
              for v in r.get("review",[]) if not v["addressed"]]
+    if (data.get("spec") or {}).get("outcomeEvidence") is True:
+        signals.extend(r["id"] for r in outcome_report(data) if r["state"]!="verified")
     return signals+[c["id"] for c in data.get("quality_checks",[]) if any(not x["match"] for x in c.get("comparisons",[]))]
 
 def needs_review(r):

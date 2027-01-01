@@ -2,6 +2,8 @@
 const {chromium} = require("playwright-core");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const air=process.env.STUDIO_AIR_URL
+if(air)assert(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(air))
 
 async function check(browser) {
   const page = await browser.newPage({viewport:{width:900,height:640}});
@@ -16,12 +18,13 @@ async function check(browser) {
       requests.push(url.pathname);
       return route.abort();
     }
+    if(air&&url.origin===air)return route.continue()
     if(url.origin==="http://127.0.0.1:49123")return route.fulfill({contentType:"text/html",body:'<button onclick="this.textContent=42">Demo</button>'})
     const root = {"studio.test":process.env.STUDIO_UI_TEST_ROOT||"desktop/web", "web.test":"dist"}[url.hostname];
     if (!root || url.protocol !== "http:") return route.abort();
     return route.fulfill({path:path.resolve(root, url.pathname.slice(1) || "index.html")});
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((air) => {
     if (location.hostname !== "studio.test") return;
     const project = "sample";
     const tasks = [{project, title:"Тест", rev:1, state:"active", ts:Date.now()*1e6}];
@@ -37,9 +40,9 @@ async function check(browser) {
         case "web":
           if(q.op==="grants")return window.deskTest?[{root:"D:/PRIVATE_WEB_TEST/project",edit:true,id:"web1",url:""}]:[]
           if(["liveStatus","start","liveStop"].includes(q.op))return {key:q.op}
-          if(q.op==="poll"&&q.key==="start"){window.liveDemo=true;return {value:"http://127.0.0.1:49123"}}
+          if(q.op==="poll"&&q.key==="start"){window.liveDemo=true;return {value:air||"http://127.0.0.1:49123"}}
           if(q.op==="poll"&&q.key==="liveStop"){window.liveDemo=false;return {value:true}}
-          if(q.op==="poll"&&q.key==="liveStatus")return {value:{kind:"static",owned:!!window.liveDemo,url:window.liveDemo?"http://127.0.0.1:49123":""}}
+          if(q.op==="poll"&&q.key==="liveStatus")return {value:{kind:"static",owned:!!window.liveDemo,url:window.liveDemo?(air||"http://127.0.0.1:49123"):""}}
           if(q.op==="timeline"||q.op==="undo"||q.op==="snapshot"||q.op==="preview")return {key:q.op}
           if(q.op==="poll"&&q.key==="timeline")return {value:[{id:"screen1",ts:1770000000,kind:"check",shot:true,viewport:[1440,900],state:"done",ok:true,files:[]},{id:"fix1",ts:1770000000,kind:"apply",files:["src/main.js"],state:"done"}]}
           if(q.op==="poll"&&q.key==="undo"){window.undone=true;return {value:{restored:true}}}
@@ -95,7 +98,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.3.0",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.3.1",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -119,7 +122,7 @@ async function check(browser) {
         default: return [];
       }
     }}};
-  });
+  },air);
   const click = (name, root=page) => root.getByRole("button",{name,exact:true}).click();
   const nav = name => click(name,page.locator("aside"));
   const text = page.getByLabel("Задача",{exact:true});
@@ -153,8 +156,16 @@ async function check(browser) {
   await page.waitForFunction(()=>window.taskSpec?.webProject?.environment && window.taskSpec.webProject.commands)
   assert(await page.evaluate(()=>window.taskSpec.webProject.build&&window.taskSpec.webProject.input&&window.taskSpec.guides.includes("web-fiber-config")&&window.copied.includes("web deps")&&window.copied.includes("Изолируй материалы")))
   await page.evaluate(()=>window.liveDemo=true)
-  await page.frameLocator(".wp iframe").getByText("Demo").click()
-  await page.frameLocator(".wp iframe").getByText("42").waitFor()
+  const automatic=page.frameLocator(".wp iframe")
+  if(air){
+    await automatic.locator('#view[data-progress="0"]').waitFor()
+    await automatic.locator("#on").click()
+    await automatic.locator('#view[data-power="true"]').waitFor()
+    console.log("AirLab automatic preview OK")
+  }else{
+    await automatic.getByText("Demo").click()
+    await automatic.getByText("42").waitFor()
+  }
   await click("Скрыть сайт",wp)
   await page.evaluate(()=>window.liveDemo=false)
   assert((await shelf.locator(":scope > summary").innerText()).includes("Авто"))
@@ -189,7 +200,11 @@ async function check(browser) {
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
   await page.waitForFunction(()=>window.taskSpec?.webProject?.blender&&window.taskSpec.task==="Сделай сайт с моделью из Blender")
   const webText=await page.evaluate(()=>window.copied)
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.24.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  const kit="mcp-agent-v12.25.zip"
+  const kitBytes=require("node:fs").readFileSync(path.join(__dirname,"binaries","agent",kit))
+  const digest=require("node:crypto").createHash("sha256").update(kitBytes).digest("hex")
+  assert(webText.includes(digest) && webText.includes("studio-v7.3.1/"+kit),"Web prompt release URL and digest")
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.25.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
@@ -197,8 +212,15 @@ async function check(browser) {
   await page.locator(".wd-stats").waitFor()
   await click("Запустить сервер",page.locator(".wl"))
   const liveFrame=page.frameLocator('iframe[title="Живой сайт"]')
-  await liveFrame.getByText("Demo").click()
-  await liveFrame.getByText("42").waitFor()
+  if(air){
+    await liveFrame.locator('#view[data-progress="0"]').waitFor()
+    await liveFrame.locator("#open").click()
+    await liveFrame.locator('#view[data-progress="100"]').waitFor()
+    console.log("AirLab interaction inside Studio iframe OK")
+  }else{
+    await liveFrame.getByText("Demo").click()
+    await liveFrame.getByText("42").waitFor()
+  }
   await click("Развернуть сайт",page.locator(".wl"))
   await click("Свернуть сайт",page.locator(".wl"))
   await click("Остановить сервер",page.locator(".wl"))
@@ -217,7 +239,7 @@ async function check(browser) {
     await page.setViewportSize({width,height:width===900?640:900})
     assert(await page.locator(".wd").evaluate(el=>el.scrollWidth<=el.clientWidth+1))
     await page.locator(".wd").evaluate(el=>el.scrollIntoView({block:"start"}))
-    await page.screenshot({path:"webdesk-"+width+".png"})
+    if(shots)await page.screenshot({path:path.join(shots,"webdesk-"+width+".png")})
   }
   await page.setViewportSize({width:900,height:640})
   await click("Отменить правку")

@@ -132,7 +132,7 @@ class Measurements(Base):
         dialog.studio(self.db,dict(id="room",binding=dict(backend="blender",port=upstream.server_port,target=r"D:\Work\A.blend")))
         self.receipt()
         agent=self.root/"client"
-        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.24.zip")) as bundle:
+        with zipfile.ZipFile(Path(__file__).with_name("mcp-agent-v12.25.zip")) as bundle:
             bundle.extractall(agent)
         (agent/".task-session.json").write_text(json.dumps(dict(id="room",run=self.run_id,rev=self.rev)))
         code="import mcp;mcp.load_env=lambda:('http://127.0.0.1:%s','test-only');mcp.run('session',['mark','{}'])" % proxy.server_port

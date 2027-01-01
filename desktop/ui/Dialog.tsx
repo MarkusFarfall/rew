@@ -77,6 +77,7 @@ type Thread = {
     next: string;
     files?: string[];
     requirements?: string[];
+    outcome_report?: {id:string;target:string;state:string;evidence:string}[];
     plan?: { text: string; evidence?:string; state: "done" | "doing" | "blocked" | "todo" }[];
   };
   diagnostics?: {
@@ -1405,6 +1406,13 @@ export default function Dialog({
                       ))}
                     </>
                   ) : null}
+                  {!!t.data.outcome_report?.length && <>
+                    <h3>Проверки по отчёту агента</h3>
+                    {t.data.outcome_report.map(row=><p key={row.id}>
+                      <strong>{row.target}</strong> · {row.state==="verified"?"Проверено":row.state==="blocked"?"Заблокировано":"Не проверено"}
+                      {row.evidence && <small style={{display:"block"}}>{row.evidence}</small>}
+                    </p>)}
+                  </>}
                   {t.data.requirements?.length ? (
                     <>
                       <h3>Требования</h3>

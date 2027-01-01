@@ -91,6 +91,7 @@ ${selected.mode==="audit"?"Read-only audit. Inspect and report only. No changes.
       if(s.outcomes?.length){
         header=header.replace('{"title":"","production":','{"title":"","coverage":"","production":')
           .replace("Do not repeat IDs,", "Use outcome IDs only in coverage. Do not repeat guide IDs,")
+        header=header.replace("In production.checks write observable acceptance tests for each deliverable.", "Use production.checks only for shared integration tests. Put individual acceptance tests exclusively in coverage.")
         header+=' In coverage write one line per outcome in a single JSON string, separated by escaped newlines. Each line must contain exactly three fields separated by | like this: outcome ID | concrete action naming its subject | observable test naming its subject. Report blocked work explicitly. Do not claim execution.'
       }
     }
@@ -567,23 +568,26 @@ function completeWebBrief(s:Spec,hints:Spec["hints"],raw:unknown,notes:string[])
   const production=hints.production!
   const rows=s.outcomes!
   const entries=typeof raw==="string"?raw.split("\n").map(line=>{
-    const [id,action,check]=line.split("|").map(v=>v.trim())
+    const [id,action,...parts]=line.split("|").map(v=>v.trim())
+    const check=parts.join(" | ")
     return {id,action,check}
   }):Array.isArray(raw)?raw:[]
   const missing:string[]=[]
   const seen=new Set<string>()
   const resolved=rows.map(row=>{
-    const pair=entries.find(p=>p?.id===row.id)
+    const pair=entries.find(p=>p?.id===row.id && typeof p.action==="string" && typeof p.check==="string" && covers(row,p.action,p.check))
     if(typeof pair?.action==="string"&&typeof pair.check==="string"&&pair.action.length<=700&&pair.check.length<=500&&
        !sensitive(pair.action)&&!sensitive(pair.check)&&!seen.has(pair.action)&&!seen.has(pair.check)&&covers(row,pair.action,pair.check)){
       seen.add(pair.action);seen.add(pair.check)
       return {id:row.id,action:pair.action,check:pair.check}
     }
-    if(!entries.length&&covers(row,production.text,production.checks))return
+
     missing.push(row.title)
     return row
   })
-  if(missing.length===rows.length){
+  const relevant=rows.some(row=>covers(row,production.text,production.checks) ||
+    production.checks.split(/\r?\n/).some(line=>new RegExp("^(?:[-*] +)?(?:\\["+row.id+"\\]|"+row.id+"\\s*:)","i").test(line.trim())))
+  if(missing.length===rows.length && !relevant){
     // A wholly unrelated response must not become the plan, title or task instructions.
     const scope=s.webProject!.blender?"web-blender":"web"
     production.text=guideText(production.ids.filter(id=>s.guides.includes(id)),scope,false)||"Follow the original request within the granted scope."
@@ -591,9 +595,32 @@ function completeWebBrief(s:Spec,hints:Spec["hints"],raw:unknown,notes:string[])
     hints.title=undefined
     hints.plan=undefined
   }
+  const checks=production.checks.split(/\r?\n/)
+  const normalized=(s:string)=>s.trim().toLowerCase().replace(/\s+/g," ").replace(/[.!]+$/,"")
+  const tests:string[]=[]
   for(const item of resolved)if(item){
     production.text+="\n["+item.id+"] "+item.action
-    production.checks+="\n["+item.id+"] "+item.check
+    const row=rows.find(r=>r.id===item.id)!
+    const details=new Map<string,string>()
+    const add=(value:string)=>{
+      const key=normalized(value)
+      if(key && !details.has(key))details.set(key,value)
+    }
+    for(let i=0;i<checks.length;i++){
+      const line=checks[i].trim().replace(/^[-*]\s+/,"")
+      const match=line.match(/^(?:\[([\w-]+)\]\s*:?|([\w-]+)\s*:)\s*(.*)$/)
+      if((match?.[1]||match?.[2])?.toLowerCase()===item.id){
+        const detail=match![3].trim()
+        if(!row.blocked && !sensitive(detail))add(detail)
+        checks[i]=""
+      }else if(normalized(line)===normalized(item.check))checks[i]=""
+    }
+    // Preserve distinct assertions even when one sounds like a paraphrase.
+    add(item.check)
+    for(const p of entries)if(p?.id===row.id && typeof p.action==="string" && typeof p.check==="string" &&
+        p.check.length<=500 && !sensitive(p.check) && covers(row,p.action,p.check))add(p.check)
+    tests.push("["+item.id+"] "+[...details.values()].join(" · "))
   }
+  production.checks=[...checks.filter(line=>line.trim()),...tests].join("\n")
   if(missing.length)notes.push("ТЗ дополнено локально. Проверьте пункты «"+missing.join("», «")+"».")
 }

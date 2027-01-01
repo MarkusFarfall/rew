@@ -1,8 +1,8 @@
 $ErrorActionPreference="Stop"
 Set-Location "$PSScriptRoot\.."
 New-Item -ItemType Directory -Force desktop/binaries/agent | Out-Null
-if (Test-Path desktop/binaries/agent/mcp-agent-v12.23.zip) { Remove-Item -LiteralPath desktop/binaries/agent/mcp-agent-v12.23.zip }
-Copy-Item mcp-agent-v12.24.zip desktop/binaries/agent/
+if (Test-Path desktop/binaries/agent/mcp-agent-v12.24.zip) { Remove-Item -LiteralPath desktop/binaries/agent/mcp-agent-v12.24.zip }
+Copy-Item mcp-agent-v12.25.zip desktop/binaries/agent/
 if (Test-Path desktop/binaries/agent/Web-Preview.zip) { Remove-Item -LiteralPath desktop/binaries/agent/Web-Preview.zip }
 if ($LASTEXITCODE) {throw "Web agent failed"}
 python desktop/studio_rollback.py

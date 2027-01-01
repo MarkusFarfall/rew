@@ -73,7 +73,7 @@ def exercise(ws,kind):
     assert not web.live_status(ws,root,dict(id="demo"))["url"]
     job("build","production")
     if kind=="air":
-        failed=[dict(op="click",selector="#missing"),dict(op="text",selector="#status",value="Recording unavailable"),*steps[:-1]]
+        failed=[dict(op="click",selector="#missing"),dict(op="text",selector="#status",value="Recording unavailable"),*[dict(step,sameTransforms=step["sameTransforms"]+2) if "sameTransforms" in step else step for step in steps[:-1]]]
         job("check","missing",missing_audio=True,steps=failed,build="production",width=390)
     job("check","final",steps=steps,build="production",width=1440 if kind=="air" else 800)
 

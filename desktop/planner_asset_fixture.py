@@ -88,9 +88,10 @@ def prepare(ws, root, blender):
     shutil.copyfile(Path(__file__).with_name("studio-scene.mjs"),root/"studio-scene.mjs")
     (root/"main.js").write_text(PAGE,encoding="utf8")
     return [
-        dict(op="scene",selector="#device",object="Flap",framed=True),
+        dict(op="scene",selector="#device",object="Flap",framed=True,meshes=True),
         dict(op="click",selector="#toggle"),dict(op="state",selector="#toggle",attr="data-angle",value="-60"),
         dict(op="click",selector="#reverse"),dict(op="state",selector="#reverse",attr="data-cycles",value="10"),
         dict(op="click",selector="#toggle"),dict(op="state",selector="#toggle",attr="data-angle",value="0"),
+        dict(op="scene",selector="#device",targets=["Flap"],sameTransforms=0),
         dict(op="text",selector="#status",value="Silent"),
     ]

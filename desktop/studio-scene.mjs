@@ -19,18 +19,19 @@ export function observeScene(renderer, scene) {
     const pose=camera?.isCamera?[...camera.matrixWorld.elements,...camera.projectionMatrix.elements].map(v=>+v.toFixed(5)):undefined
     snapshot={frame:++frame,calls,triangles,pose,memory:{...renderer.info.memory},programs:renderer.info.programs?.length,at:Math.round(now)}
   }
-  const read=(framed)=>{
+  const read=(framed,targets)=>{
     if(!snapshot)return
     // Scene traversal belongs to the observer, not every animation frame.
     const objects=[]
-    let visibleMeshes=0,missingMaterials=0
+    let visibleMeshes=0,missingMaterials=0,named=0
     scene.traverseVisible(o=>{
       if(o.isMesh){visibleMeshes++;if(!o.material||Array.isArray(o.material)&&!o.material.length)missingMaterials++}
-      if(o.name&&(objects.length<80||o.name===framed&&objects.length===80))
-        objects.push({name:o.name.slice(0,90),matrix:o.matrixWorld.elements.map(v=>+v.toFixed(5))})
+      if(o.name)named++
+      if(o.name&&(targets?targets.includes(o.name)&&objects.length<81:(objects.length<80||o.name===framed&&objects.length===80)))
+        objects.push({name:o.name.slice(0,90),matrix:o.matrixWorld.elements.slice()})
     })
     const frameMs=intervals.length>=10&&performance.now()-last<500?intervals.reduce((a,b)=>a+b,0)/intervals.length:null
-    const stats={...snapshot,objects,visibleMeshes,missingMaterials,frameMs:frameMs&&+frameMs.toFixed(2),fps:frameMs&&Math.round(1000/frameMs),samples:intervals.length}
+    const stats={...snapshot,objects,named,visibleMeshes,missingMaterials,frameMs:frameMs&&+frameMs.toFixed(2),fps:frameMs&&Math.round(1000/frameMs),samples:intervals.length}
     if(!framed||!lastCamera?.isCamera)return stats
     const m=lastCamera.projectionMatrix.clone().multiply(lastCamera.matrixWorldInverse)
     scene.traverseVisible(o=>{

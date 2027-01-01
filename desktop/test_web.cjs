@@ -117,7 +117,9 @@ async function scenes(){
    const r=await check(url,[state("0-0"),read,key("e"),state("0-0"),key("ArrowRight"),key("ArrowRight"),state("1-0"),key("e"),key("e"),state("1-1"),read,key("ArrowRight"),state("2-1"),key("ArrowLeft"),key("ArrowLeft"),state("0-1"),key("r"),state("0-0"),read,key("ArrowRight"),key("e"),state("1-1"),{op:"reload"},state("0-0")],{path:"/game"})
    assert(r.ok)
    const positions=r.steps.filter(x=>x.scene).map(x=>x.scene.objects.find(o=>o.name==="Door").matrix[12])
-   assert.deepEqual(positions,[1.1,2.1,1.1])
+   // GLB stores the initial translation in float32. The observer now keeps full precision.
+   const start=Math.fround(1.1)
+   assert.deepEqual(positions,[start,start+1,start])
   }
   for(const route of ["/plain","/fiber"]){
    const read={op:"scene",selector:"canvas"}

@@ -63,8 +63,11 @@ async function probe(q){
   page.on("websocket",s=>{record("socket");s.on("close",()=>record("socket-close"))})
   page.on("console",m=>{if(m.type()==="error")issue("console",m.text())})
   page.on("requestfailed",r=>issue("transport",new URL(r.url()).pathname+" "+r.failure()?.errorText))
+  const assets=[]
   page.on("response",r=>{
    const path=new URL(r.url()).pathname, status=r.status(), mime=(r.headers()["content-type"]||"").split(";")[0]
+   if(q.expectedGLB&&status===200&&/\.glb$/i.test(path)&&assets.length<8)
+    assets.push(r.body().then(bytes=>hash(bytes)===q.expectedGLB).catch(()=>false))
    if(status>=400&&/\.(glb|gltf|ktx2|wasm|png|jpg|webp|jpeg|hdr|js|mjs)$/i.test(path))result.stale=true
    if(status>=400&&/draco|meshopt|ktx2|transcoder|decoder/i.test(path))issue("decoder",status+" "+path)
    else if(status>=400)issue("http",status+" "+path)
@@ -91,11 +94,11 @@ async function probe(q){
   }
   result.documentStatus=first?.status()
   result.cropped=!!q.selector
-  const scene=async (selector,min=0,framed)=>{
+  const scene=async (selector,min=0,framed,targets)=>{
    const target=page.locator(selector)
    await target.waitFor({state:"visible"})
    await page.waitForFunction(([s,n])=>document.querySelector(s)?.__studioRead?.()?.frame>n,[selector,min])
-   return target.evaluate((el,name)=>el.__studioRead(name),framed)
+   return target.evaluate((el,[name,names])=>el.__studioRead(name,names),[framed,targets])
   }
   for(const step of steps){
    current++
@@ -145,7 +148,30 @@ async function probe(q){
       ensure(last&&last.navigation===navigation&&await element.evaluate((a,b)=>a===b,last.element),"canvas replaced; select again")
      }
      canvases.set(current-1,{element,navigation})
-     item.scene=await scene(selector,step.after===undefined?0:result.steps[step.after].scene.frame,step.framed?step.object:undefined)
+     const names=step.targets
+     if(names!==undefined)ensure(Array.isArray(names)&&names.length>0&&names.length<=80&&new Set(names).size===names.length&&names.every(n=>typeof n==="string"&&n.length&&n.length<=90),"invalid targets")
+     item.scene=await scene(selector,step.after===undefined?0:result.steps[step.after].scene.frame,step.framed?step.object:undefined,names)
+     if(names)ensure(names.every(n=>item.scene.objects.filter(o=>o.name===n).length===1),"missing or ambiguous targets")
+     if(step.meshes)ensure(item.scene.visibleMeshes>0&&item.scene.calls>0&&item.scene.triangles>0&&item.scene.missingMaterials===0,"no rendered meshes or missing material")
+     if(step.sameTransforms!==undefined){
+      const index=step.sameTransforms,prior=result.steps[index],last=canvases.get(index)
+      ensure(Number.isInteger(index)&&prior?.ok&&last?.navigation===navigation&&await element.evaluate((a,b)=>a===b,last.element)&&item.scene.frame>prior.scene.frame,"need earlier scene on same canvas and fresh frame")
+      const tolerance=step.tolerance??1e-6
+      ensure(Number.isFinite(tolerance)&&tolerance>=0&&tolerance<=.01,"invalid transform tolerance")
+      const rows=s=>names?names.map(n=>{const a=s.objects.filter(o=>o.name===n);ensure(a.length===1,"missing or ambiguous "+n);return a[0]}):s.objects
+      const before=rows(prior.scene),now=rows(item.scene)
+      ensure(before.length&&before.length===now.length&&(names||[prior.scene,item.scene].every(s=>s.named===before.length)),"incomplete scene, use targets")
+      const matrices=new Map(before.map(o=>[o.name,o.matrix]))
+      ensure(matrices.size===before.length&&new Set(now.map(o=>o.name)).size===now.length,"duplicate names")
+      item.transforms={count:now.length,maxDelta:0,tolerance}
+      for(const o of now){
+       const base=matrices.get(o.name)
+       ensure(base?.length===16&&o.matrix?.length===16&&[...base,...o.matrix].every(Number.isFinite),"invalid matrix "+o.name)
+       const delta=Math.max(...o.matrix.map((v,i)=>Math.abs(v-base[i])))
+       if(delta>item.transforms.maxDelta)Object.assign(item.transforms,{maxDelta:delta,worst:o.name})
+      }
+      ensure(item.transforms.maxDelta<=tolerance,"transform drift "+item.transforms.worst+" "+item.transforms.maxDelta)
+     }
      ensure(await element.evaluate(el=>el.isConnected&&document.visibilityState==="visible"),"canvas unavailable")
      if(step.framed)ensure(step.object&&!step.absent,"framing requires named mesh")
      if(step.object){
@@ -280,6 +306,25 @@ async function probe(q){
   })
   if(metrics)result.performance.scene=metrics
   const bytes=await target.screenshot({type:"png",timeout:5000})
+  // Sample the composited screenshot, including WebGL with preserveDrawingBuffer=false.
+  const inspector=await browser.newPage()
+  result.pixels=await inspector.evaluate(async src=>{
+   const img=new Image()
+   img.src=src
+   await img.decode()
+   const canvas=document.createElement("canvas")
+   canvas.width=canvas.height=64
+   const ctx=canvas.getContext("2d")
+   ctx.drawImage(img,0,0,64,64)
+   const data=ctx.getImageData(0,0,64,64).data
+   const ranges=[0,1,2].map(k=>{
+    const channel=data.filter((_,i)=>i%4===k)
+    return Math.max(...channel)-Math.min(...channel)
+   })
+   return {ranges,uniform:ranges.every(v=>v===0)}
+  },"data:image/png;base64,"+bytes.toString("base64"))
+  if(result.pixels.uniform&&steps.some(s=>s.op==="scene"&&s.meshes))issue("scene","uniform screenshot; inspect canvas crop")
+  if(q.expectedGLB)result.assetMatched=(await Promise.all(assets)).some(Boolean)
   fs.writeFileSync(q.output,bytes,{flag:"wx"})
   result.sha256=hash(bytes);result.elapsedMs=Date.now()-start;result.ok=!result.issues.length
   return result
