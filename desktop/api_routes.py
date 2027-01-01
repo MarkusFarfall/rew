@@ -76,14 +76,14 @@ class Routes:
                         backup=self.backup,
                         routes={m: self._options(m) for m in MODELS}, events=list(self.events))
 
-    def for_model(self, model):
+    def for_model(self, model, *, allow_backup=True):
         with self.lock:
             if not self._options(model):
                 raise ValueError("Нет ключа для этой модели. Откройте «Настройки → API и модели».")
             gen = self.generation
             choices = [model]
             other = GLM if model == HAIKU else HAIKU
-            if self.backup and self._options(other):
+            if allow_backup and self.backup and self._options(other):
                 choices.append(other)
 
         def run(body):

@@ -34,6 +34,8 @@ with tempfile.TemporaryDirectory() as t:
         return out["value"]
 
     try:
+        runner=ask("executor",op="status")
+        assert not runner["busy"] and not runner["job"] and not runner["models"]
         preview = ask("task_preview", spec=dict(task="Проверить перезапуск", engine="unity",
                                                  mode="edit", hints=dict(plan=dict(goal="Проверить баланс"))))
         assert "Записать состояние до действия" in preview

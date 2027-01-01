@@ -629,7 +629,9 @@ def nyx_key(q):
 
 from companion import Companion
 from api_routes import Routes
+from executor import Executor
 routes=Routes(CONFIG,nyx_key)
+executor=Executor(ROOT,routes)
 assistant=Companion(DB,routes,lambda:command({"action":"skills"}))
 assistant.activity=alerts.status
 
@@ -646,6 +648,10 @@ def command(q):
         action="nyx_delete"
     if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
+    if action=="executor":
+        return executor.handle(q)
+    if action in ("upgrade","relocate") and executor.busy():
+        raise ValueError("Приостановите исполнителя и дождитесь завершения шага")
     if action=="web":
         import web_project
         return web_project.local(ROOT,q)

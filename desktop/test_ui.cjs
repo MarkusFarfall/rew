@@ -47,6 +47,13 @@ async function check(browser) {
           monitor:{detached:window.boundAgain?[]:['Blender'],events:[{id:12,title:"Истёкшее сообщение",kind:"reply",at:Date.now()/1000-150}],renders:window.render?[{id:"job-0123456789abcdef",state:"running",total:17,done:8,camera:"Side"}]:[],runs:window.quiet?[{task:project,seconds:540,busy:false,warning:"quiet",warningAge:240}]:[{task:project,seconds:6800,busy:false,warning:""}]}
         };
         case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
+        case "executor":
+          if(q.op==="start"){
+            window.executorStart=q
+            window.executorJob={id:"local",task:q.task,model:q.model,state:"question",note:"Какой цвет?",used:1,limit:q.limit,spent:220,held:0,checks:[]}
+          }
+          if(q.op==="resume")window.executorJob={...window.executorJob,state:"done",note:"Проверено",checks:[{width:390,ok:true}]}
+          return {models:["claude-haiku-5-5"],busy:false,reserve:6000,job:window.executorJob}
         case "web":
           if(q.op==="grants")return window.deskTest?[{root:"D:/PRIVATE_WEB_TEST/project",edit:true,id:"web1",url:""}]:[]
           if(["liveStatus","start","liveStop"].includes(q.op))return {key:q.op}
@@ -228,6 +235,19 @@ async function check(browser) {
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
   await nav("Web-проекты")
+  const runner=page.locator("details.wp").filter({hasText:"Встроенный исполнитель"})
+  await runner.locator("summary").click()
+  await runner.getByLabel("Задание исполнителю").fill("Сайт для теста")
+  await runner.getByLabel("Модель исполнителя").selectOption("claude-haiku-5-5")
+  const createSite=runner.getByRole("button",{name:"Создать и проверить сайт"})
+  assert(await createSite.isDisabled())
+  await runner.getByRole("checkbox").check()
+  await createSite.click()
+  await runner.getByPlaceholder("Ваш ответ без секретов").fill("синий")
+  await click("Продолжить",runner)
+  await runner.getByText(/390 px ✓/).waitFor()
+  assert(await page.evaluate(()=>window.executorStart.consent&&window.executorStart.limit===3))
+  await runner.locator("summary").click()
   await page.locator(".wd-stats").waitFor()
   await click("Запустить сервер",page.locator(".wl"))
   const liveFrame=page.frameLocator('iframe[title="Живой сайт"]')

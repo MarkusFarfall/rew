@@ -4,6 +4,7 @@ import { CriticHint, CriticSettings, useCriticDefaults, type CriticTarget } from
 import { ApiContext } from "../../src/ApiRoute";
 import { ApiSettings, useAccounts } from "./ApiSettings";
 import { WebDesk } from "./WebDesk"
+import {ExecutorPanel} from "./ExecutorPanel"
 import {WebProject,type Project} from "./WebProject"
 import {Attachments} from "./Attachments"
 import { useEffect, useState, useRef, lazy, Suspense, memo } from "react";
@@ -620,7 +621,12 @@ function App() {
             </footer>
           </section>
         ) : page === 8 ? (
-          <WebDesk change={(root,url)=>setWeb(old=>old?.root===root?{...old,url}:old)} tasks={desk.tasks} draft={web} create={()=>{go(4);chooseWeb(true)}} talk={id=>{focusTask(id);go(7)}}/>
+          <><ExecutorPanel settings={()=>settings("api")} open={root=>{
+            if(web&&web.root!==root&&!window.confirm("Сменить выбранную папку в новой задаче? Файлы сохранятся."))return
+            setWeb({root,url:"",stack:["html"],blender:false,edit:false,environment:false,commands:false,input:false,build:false})
+            go(4);chooseWeb(true)
+          }}/>
+          <WebDesk change={(root,url)=>setWeb(old=>old?.root===root?{...old,url}:old)} tasks={desk.tasks} draft={web} create={()=>{go(4);chooseWeb(true)}} talk={id=>{focusTask(id);go(7)}}/></>
         ) : page === 7 ? (
           <Dialog criticSettings={criticSettings} key={jump.revision} initialTab={jump.tab}
             unread={desk.unread.map(x=>x.project)}
