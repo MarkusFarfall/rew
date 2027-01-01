@@ -631,7 +631,7 @@ from companion import Companion
 from api_routes import Routes
 from executor import Executor
 routes=Routes(CONFIG,nyx_key)
-executor=Executor(ROOT,routes)
+executor=Executor(ROOT,routes,reader=lambda editor:command(dict(action="snapshot",editors=[editor])))
 assistant=Companion(DB,routes,lambda:command({"action":"skills"}))
 assistant.activity=alerts.status
 
@@ -649,6 +649,8 @@ def command(q):
     if storage_error and action not in ("status","storage","find_history","relocate","updates","open","nyx_read","skills","activity","alerts"):
         raise ValueError(storage_error)
     if action=="executor":
+        if legacy and (q.get("project") or q.get("editor") or q.get("op")=="share"):
+            raise ValueError("Используйте собственный мост Studio")
         return executor.handle(q)
     if action in ("upgrade","relocate") and executor.busy():
         raise ValueError("Приостановите исполнителя и дождитесь завершения шага")

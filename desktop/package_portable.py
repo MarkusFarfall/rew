@@ -17,9 +17,9 @@ if ui.name.encode() not in (root/"bridge-studio.exe").read_bytes() or digest not
     raise RuntimeError("Rebuild Studio UI and EXE with the current agent checksum before packaging")
 
 preview = "--preview" in sys.argv
-output = Path("release/Bridge-Studio-7.3.2-Portable.zip")
+output = Path("release/Bridge-Studio-7.4.0-Portable.zip")
 if preview:
-    output = output.with_name("Bridge-Studio-7.3.2-Preview.zip")
+    output = output.with_name("Bridge-Studio-7.4.0-Preview.zip")
 with ZipFile(output, "w", ZIP_DEFLATED) as out:
     out.write(root / "bridge-studio.exe", "Bridge Studio/Bridge Studio.exe")
     out.writestr("Bridge Studio/portable.flag", "1")

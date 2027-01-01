@@ -638,6 +638,16 @@ def trial(root,folder,params,workspace,current,cfg,task):
         require(report.get("ok") and 200<=report.get("documentStatus",0)<300,"Browser assertions failed")
         if models:
             require(report.get("assetMatched"),"Browser did not load this GLB")
+        if check.get("desktopRepeat") is True:
+            require(report.get("pixels",{}).get("uniform") is False,"Uniform screenshot")
+            second=capture(root,cfg,dict(check,width=1440,height=900),folder/"desktop.png")
+            current()
+            require(stamp==revision(root) and all(sha(resolve(root,f["path"]))==f["after"] for f in batch["files"]),
+                    "Project changed during second check")
+            result["issues"]=second.get("issues",[])
+            require(second.get("ok") and second.get("documentStatus")==200 and
+                    second.get("pixels",{}).get("uniform") is False,"Desktop assertions failed")
+            result["desktopVerified"]=True
         return dict(result,source_stamp=stamp,dev_server=bool(cfg.get("url")),verified=True)
     except Exception as exc:
         with LOCK:

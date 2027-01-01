@@ -426,10 +426,10 @@ function App() {
         {[8, 2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 7.3.2 · MCP "+(external ? s.version : "12.26")}>
+        <div className="version" title={"Bridge Studio 7.4.0 · MCP "+(external ? s.version : "12.26")}>
           <i className={ready ? "lit" : ""} />
           MCP Bridge {external ? s.version : "12.26"}
-          <span>v7.3.2</span>
+          <span>v7.4.0</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
@@ -621,7 +621,7 @@ function App() {
             </footer>
           </section>
         ) : page === 8 ? (
-          <><ExecutorPanel settings={()=>settings("api")} open={root=>{
+          <><ExecutorPanel tasks={desk.tasks} talk={id=>{focusTask(id);go(7)}} settings={()=>settings("api")} open={root=>{
             if(web&&web.root!==root&&!window.confirm("Сменить выбранную папку в новой задаче? Файлы сохранятся."))return
             setWeb({root,url:"",stack:["html"],blender:false,edit:false,environment:false,commands:false,input:false,build:false})
             go(4);chooseWeb(true)

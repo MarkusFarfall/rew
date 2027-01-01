@@ -2,13 +2,13 @@
 import sys, shutil, tempfile, time, subprocess, os, json, zipfile, hashlib, base64
 from pathlib import Path
 
-archive=Path(__file__).resolve().parent/"release/Bridge-Studio-7.3.2-Portable.zip"
+archive=Path(__file__).resolve().parent/"release/Bridge-Studio-7.4.0-Portable.zip"
 if "--preview" in sys.argv:
-    archive=archive.with_name("Bridge-Studio-7.3.2-Preview.zip")
+    archive=archive.with_name("Bridge-Studio-7.4.0-Preview.zip")
 with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
     target=Path(tmp).resolve()
     if "--setup" in sys.argv:
-        exe=archive.with_name("Bridge-Studio-7.3.2-Setup.exe")
+        exe=archive.with_name("Bridge-Studio-7.4.0-Setup.exe")
         subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(target),str(exe)],check=True,stdout=subprocess.DEVNULL)
         root=next(target.rglob("binaries/engine/engine.exe")).parents[2]
         assert not (root/"portable.flag").exists()
@@ -41,7 +41,28 @@ with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
                 if not r.get("pending"):return r["value"]
                 time.sleep(.25)
             raise AssertionError("timeout")
-        assert ask(action="updates")["current"]=="7.3.2"
+        assert ask(action="updates")["current"]=="7.4.0"
+        # Recover a recorded, paid proposal without any API keys in the extracted build.
+        import sqlite3
+        from contextlib import closing
+        sample=dict(id="7"*24,task="offline recovery",model="glm-5.3-flash",state="checking",
+                    used=1,limit=1,spent=224,held=0,history=[],answers=[],note="",path="",checks=[],
+                    charges=[224],pending=dict(html="<main>Studio resume</main>",
+                    steps=[dict(op="text",selector="main",value="Studio resume")]))
+        with closing(sqlite3.connect(root/"Workspace/executor.sqlite3")) as db,db:
+            db.execute("CREATE TABLE runs (id TEXT PRIMARY KEY,body TEXT NOT NULL)")
+            db.execute("INSERT INTO runs VALUES (?,?)",(sample["id"],json.dumps(sample)))
+        status=ask(action="executor",op="status")
+        assert not status["models"] and status["job"]["state"]=="paused"
+        ask(action="executor",op="resume",id=sample["id"])
+        for _ in range(600):
+            status=ask(action="executor",op="status")
+            if not status["busy"]:break
+            time.sleep(.25)
+        job=status["job"]
+        assert job["state"]=="done" and job["charges"]==[224] and job["used"]==1,job
+        assert all(c["ok"] for c in job["checks"]) and len(job["checks"])==2
+        print("Packaged executor resume without API or repeated charge OK")
         webskills=[s for s in ask(action="skills") if s.startswith("web-")]
         assert len(webskills)==15 and "web-npm" in webskills
         print("15 Web skills OK")

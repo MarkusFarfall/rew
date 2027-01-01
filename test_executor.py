@@ -172,6 +172,55 @@ class Runner(unittest.TestCase):
         self.assertEqual(send.call_count,1)
         self.assertEqual(send.call_args.args[0],"v2")
 
+    def test_user_scenario(self):
+        steps=[dict(op="text",selector="output",value="99")]
+        self.r.probe=Mock(return_value=dict(ok=False))
+        self.r.handle(dict(self.q,requirements=steps,limit=1))
+        self.assertEqual(self.wait()["state"],"exhausted")
+        self.assertEqual(self.r.probe.call_args.args[2]["steps"],steps)
+
+    def test_archive(self):
+        self.r.handle(self.q)
+        j=self.wait()
+        p=Path(j["path"])/"index.html"
+        self.assertEqual(self.r.handle(dict(op="history"))[0]["id"],j["id"])
+        self.control("forget")
+        self.assertTrue(p.exists())
+        self.assertEqual(self.r.handle(dict(op="history")),[])
+
+    def test_auto_route(self):
+        from companion import GLM
+        self.routes.status.return_value=dict(routes={HAIKU:["v2"],GLM:["v3"]})
+        self.r.handle(dict(self.q,model="auto"))
+        self.assertEqual(self.wait()["model"],GLM)
+        self.r.handle(dict(self.q,model="auto",requirements=[dict(op="visible",selector="main")]))
+        self.assertEqual(self.wait()["model"],HAIKU)
+
+    def test_editor_permission_and_changed_scene(self):
+        for editor in ("blender","unity","babylon"):
+            q=dict(self.q,editor=editor,model="auto")
+            with self.assertRaises(ValueError):self.r.handle(q)
+            self.r.reader=Mock(side_effect=[{editor:{"name":"one"}},{editor:{"name":"two"}}])
+            self.send.return_value=response({"report":"snapshot"})
+            self.r.handle(dict(q,share=True))
+            self.assertEqual(self.wait()["state"],"conflict")
+            self.assertEqual(self.r.reader.call_count,2)
+
+    def test_editor_resume_without_charge(self):
+        self.r.reader=Mock(side_effect=[{"blender":{"count":2}},{"blender":{"status":"unavailable"}},{"blender":{"count":2}}])
+        self.send.return_value=response({"report":"two objects"})
+        self.r.handle(dict(self.q,editor="blender",share=True))
+        self.assertEqual(self.wait()["state"],"paused")
+        self.control("resume")
+        self.assertEqual(self.wait()["note"],"two objects")
+        self.assertEqual(self.send.call_count,1)
+
+    def test_web_reject_unbound(self):
+        for args in [dict(),dict(share=True),dict(share=True,requirements=[dict(op="click",selector="p")])]:
+            with self.assertRaises(ValueError):
+                self.r.handle(dict(self.q,project="x",file="main.js",**args))
+        self.send.assert_not_called()
+
     def test_stalled(self):
         self.r.probe=Mock(return_value=dict(ok=False))
         self.r.handle(self.q)

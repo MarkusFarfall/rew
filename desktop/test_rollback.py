@@ -16,11 +16,11 @@ def run(portable, packaged):
         name=rollback.PORTABLE if portable else rollback.INSTALLED
         if packaged:
             if portable:
-                with zipfile.ZipFile(base/"release/Bridge-Studio-7.3.2-Portable.zip") as z:
+                with zipfile.ZipFile(base/"release/Bridge-Studio-7.4.0-Portable.zip") as z:
                     z.extractall(folder)
             else:
                 subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(home),
-                                str(base/"release/Bridge-Studio-7.3.2-Setup.exe")],check=True,stdout=subprocess.DEVNULL)
+                                str(base/"release/Bridge-Studio-7.4.0-Setup.exe")],check=True,stdout=subprocess.DEVNULL)
         else:
             shutil.copytree(base/"binaries/recovery",home/"binaries/recovery")
             (home/name).write_bytes(b"current")

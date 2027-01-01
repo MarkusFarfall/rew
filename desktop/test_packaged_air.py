@@ -109,11 +109,37 @@ def run(tmp, fixture, spec):
             text = source["text"].replace("rotor.rotation.x=fan","rotor.rotation.x="+expression)
             text = text.replace("Math.round(progress*100)","progress*100")
             return [dict(path="main.js",before=source["sha256"],text=text)]
-        report = cli("web","repair","repair","-","fixed.png",
+        if "--executor" in sys.argv:
+            from unittest.mock import Mock
+            from executor import Executor,HAIKU,RESERVE
+            routes=Mock()
+            routes.status.return_value={"routes":{HAIKU:["v2"]}}
+            def edits(value):
+                items=[dict(find="rotor.rotation.x=fan",replace="rotor.rotation.x="+value),
+                       dict(find="Math.round(progress*100)",replace="progress*100")]
+                return dict(studio_cost=300,content=[dict(type="text",text=json.dumps(dict(edits=items)))])
+            routes.for_model.return_value.side_effect=[edits("running?fan:Math.min(fan,0.1)"),edits("running?fan:0")]
+            runner=Executor(ws,routes)
+            runner.handle(dict(op="start",task="Reset rotor after power cycle",project=name,file="main.js",
+                               model="auto",limit=2,share=True,consent=True,reserve=RESERVE,requirements=steps))
+            runner.worker.join(320)
+            j=runner.job
+            assert j["state"]=="done",(j["state"],j["note"],j["history"])
+            assert j["used"]==2 and len(j["checks"])==2
+            first,final=[r["job"] for r in j["history"]]
+            assert cli("web","status",first,failure=True)["result"]["restored"]
+            report=cli("web","status",final)
+            assert report["result"]["desktopVerified"] and report["result"]["steps"][-1]["transforms"]["maxDelta"]==0
+            runner.handle(dict(op="share",id=j["id"],target=name))
+            assert any("Исполнитель" in m["body"] for m in ask("dialog",id=name)["messages"])
+            print("Executor Web grant, rollback, mobile and desktop and handoff OK",flush=True)
+        else:
+            final="repair-try2"
+            report = cli("web","repair","repair","-","fixed.png",
                      data=dict(candidates=[candidate("running?fan:Math.min(fan,0.1)"),candidate("running?fan:0")],check=check))
-        assert report["ok"] and report["attempts"][0]["restored"]
-        assert "transform drift Rotor" in str(report["attempts"][0]["issues"]),report["attempts"]
-        assert report["attempts"][1]["issues"] == []
+            assert report["ok"] and report["attempts"][0]["restored"]
+            assert "transform drift Rotor" in str(report["attempts"][0]["issues"]),report["attempts"]
+            assert report["attempts"][1]["issues"] == []
         assert report["result"]["steps"][-1]["transforms"]["maxDelta"] == 0
         print("Two attempts, rollback and exact recovery OK",flush=True)
         cli("web","build","prod")
@@ -122,14 +148,14 @@ def run(tmp, fixture, spec):
         progress = dict(verified="mobile production check",next="Inspect unverified requirements",
                         quality_checks=[dict(id="outcome.three",target="Three.js",state="verified",
                                             comparisons=[dict(label="Rotor maxDelta",expected=0,actual=report["result"]["steps"][-1]["transforms"]["maxDelta"])],
-                                            evidence="repair-try2 and mobile rendered 6 named objects; maxDelta=0")])
+                                            evidence=final+" and mobile rendered 6 named objects; maxDelta=0")])
         marked = cli("session","mark","-",data=progress)
         assert len(marked["outcome_report"]) == 8
         second = client("second")
         second("session","resume",name,"--brief",raw=True)
         outcomes=second("session","assess")["assessment"]["outcomes"]
         assert next(x for x in outcomes if x["id"]=="outcome.three")["comparisons"][0]["match"]
-        assert second("web","status","repair-try2")["result"]["verified"]
+        assert second("web","status",final)["result"]["verified"]
         assert second("web","read","main.js")["text"] == candidate("running?fan:0")[0]["text"]
         assert not second("web","server","stop","-",data=dict(action="stop"))["result"]["running"]
         finish = second("session","finish","-",data=dict(verified="browser evidence",next="Check unresolved items"))

@@ -8,7 +8,7 @@ release=Path(__file__).resolve().parent/"release"
 def test(setup):
     with tempfile.TemporaryDirectory(prefix="Studio storage ") as d:
         folder=Path(d).resolve()
-        def extract(version="7.3.2"):
+        def extract(version="7.4.0"):
             if setup:
                 subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(folder),str(release/f"Bridge-Studio-{version}-Setup.exe")],stdout=subprocess.DEVNULL,check=True)
             else:
@@ -59,6 +59,8 @@ def test(setup):
         verify(False,"12.24")
         assert root==extract("7.3.1")
         verify(False,"12.25")
+        assert root==extract("7.3.2")
+        verify(False,"12.26")
         assert root==extract()
         verify(False)
         assert root==extract()

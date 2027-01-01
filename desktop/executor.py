@@ -1,4 +1,5 @@
 """Private desktop runner. Every proposal has a new folder. No shell or MCP credentials."""
+import executor_tools as tools
 import hashlib
 import json
 import re
@@ -25,11 +26,15 @@ RESERVE = 6000
 FINAL = {"done","cancelled","exhausted","unknown","conflict","invalid"}
 
 
-def proposal(response):
+def proposal(response,original=None,scene=None):
     raw = "".join(b["text"] for b in response["content"] if b.get("type")=="text").strip()
     item = json.loads(re.sub(r"^"+chr(96)*3+r"(?:json)?\s*|\s*"+chr(96)*3+"$", "", raw))
     if isinstance(item.get("ask"),str) and 0 < len(item["ask"].strip()) <= 500:
         return {"ask":item["ask"]}
+    if original is not None:return tools.patch(item,original)
+    if scene is not None:
+        require(isinstance(item.get("report"),str) and item["report"].strip(),"report")
+        return dict(report=item["report"][:1800],scene=scene)
     html, steps = item["html"], item["steps"]
     require(isinstance(html,str) and 0<len(html.strip())<=32000,"HTML")
     require(isinstance(steps,list) and 1<=len(steps)<=8,"steps")
@@ -43,7 +48,8 @@ def proposal(response):
 
 
 class Executor:
-    def __init__(self,root,routes,probe=capture):
+    def __init__(self,root,routes,probe=capture,reader=None):
+        self.reader=reader
         self.root=Path(root)
         self.routes=routes
         self.probe=probe
@@ -75,7 +81,7 @@ class Executor:
     def view(self):
         routes=self.routes.status()["routes"]
         models=[m for m in (HAIKU,GLM) if routes.get(m)]
-        data={k:v for k,v in (self.job or {}).items() if k not in ("pending","history","answers")}
+        data={k:v for k,v in (self.job or {}).items() if k not in ("pending","history","answers","grant","run")}
         return dict(job=data or None,models=models,reserve=RESERVE,busy=self.busy())
 
     def handle(self,q):
@@ -84,23 +90,33 @@ class Executor:
             op=q["op"]
             if op=="status":return self.view()
             j=self.job
+            if op in ("history","forget","share"):
+                return self.archive(q)
             if op=="start":
                 require(not self.busy() and (not j or j["state"] in FINAL),"Сначала завершите текущую задачу")
                 model=q["model"]
                 task=q["task"].strip()
+                if model=="auto":
+                    preferred=HAIKU if q.get("project") or q.get("editor") or q.get("requirements") else GLM
+                    available=self.view()["models"]
+                    model=preferred if preferred in available else next(iter(available),None)
                 limit=q["limit"]
                 require(q.get("consent") is True and q.get("reserve")==RESERVE and
                         type(limit) is int and 1<=limit<=6 and model in self.view()["models"],"Проверьте модель и лимит")
                 require(0<len(task)<=1200 and not re.search(r"(?i)MCP-CONNECT|MCP-WEB-V1|sk-[\w-]{10,}|bearer\s+",task),"Проверьте текст и удалите секреты")
-                self.store(id=secrets.token_hex(12),task=task,model=model,limit=limit,state="ready",
+                binding=tools.bind(self.root,q)
+                if binding.get("project"):
+                    binding["baseline"]=tools.source(self.root,binding)["sha256"]
+                self.store(**binding,id=secrets.token_hex(12),task=task,model=model,limit=limit,state="ready",
                            used=0,spent=0,held=0,charges=[],note="",pending=None,history=[],answers=[],path="",checks=[])
             else:
                 require(j and j["id"]==q.get("id") and j["state"] not in FINAL,"Обновите задачу")
                 if op in ("pause","cancel"):
+                    in_trial=j.get("project") and j["state"]=="checking"
                     if op=="pause":
                         require(j["state"] in ("ready","calling","checking"),"Пауза недоступна")
                     state="cancelled" if op=="cancel" else "paused"
-                    self.store(state=state if j["state"]!="calling" else "calling",stop=state)
+                    self.store(state=j["state"] if in_trial or j["state"]=="calling" else state,stop=state)
                     return self.view()
                 require(op=="resume" and not self.busy() and j["state"] in ("paused","question","offline"),"Продолжение недоступно")
                 answers=j["answers"]
@@ -113,14 +129,56 @@ class Executor:
             self.worker.start()
             return self.view()
 
-    def body(self,j):
-        prompt=json.dumps(dict(task=j["task"],answers=j["answers"],last=j["history"][-1:]),ensure_ascii=False)
-        require(len((prompt+SYSTEM).encode())<=12000,"Контекст исчерпан")
-        return dict(model=j["model"],max_tokens=4096,system=SYSTEM,messages=[dict(role="user",content=prompt)])
+    def archive(self,q):
+        path=self.root/"executor.sqlite3"
+        if not path.exists():return []
+        with closing(sqlite3.connect(path)) as db,db:
+            if q["op"]=="history":
+                return [{k:v for k,v in json.loads(row[0]).items() if k in
+                         ("id","task","model","state","spent","held","path","note","checks","used")}
+                        for row in db.execute("SELECT body FROM runs ORDER BY rowid DESC LIMIT 100")]
+            row=db.execute("SELECT body FROM runs WHERE id=?",(q["id"],)).fetchone()
+            require(row,"Нет записи")
+            job=json.loads(row[0])
+            require(job["state"] in FINAL and not self.busy(),"Дождитесь завершения")
+            if q["op"]=="forget":
+                db.execute("DELETE FROM runs WHERE id=?",(q["id"],))
+                if self.job and self.job["id"]==q["id"]:self.job=None
+                return True
+            import dialog
+            task=q["target"]
+            require(task and (self.root/"projects.sqlite3").is_file(),"Выберите задачу")
+            note="Исполнитель · "+job["state"]+" · "+job["task"][:400]+"\n"+job["note"][:1500]
+            with closing(sqlite3.connect(self.root/"projects.sqlite3")) as journal,journal:
+                journal.execute("BEGIN IMMEDIATE")
+                state=journal.execute("SELECT state FROM revisions WHERE project=? ORDER BY rev DESC LIMIT 1",(task,)).fetchone()
+                require(state and state[0] in ("prepared","active"),"Задача недоступна")
+                nonce=hashlib.sha256((job["id"]+":"+task).encode()).hexdigest()[:32]
+                dialog.insert(journal,task,dict(kind="progress",text=note,nonce=nonce),agent=True)
+            return True
+
+    def body(self,j,original=None,scene=None):
+        system=tools.PATCH if original else tools.AUDIT if scene else SYSTEM
+        prompt=json.dumps(dict(task=j["task"],answers=j["answers"],last=j["history"][-1:],
+                               source=original and original["text"],scene=scene,checks=j.get("requirements",[])),
+                          ensure_ascii=False,separators=(",",":"))
+        require(len((prompt+system).encode())<=12000,"Контекст исчерпан")
+        return dict(model=j["model"],max_tokens=4096,system=system,messages=[dict(role="user",content=prompt)])
 
     def run(self):
         try:
             while True:
+                j=self.job
+                original=scene=None
+                if not j["pending"] and j["state"]=="ready" and j["used"]<j["limit"]:
+                    if j.get("project"):
+                        original=tools.source(self.root,j)
+                        if original["sha256"]!=j["baseline"]:
+                            with self.lock:
+                                if self.job["state"]=="ready":
+                                    self.store(state="conflict",note="Файл изменён. Для отправки новой версии создайте запуск заново.")
+                            return
+                    if j.get("editor"):scene=tools.scene(self.reader,j["editor"])
                 with self.lock:
                     j=self.job
                     if j["state"]!="ready":return
@@ -131,7 +189,7 @@ class Executor:
                             self.store(state="exhausted",note="Лимит исчерпан. Проверьте последний результат.")
                             return
                         try:
-                            body=self.body(j)
+                            body=self.body(j,original,scene)
                         except ValueError:
                             self.store(state="exhausted",note="Контекст исчерпан. Уточните задачу в новом запуске.")
                             return
@@ -150,7 +208,7 @@ class Executor:
                     changes=dict(spent=j["spent"]+(cost if known else 0),held=0 if known else RESERVE,
                                  charges=j.get("charges",[])+[cost if known else None])
                     try:
-                        item=proposal(result)
+                        item=proposal(result,original,scene)
                     except (KeyError,TypeError,ValueError,AttributeError):
                         self.store(**changes,state="invalid" if known else "unknown",note="Модель не вернула допустимый проект.")
                         return
@@ -171,11 +229,31 @@ class Executor:
             with self.lock:
                 if self.job["state"]=="calling":
                     self.store(state="unknown",note="Нет подтверждения оплаты. Запрос не будет повторён.")
+                elif self.job["state"] in ("checking","ready") and (j.get("project") or j.get("editor")):
+                    self.store(state="paused",note="Проверьте доступ к проекту, активную сессию и подключение редактора.")
                 elif self.job["state"] in ("checking","ready"):
                     self.store(state="paused",note="Проверьте папку проекта, Edge и Node.js. Шаг сохранён.")
 
     def check(self,j):
         item=j["pending"]
+        if j.get("editor"):
+            current=tools.scene(self.reader,j["editor"])
+            same=current==item["scene"]
+            with self.lock:
+                if self.job["state"]=="checking":
+                    self.store(state="done" if same else "conflict",pending=None,
+                               note=item["report"] if same else "Сцена изменилась. Выводы требуют повторной проверки.")
+            return
+        if j.get("project"):
+            outcome=tools.trial(self.root,j)
+            with self.lock:
+                if self.job["state"]=="checking":
+                    if outcome["state"]=="ready" and j["history"] and outcome["history"][-1]["issues"]==j["history"][-1]["issues"]:
+                        outcome.update(state="paused",note="Повторная ошибка. Проверьте журнал Web.")
+                    if self.job.get("stop") and outcome["state"]=="ready":
+                        outcome.update(state=self.job["stop"],note="Пробная правка отменена. Новых запросов нет.")
+                    self.store(**outcome,pending=None)
+            return
         name=f"Studio-{j['id']}-{j['used']}"
         require(re.fullmatch(r"Studio-[a-f0-9]{24}-[1-6]",name),"id")
         folder=self.root/"Projects"/name
@@ -207,7 +285,7 @@ class Executor:
             with self.lock:
                 if self.job["state"]!="checking":return
             with tempfile.TemporaryDirectory(dir=self.root) as tmp:
-                report=self.probe(root,{"input":True},dict(width=width,height=height,steps=item["steps"]),Path(tmp)/"page.png")
+                report=self.probe(root,{"input":True},dict(width=width,height=height,steps=j.get("requirements") or item["steps"]),Path(tmp)/"page.png")
             ok=report.get("ok") is True and report.get("documentStatus")==200 and report.get("pixels",{}).get("uniform") is False
             checks.append(dict(width=width,ok=ok,issues=[dict(step=x.get("step"),kind=str(x.get("kind"))[:40]) for x in report.get("issues",[])[:4]]))
             with self.lock:
@@ -219,7 +297,7 @@ class Executor:
                 self.store(state="conflict",note="Файл изменён во время проверки.")
                 return
             passed=all(x["ok"] for x in checks)
-            history=j["history"]+[dict(checks=checks,steps=item["steps"])]
+            history=j["history"]+[dict(checks=checks,steps=j.get("requirements") or item["steps"])]
             repeated=len(history)>1 and history[-1]==history[-2]
             self.store(state="done" if passed else "paused" if repeated else "ready",pending=None,history=history,
                        note="Проверки пройдены. Сверьте результат с заданием." if passed else

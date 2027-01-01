@@ -48,6 +48,7 @@ async function check(browser) {
         };
         case "files": return [{group:"renders/Кадры/Ночь",name:"nested.png",modified:Date.now()/1000,size:400}];
         case "executor":
+          if(q.op==="history")return [window.executorJob]
           if(q.op==="start"){
             window.executorStart=q
             window.executorJob={id:"local",task:q.task,model:q.model,state:"question",note:"Какой цвет?",used:1,limit:q.limit,spent:220,held:0,checks:[]}
@@ -115,7 +116,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.3.2",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.4.0",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -229,14 +230,14 @@ async function check(browser) {
   const kit="mcp-agent-v12.26.zip"
   const kitBytes=require("node:fs").readFileSync(path.join(__dirname,"binaries","agent",kit))
   const digest=require("node:crypto").createHash("sha256").update(kitBytes).digest("hex")
-  assert(webText.includes(digest) && webText.includes("studio-v7.3.2/"+kit),"Web prompt release URL and digest")
+  assert(webText.includes(digest) && webText.includes("studio-v7.4.0/"+kit),"Web prompt release URL and digest")
   assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.26.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)
   await nav("Web-проекты")
   const runner=page.locator("details.wp").filter({hasText:"Встроенный исполнитель"})
-  await runner.locator("summary").click()
+  await runner.locator(":scope > summary").click()
   await runner.getByLabel("Задание исполнителю").fill("Сайт для теста")
   await runner.getByLabel("Модель исполнителя").selectOption("claude-haiku-5-5")
   const createSite=runner.getByRole("button",{name:"Создать и проверить сайт"})
@@ -247,7 +248,14 @@ async function check(browser) {
   await click("Продолжить",runner)
   await runner.getByText(/390 px ✓/).waitFor()
   assert(await page.evaluate(()=>window.executorStart.consent&&window.executorStart.limit===3))
-  await runner.locator("summary").click()
+  await click("История запусков",runner)
+  await runner.getByLabel("Диалог для отчёта").waitFor()
+  await click("Скрыть историю",runner)
+  await runner.getByRole("combobox",{name:/Режим/}).selectOption("web")
+  await runner.getByLabel("Файл проекта").waitFor()
+  await runner.getByRole("combobox",{name:/Режим/}).selectOption("blender")
+  await runner.getByRole("button",{name:"Проверить сцену"}).waitFor()
+  await runner.locator(":scope > summary").click()
   await page.locator(".wd-stats").waitFor()
   await click("Запустить сервер",page.locator(".wl"))
   const liveFrame=page.frameLocator('iframe[title="Живой сайт"]')
