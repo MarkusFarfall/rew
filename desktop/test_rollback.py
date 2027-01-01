@@ -16,11 +16,11 @@ def run(portable, packaged):
         name=rollback.PORTABLE if portable else rollback.INSTALLED
         if packaged:
             if portable:
-                with zipfile.ZipFile(base/"release/Bridge-Studio-7.3.1-Portable.zip") as z:
+                with zipfile.ZipFile(base/"release/Bridge-Studio-7.3.2-Portable.zip") as z:
                     z.extractall(folder)
             else:
                 subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(home),
-                                str(base/"release/Bridge-Studio-7.3.1-Setup.exe")],check=True,stdout=subprocess.DEVNULL)
+                                str(base/"release/Bridge-Studio-7.3.2-Setup.exe")],check=True,stdout=subprocess.DEVNULL)
         else:
             shutil.copytree(base/"binaries/recovery",home/"binaries/recovery")
             (home/name).write_bytes(b"current")
@@ -42,7 +42,7 @@ def run(portable, packaged):
             env=dict(os.environ,STUDIO_AGENT=str(home/f"binaries/agent/mcp-agent-v{ver}.zip"),
               STUDIO_APP_EXE=name,STUDIO_DATA=str(default),STUDIO_CONFIG=str(folder/"config"),STUDIO_ISOLATED="1")
             commands=[dict(action="storage"),dict(action="projects")]
-            if ver=="12.25":
+            if ver=="12.26":
                 commands.append(dict(action="upgrade",rollback="6.8.0",confirm=True))
                 commands.append(dict(action="upgrade",rollback="6.9.2"))
             proc=subprocess.run([home/"binaries/engine/engine.exe"],env=env,cwd=home,capture_output=True,
@@ -51,7 +51,7 @@ def run(portable, packaged):
             assert Path(values[0]["value"]["path"])==root
             assert values[1]["value"][0]["project"]=="keep"
             assert all(x.get("error") for x in values[2:])
-        if packaged:engine("12.25")
+        if packaged:engine("12.26")
         def prepare():return rollback.prepare(home,root,portable,name,history_recovery)
         if not packaged:
             with patch("studio_rollback.shutil.disk_usage",return_value=type("Disk",(),{"free":0})):

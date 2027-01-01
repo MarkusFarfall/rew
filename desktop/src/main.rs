@@ -92,6 +92,33 @@ fn reveal(app: &AppHandle) {
         let _ = w.set_focus();
     }
 }
+// A dead renderer cannot run a React error boundary. Keep the engine and its
+// active jobs alive. Never reload on slow frames, GPU restarts or iframe exits.
+fn watch_renderer(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+    window.with_webview(|view| unsafe {
+        let Ok(core) = view.controller().CoreWebView2() else { return };
+        let last = Cell::new(None::<Instant>);
+        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+            if let (Some(sender), Some(args)) = (sender, args) {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                    && last.get().is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
+                {
+                    last.set(Some(Instant::now()));
+                    sender.Reload()?;
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        let _ = core.add_ProcessFailed(&handler, &mut token);
+    })
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
@@ -112,7 +139,7 @@ fn main() {
                 )
                 .env(
                     "STUDIO_AGENT",
-                    home.join("binaries/agent/mcp-agent-v12.25.zip"),
+                    home.join("binaries/agent/mcp-agent-v12.26.zip"),
                 )
                 .env("PYTHONUTF8", "1")
                 .stdin(Stdio::piped())
@@ -122,6 +149,10 @@ fn main() {
                 .spawn()?;
             let output = BufReader::new(child.stdout.take().unwrap());
             app.manage(Arc::new(Mutex::new(Engine { child, output })));
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = watch_renderer(&window);
+            }
+            let recover = MenuItem::with_id(app, "recover", "Перезагрузить интерфейс без остановки моста", true, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Открыть Bridge Studio", true, None::<&str>)?;
             let copy =
                 MenuItem::with_id(app, "copy", "Скопировать подключение", true, None::<&str>)?;
@@ -133,7 +164,7 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&open, &copy, &files, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &copy, &files, &recover, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Bridge Studio")
@@ -142,6 +173,12 @@ fn main() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => app.exit(0),
                     "open" => reveal(app),
+                    "recover" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.reload();
+                            reveal(app);
+                        }
+                    }
                     id => {
                         let q = if id == "copy" {
                             json!({"action":"copy"})

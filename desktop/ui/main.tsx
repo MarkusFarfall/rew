@@ -1,3 +1,5 @@
+import {RecoveryBoundary} from "./RecoveryBoundary";
+import {preferences as storage} from "./preferences";
 import { CriticHint, CriticSettings, useCriticDefaults, type CriticTarget } from "./CriticDefaults";
 import { ApiContext } from "../../src/ApiRoute";
 import { ApiSettings, useAccounts } from "./ApiSettings";
@@ -257,7 +259,7 @@ function Editor({ name, s }: { name: string; s: Status }) {
 function App() {
   const [web,setWeb]=useState<Project>()
   const [webMode,chooseWeb]=useState(false)
-  const [compact,collapse]=useState(()=>localStorage.getItem("studio.compact")==="1")
+  const [compact,collapse]=useState(()=>storage.getItem("studio.compact")==="1")
   function go(next:number){
     if(next===4){chooseWeb(false);setManual(false)}
     navigate(next)
@@ -281,16 +283,22 @@ function App() {
     [busy, setBusy] = useState(false),
     [error, fail] = useState(""),
     [confirm, setConfirm] = useState(""),
-    [theme, setTheme] = useState(localStorage.getItem("theme") || "dark");
+    [theme, setTheme] = useState(storage.getItem("theme") || "dark");
   const timer = useRef<number>(0);
   function say(text: string) {
     notify(text);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => notify(""), 4200);
   }
+  const polling=useRef(false);
   async function update() {
+    if(polling.current)return;
+    polling.current=true;
     try {
       const info=await call<Status>("status");
+      if(typeof info?.address!=="string" || !info.options || !info.editors ||
+         !Array.isArray(info.events) || Object.values(info.editors).some(e=>!e || typeof e.status!=="string"))
+        throw Error("Получен неполный статус моста. Повторяем проверку…");
       set(info);
       const target=info.monitor?.target;
       if(target && target.id!==opened.current){
@@ -301,7 +309,7 @@ function App() {
       fail("");
     } catch (e) {
       fail(String(e));
-    }
+    } finally {polling.current=false}
   }
   useEffect(() => {
     update();
@@ -318,7 +326,7 @@ function App() {
   useEffect(() => {if(page!==7 && jump.tab!=="Диалог")setJump(j=>({...j,tab:"Диалог"}))},[page]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("theme", theme);
+    storage.setItem("theme", theme);
   }, [theme]);
   useEffect(() => {
     document.querySelector("main")?.scrollTo(0, 0);
@@ -417,15 +425,15 @@ function App() {
         {[8, 2, 3, 5].map(nav)}
         <div className="flex" />
         {nav(6)}
-        <div className="version" title={"Bridge Studio 7.3.1 · MCP "+(external ? s.version : "12.25")}>
+        <div className="version" title={"Bridge Studio 7.3.2 · MCP "+(external ? s.version : "12.26")}>
           <i className={ready ? "lit" : ""} />
-          MCP Bridge {external ? s.version : "12.25"}
-          <span>v7.3.1</span>
+          MCP Bridge {external ? s.version : "12.26"}
+          <span>v7.3.2</span>
         </div>
       </aside>
       <main ref={content} data-screen={page} className={page===7?"chat-page":page===6?"preferences-page":page===4?"compose-page":""}>
         <header>
-          <button className="toggle-side" title={compact?"Развернуть меню":"Свернуть меню"} aria-label={compact?"Развернуть меню":"Свернуть меню"} onClick={()=>{collapse(!compact);localStorage.setItem("studio.compact",compact?"0":"1")}}><PanelLeft/></button>
+          <button className="toggle-side" title={compact?"Развернуть меню":"Свернуть меню"} aria-label={compact?"Развернуть меню":"Свернуть меню"} onClick={()=>{collapse(!compact);storage.setItem("studio.compact",compact?"0":"1")}}><PanelLeft/></button>
           <h1>{pages[page][0]}</h1>
           <QuickJump tasks={desk.tasks} visit={go} configure={settings} open={openAlert}/>
           {external && (
@@ -461,6 +469,7 @@ function App() {
             </button>
           )}
         </header>
+        <RecoveryBoundary resetKey={page+":"+pref} area={pages[page][0] as string}>
         {page===6 && <nav className="pref-switch" aria-label="Раздел настроек">
           {preferences.map(([key,title])=>
             <button key={key} aria-pressed={pref===key} onClick={()=>setPref(key)}>{title}</button>)}
@@ -643,7 +652,9 @@ function App() {
             {...{ page, s, say, ready }}
           />
         ) : null}
+        </RecoveryBoundary>
         <div hidden={page !== 4 || manual}>
+          <RecoveryBoundary area="Новая задача">
           {!external&&<div className="task-mode" role="group" aria-label="Тип проекта">
             <button aria-pressed={!webMode} onClick={()=>chooseWeb(false)}><Layers3/>Редакторы</button>
             <button aria-pressed={webMode} onClick={()=>chooseWeb(true)}><Globe/>Web и Three.js</button>
@@ -672,9 +683,10 @@ function App() {
               else await call("copy", { text, connect: false });
             }}
           />
+          </RecoveryBoundary>
         </div>
         {manual && page === 4 && (
-          <Suspense fallback={<p>Загружаем профили…</p>}>
+          <RecoveryBoundary area="Профили"><Suspense fallback={<p>Загружаем профили…</p>}>
             <button
               style={{ marginBottom: 15 }}
               onClick={() => setManual(false)}
@@ -682,7 +694,7 @@ function App() {
               ← К простой задаче
             </button>
             <Builder ready={ready} say={say} />
-          </Suspense>
+          </Suspense></RecoveryBoundary>
         )}
       </main>
       {msg && (
@@ -720,4 +732,4 @@ function App() {
     </ApiContext.Provider>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<RecoveryBoundary area="Bridge Studio"><App /></RecoveryBoundary>);

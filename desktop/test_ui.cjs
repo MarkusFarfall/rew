@@ -26,11 +26,21 @@ async function check(browser) {
   });
   await page.addInitScript((air) => {
     if (location.hostname !== "studio.test") return;
+    // A truncated preference used to unmount the entire application on startup.
+    localStorage.setItem("seenTasks","{");
+    const save=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==="seenTasks")throw new DOMException("Full","QuotaExceededError");
+      return save.call(this,key,value);
+    };
     const project = "sample";
     const tasks = [{project, title:"Тест", rev:1, state:"active", ts:Date.now()*1e6}];
     window.__TAURI__ = {event:{listen:async()=>()=>{}},core:{invoke:async(_,{query:q})=>{
       switch(q.action) {
-        case "status": return {
+        case "status":
+          if(window.invalidCard===false)window.receivedHealthyStatus=true;
+          return {
+          storageError:window.invalidCard?{broken:true}:null,
           active:!window.mockStopped,address:"http://localhost",uv:true,port:7111,events:[],
           options:{tunnel:"none",port:7111,unity:5452,blender:8322,auto:false},
           editors:{blender:{status:"ready",count:2},unity:{status:"offline",count:0}},
@@ -98,7 +108,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.3.1",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.3.2",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -128,6 +138,15 @@ async function check(browser) {
   const text = page.getByLabel("Задача",{exact:true});
   await page.goto("http://studio.test/");
   const detached = page.getByText("Blender · Запросы вне истории",{exact:true});
+  await detached.waitFor();
+  // A render failure must leave navigation mounted and allow an in-place retry.
+  await page.evaluate(()=>{window.invalidCard=true});
+  const retry=page.getByRole("button",{name:"Повторить загрузку",exact:true});
+  await retry.waitFor();
+  assert.equal(await page.locator("aside").count(),1);
+  await page.evaluate(()=>{window.invalidCard=false});
+  await page.waitForFunction(()=>window.receivedHealthyStatus);
+  await retry.click();
   await detached.waitFor();
   await page.evaluate(()=>{ window.boundAgain=true; });
   await detached.waitFor({state:"detached"});
@@ -200,11 +219,11 @@ async function check(browser) {
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
   await page.waitForFunction(()=>window.taskSpec?.webProject?.blender&&window.taskSpec.task==="Сделай сайт с моделью из Blender")
   const webText=await page.evaluate(()=>window.copied)
-  const kit="mcp-agent-v12.25.zip"
+  const kit="mcp-agent-v12.26.zip"
   const kitBytes=require("node:fs").readFileSync(path.join(__dirname,"binaries","agent",kit))
   const digest=require("node:crypto").createHash("sha256").update(kitBytes).digest("hex")
-  assert(webText.includes(digest) && webText.includes("studio-v7.3.1/"+kit),"Web prompt release URL and digest")
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.25.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert(webText.includes(digest) && webText.includes("studio-v7.3.2/"+kit),"Web prompt release URL and digest")
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.26.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)

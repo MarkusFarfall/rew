@@ -16,6 +16,16 @@ class Matrix(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call(lambda q:self.fail(),"matrix","m",'{"sizes":[[320,480],[320,480]]}')
 
+    def test_duplicate_repair(self):
+        jobs=[]
+        def send(q):
+            jobs.append(q["job"])
+            return dict(state="done",result=dict(restored=True,issues=["drift"],ok=False))
+        candidate=[dict(path="main.js",text="same")]
+        with self.assertRaises(SystemExit):
+            self.call(send,"repair","same",json.dumps(dict(candidates=[candidate,candidate],check={})),"unused.png")
+        self.assertEqual(jobs,["same-try1"])
+
     def test_cache(self):
         calls=[]
         def send(q):

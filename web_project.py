@@ -594,6 +594,24 @@ def restore(root,folder):
     return dict(restored=not conflicts,conflicts=conflicts)
 
 
+def diagnosis(action,result):
+    """Classify by observable signals, without copying logs or source into advice."""
+    if result.get("conflicts") or result.get("restored") is False:
+        return dict(category="conflict",next="Preserve external edits. Compare current hashes with the backup before merging.")
+    if result.get("interrupted"):
+        return dict(category="interrupted",next="Read status and current file hashes before deciding whether to retry.")
+    issues=str(result.get("issues",[]))[:4000].lower()
+    if action=="link" or "stale export" in issues or "glb" in str(result.get("error","")).lower():
+        return dict(category="export",next="Compare the source, exported GLB and served bytes before re-exporting.")
+    if action in ("build","deps","exec","run"):
+        return dict(category="build",next="Inspect the first failing command and its dependencies before rebuilding.")
+    if "transform drift" in issues:
+        return dict(category="three.transform",next="Compare local transforms before and after reset. Repeat the same interaction.")
+    if action in ("check","trial"):
+        return dict(category="browser",next="Inspect the first failing step, console and network at the same viewport.")
+    return dict(category="workspace",next="Check permissions, source hashes and free space before retrying.")
+
+
 def trial(root,folder,params,workspace,current,cfg,task):
     """One speculative batch. An interrupted worker is rolled back by recover_jobs."""
     check=params.get("check")
@@ -774,6 +792,8 @@ def dispatch(path,q):
         except Exception as e:
             result={"error":str(e)[:220] if isinstance(e,ValueError) else type(e).__name__}
             state="error"
+        if isinstance(result,dict) and (state=="error" or result.get("ok") is False or result.get("restored") is False):
+            result["diagnosis"]=diagnosis(action,result)
         with registry(workspace) as db:
             db.execute("UPDATE webjobs SET state=?,answer=? WHERE task=? AND id=?",(state,json.dumps(result),task,jid))
     worker=threading.Thread(target=execute,daemon=True)
@@ -968,6 +988,8 @@ def recover_jobs(db,workspace,root):
                     answer.update(restored=True)
         except (ValueError,KeyError,OSError):
             answer.update(error="Recovery incomplete. Keep the backup. Check locks, conflicts and free space.")
+        if state!="done":
+            answer["diagnosis"]=diagnosis(row["kind"],answer)
         db.execute("UPDATE webjobs SET state=?,answer=? WHERE task=? AND id=? AND state='running'",
                    (state,json.dumps(answer),row["task"],row["id"]))
 

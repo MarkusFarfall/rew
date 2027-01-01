@@ -35,6 +35,18 @@ class Adaptive(Base):
         self.mark(quality_checks=[dict(row,comparisons=[dict(label="Coins",expected=80,actual=80)])])
         self.assertEqual(self.report()["criteria"][-1]["state"],"verified")
 
+    def test_stalled_measurement(self):
+        row=dict(id="angle",target="reset",state="verified",evidence="Rotor angle after reset",
+                 comparisons=[dict(label="x",expected=0,actual=1)])
+        self.mark(quality_checks=[row])
+        self.assertFalse(self.report()["stalled"])
+        self.mark(quality_checks=[row])
+        self.assertEqual(self.report()["stalled"],["angle"])
+        with self.assertRaises(ValueError):
+            self.mark(quality_checks=[dict(row,comparisons=[dict(label="x",expected=1,actual=1)])])
+        self.mark(quality_checks=[dict(row,comparisons=[dict(label="x",expected=0,actual=0)])])
+        self.assertFalse(self.report()["rethink"])
+
     def test_comparison_input(self):
         for value in ([],None,{},[dict(label="v",expected=1,actual=float("nan"))]):
             with self.assertRaises(ValueError):task_review.compare_observations(value)

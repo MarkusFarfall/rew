@@ -268,6 +268,7 @@ def assessment(data,marks):
     """A receipt is evidence of an attempt. No local heuristic certifies a deliverable."""
     tests={r["id"]:r for r in criteria(data)}
     retry=[]
+    stalled=[]
     attempts=[]
     for check in data.get("quality_checks",[]):
         key=check["id"]
@@ -291,10 +292,14 @@ def assessment(data,marks):
             note=text(old.get("evidence"),240)
             if note and note not in history:
                 history.append(note)
-        if len(history)>=2:
+        if check.get("stalled"):
+            stalled.append(key)
+        if check.get("stalled") or len(history)>=2:
             retry.append(key)
+        if len(history)>=2:
             attempts.append(dict(id=key,previous=history[1],current=history[0]))
-    return dict(plan_review=review_plan(data.get("spec")),criteria=list(tests.values()),rethink=retry,attempts=attempts[:4])
+    import qa_checks
+    return dict(outcomes=qa_checks.outcome_report(data),stalled=stalled,plan_review=review_plan(data.get("spec")),criteria=list(tests.values()),rethink=retry,attempts=attempts[:4])
 
 
 RETHINK = ("Repeated unresolved result. Isolate the cause with a discriminating test. "

@@ -1,3 +1,4 @@
+import {preferences, temporary} from "./preferences";
 import { useEffect, useState } from "react";
 import { Copy, FolderOpen, Eye } from "lucide-react";
 import { PROFILES, Options } from "../../src/prompts/profiles";
@@ -48,22 +49,22 @@ export default function Builder({
   ready: boolean;
   say: Notify;
 }) {
-  const [id, pick] = useState(localStorage.getItem("profile") || "universal"),
+  const [id, pick] = useState(preferences.getItem("profile") || "universal"),
     [o, set] = useState<Options>(() => {
       try {
         return {
           ...defaults,
-          ...JSON.parse(sessionStorage.getItem("profileOptions") || "{}"),
+          ...JSON.parse(temporary.getItem("profileOptions") || "{}"),
         };
       } catch {
         return defaults;
       }
     }),
-    [task, write] = useState(sessionStorage.getItem("draft") || ""),
+    [task, write] = useState(temporary.getItem("draft") || ""),
     [preview, show] = useState(false),
     [en, lang] = useState(false);
   useEffect(
-    () => sessionStorage.setItem("profileOptions", JSON.stringify(o)),
+    () => { temporary.setItem("profileOptions", JSON.stringify(o)) },
     [o],
   );
   const [query, search] = useState("");
@@ -134,7 +135,7 @@ export default function Builder({
                 key={p.id}
                 onClick={() => {
                   pick(p.id);
-                  localStorage.setItem("profile", p.id);
+                  preferences.setItem("profile", p.id);
                   search("");
                   set(defaults);
                 }}
@@ -151,7 +152,7 @@ export default function Builder({
               value={id}
               onChange={(e) => {
                 pick(e.target.value);
-                localStorage.setItem("profile", e.target.value);
+                preferences.setItem("profile", e.target.value);
                 set(defaults);
               }}
             >
@@ -191,7 +192,7 @@ export default function Builder({
             placeholder={profile.example.ru}
             onChange={(e) => {
               write(e.target.value);
-              sessionStorage.setItem("draft", e.target.value);
+              temporary.setItem("draft", e.target.value);
             }}
           />
         </label>

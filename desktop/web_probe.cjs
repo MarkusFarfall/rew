@@ -62,7 +62,27 @@ async function probe(q){
   page.on("pageerror",e=>issue(/draco|meshopt|ktx2|decoder/i.test(e.message)?"decoder":"exception",e.message))
   page.on("websocket",s=>{record("socket");s.on("close",()=>record("socket-close"))})
   page.on("console",m=>{if(m.type()==="error")issue("console",m.text())})
-  page.on("requestfailed",r=>issue("transport",new URL(r.url()).pathname+" "+r.failure()?.errorText))
+  // Vite can reload the initial document while optimizing dependencies.
+  // Only an identical completed script in the replacement document can
+  // supersede this abort. Never replay or discount a scenario action.
+  let initialLoad=true
+  const pendingScripts=[],loadedScripts=new Map(),started=new WeakMap()
+  page.on("request",r=>{if(!current)started.set(r,navigation)})
+  page.on("requestfailed",r=>{
+   const path=new URL(r.url()).pathname, error=r.failure()?.errorText
+   if(initialLoad&&r.method()==="GET"&&r.resourceType()==="script"&&error==="net::ERR_ABORTED"&&
+      path.startsWith("/node_modules/.vite/deps/")&&started.has(r)&&pendingScripts.length<20){
+    pendingScripts.push({url:r.url(),nav:started.get(r),path})
+   }else issue("transport",path+" "+error)
+  })
+  page.on("requestfinished",r=>{
+   if(!current&&r.method()==="GET"&&r.resourceType()==="script"&&started.get(r)===navigation&&
+      new URL(r.url()).pathname.startsWith("/node_modules/.vite/deps/")){
+    const response=r.existingResponse()
+    if(response?.status()===200&&/javascript/i.test(response.headers()["content-type"]||""))
+      loadedScripts.set(r.url(),navigation)
+   }
+  })
   const assets=[]
   page.on("response",r=>{
    const path=new URL(r.url()).pathname, status=r.status(), mime=(r.headers()["content-type"]||"").split(";")[0]
@@ -99,6 +119,15 @@ async function probe(q){
    await target.waitFor({state:"visible"})
    await page.waitForFunction(([s,n])=>document.querySelector(s)?.__studioRead?.()?.frame>n,[selector,min])
    return target.evaluate((el,[name,names])=>el.__studioRead(name,names),[framed,targets])
+  }
+  if(pendingScripts.length){
+   await page.waitForLoadState("load",{timeout:3200})
+  }
+  initialLoad=false
+  for(const script of pendingScripts){
+   if(navigation>script.nav&&loadedScripts.get(script.url)===navigation)
+    record("dependency-reloaded",{path:clean(script.path)})
+   else issue("transport",script.path+" net::ERR_ABORTED")
   }
   for(const step of steps){
    current++

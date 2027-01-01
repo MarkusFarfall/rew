@@ -56,6 +56,7 @@ class Recovery(unittest.TestCase):
         self.crash()
         r=self.call("status","one")
         self.assertTrue(r["result"]["restored"])
+        self.assertEqual(r["result"]["diagnosis"]["category"],"interrupted")
         self.assertEqual(p.read_bytes(),saved)
         self.assertFalse((self.root/"more.js").exists())
 
@@ -68,7 +69,9 @@ class Recovery(unittest.TestCase):
     def test_preserve_manual(self):
         p=self.crash()
         p.write_text("manual edit")
-        self.assertEqual(self.call("status","one")["result"]["conflicts"],["main.js"])
+        result=self.call("status","one")["result"]
+        self.assertEqual(result["conflicts"],["main.js"])
+        self.assertEqual(result["diagnosis"]["category"],"conflict")
         self.assertEqual(p.read_text(),"manual edit")
 
     @unittest.skipUnless(os.name=="nt","Windows only")

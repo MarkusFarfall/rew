@@ -31,7 +31,7 @@ def run(tmp, fixture, spec):
     for folder in ("node_modules", "public"):
         shutil.copytree(fixture/folder, site/folder)
     shutil.copyfile(HERE/"studio-scene.mjs", site/"studio-scene.mjs")
-    kit = HERE/"binaries/agent/mcp-agent-v12.25.zip"
+    kit = HERE/"binaries/agent/mcp-agent-v12.26.zip"
     env = dict(os.environ, STUDIO_CONFIG=str(cfg), STUDIO_DATA=str(ws), STUDIO_ISOLATED="1",
                STUDIO_AGENT=str(kit), PYTHONUTF8="1", NO_PROXY="127.0.0.1,localhost")
     for key in ("NODE_PATH","PYTHONPATH","BRIDGE_BASE_URL","BRIDGE_TOKEN"):
@@ -81,7 +81,7 @@ def run(tmp, fixture, spec):
                 if args[:2] == ("web","repair") and result.returncode:
                     print(result.stdout.replace(token,"[hidden]")[:1000],flush=True)
                     for attempt in json.loads(result.stdout)["attempts"]:
-                        detail=invoke("web","status",attempt["job"])["result"]
+                        detail=invoke("web","status",attempt["job"],failure=True)["result"]
                         print([i for i in detail.get("network",[]) if "three.module" in i["path"]],detail.get("timeline",[])[:4],flush=True)
                 assert (result.returncode != 0) == failure, (args[:2],result.stderr.replace(token,"[hidden]")[:160])
                 return result.stdout if raw else json.loads(result.stdout)
@@ -102,6 +102,7 @@ def run(tmp, fixture, spec):
         check = dict(width=1440,height=900,steps=steps)
         broken = cli("web","check","before","-","before.png",data=check,failure=True)["result"]
         assert "transform drift Rotor" in str(broken["issues"]), broken["issues"]
+        assert broken["diagnosis"]["category"]=="three.transform",broken["diagnosis"]
         print("Packaged Edge detected rotor drift",flush=True)
         source = cli("web","read","main.js")
         def candidate(expression):
@@ -120,11 +121,14 @@ def run(tmp, fixture, spec):
         assert proof["ok"] and not proof["pixels"]["uniform"]
         progress = dict(verified="mobile production check",next="Inspect unverified requirements",
                         quality_checks=[dict(id="outcome.three",target="Three.js",state="verified",
+                                            comparisons=[dict(label="Rotor maxDelta",expected=0,actual=report["result"]["steps"][-1]["transforms"]["maxDelta"])],
                                             evidence="repair-try2 and mobile rendered 6 named objects; maxDelta=0")])
         marked = cli("session","mark","-",data=progress)
         assert len(marked["outcome_report"]) == 8
         second = client("second")
         second("session","resume",name,"--brief",raw=True)
+        outcomes=second("session","assess")["assessment"]["outcomes"]
+        assert next(x for x in outcomes if x["id"]=="outcome.three")["comparisons"][0]["match"]
         assert second("web","status","repair-try2")["result"]["verified"]
         assert second("web","read","main.js")["text"] == candidate("running?fan:0")[0]["text"]
         assert not second("web","server","stop","-",data=dict(action="stop"))["result"]["running"]

@@ -1,3 +1,4 @@
+import {preferences, seenTasks} from "./preferences";
 import { useEffect, useState } from "react";
 import { call } from "./api";
 import { ArrowUpRight, Bell, BellOff, Search } from "lucide-react";
@@ -18,21 +19,21 @@ export const states: Record<string, string> = {
 export function useTasks() {
   const [tasks, set] = useState<Task[]>([]),
     [read, mark] = useState<Record<string, number>>(() =>
-      JSON.parse(localStorage.getItem("seenTasks") || "{}"),
+      seenTasks(),
     );
   const [alarmError,fail] = useState("");
   const [options,change] = useState(()=>({
-    popups:localStorage.getItem("alarmPopups")!=="no",
-    seconds:Number(localStorage.getItem("alarmSeconds"))||7,
-    disabled:(()=>{try{const ids=JSON.parse(localStorage.getItem("alarmDisabled")||"[]");return Array.isArray(ids)?ids:[]}catch{return []}})() as string[],
-    minutes:Number(localStorage.getItem("alarmMinutes"))||3,
-    volume:Number(localStorage.getItem("alarmVolume")??80),
-    tones: (()=>{try{return JSON.parse(localStorage.getItem("alarmTones")||"{}")||{}}catch{return {}}})() as Record<string,string>,
-    audio:localStorage.getItem("alarmSound")!=="no",
-    updates:localStorage.getItem("alarmUpdates")==="yes"
+    popups:preferences.getItem("alarmPopups")!=="no",
+    seconds:Number(preferences.getItem("alarmSeconds"))||7,
+    disabled:(()=>{try{const ids=JSON.parse(preferences.getItem("alarmDisabled")||"[]");return Array.isArray(ids)?ids:[]}catch{return []}})() as string[],
+    minutes:Number(preferences.getItem("alarmMinutes"))||3,
+    volume:Number(preferences.getItem("alarmVolume")??80),
+    tones: (()=>{try{return JSON.parse(preferences.getItem("alarmTones")||"{}")||{}}catch{return {}}})() as Record<string,string>,
+    audio:preferences.getItem("alarmSound")!=="no",
+    updates:preferences.getItem("alarmUpdates")==="yes"
   }));
   const [alerts, toggle] = useState(
-    localStorage.getItem("desktopAlerts") !== "no",
+    preferences.getItem("desktopAlerts") !== "no",
   );
   useEffect(() => {
     let alive = true,
@@ -42,7 +43,7 @@ export function useTasks() {
       loading = true;
       try {
         const rows = await call<Task[]>("activity");
-        if (alive && Array.isArray(rows)) set(rows);
+        if (alive && Array.isArray(rows)) set(rows.filter(t=>t && typeof t.project==="string"));
       } catch {
       } finally {
         loading = false;
@@ -56,15 +57,15 @@ export function useTasks() {
     };
   }, []);
   useEffect(() => {
-    localStorage.setItem("alarmPopups",options.popups?"yes":"no");
-    localStorage.setItem("alarmSeconds",String(options.seconds));
-    localStorage.setItem("alarmDisabled",JSON.stringify(options.disabled));
-    localStorage.setItem("desktopAlerts", alerts ? "yes" : "no");
-    localStorage.setItem("alarmVolume",String(options.volume));
-    localStorage.setItem("alarmTones",JSON.stringify(options.tones));
-    localStorage.setItem("alarmMinutes", String(options.minutes));
-    localStorage.setItem("alarmSound", options.audio?"yes":"no");
-    localStorage.setItem("alarmUpdates", options.updates?"yes":"no");
+    preferences.setItem("alarmPopups",options.popups?"yes":"no");
+    preferences.setItem("alarmSeconds",String(options.seconds));
+    preferences.setItem("alarmDisabled",JSON.stringify(options.disabled));
+    preferences.setItem("desktopAlerts", alerts ? "yes" : "no");
+    preferences.setItem("alarmVolume",String(options.volume));
+    preferences.setItem("alarmTones",JSON.stringify(options.tones));
+    preferences.setItem("alarmMinutes", String(options.minutes));
+    preferences.setItem("alarmSound", options.audio?"yes":"no");
+    preferences.setItem("alarmUpdates", options.updates?"yes":"no");
     let stopped=false, retry:number;
     async function configure(){
       try {
@@ -83,7 +84,7 @@ export function useTasks() {
     mark((old) => {
       if (!n || old[id] >= n) return old;
       const next = { ...old, [id]: n };
-      localStorage.setItem("seenTasks", JSON.stringify(next));
+      preferences.setItem("seenTasks", JSON.stringify(next));
       return next;
     });
   }

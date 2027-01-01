@@ -214,7 +214,7 @@ def evaluate(data):
             addressed=(claim.get("state")=="verified" and len(evidence)>=16 and
                        any(label.casefold() in evidence.casefold() for label in labels) and
                        not any(not x["match"] for x in claim.get("comparisons",[])))
-            r["review"].append(dict(id=key,index=idx,prior=prior,addressed=addressed))
+            r["review"].append(dict(id=key,index=idx,prior=prior,addressed=addressed,category=editor+"."+str(kind)))
 
 def outcome_report(data):
     """Agent observations, never a claim that Studio ran the stated test."""
@@ -238,7 +238,7 @@ def outcome_report(data):
               and evidence not in (row.get("action"),row.get("check"),row.get("title"))
               and all(x["match"] for x in claim.get("comparisons",[]))):
             state="verified"
-        report.append(dict(id=key,target=str(row.get("title",row["id"]))[:160],state=state,evidence=evidence))
+        report.append(dict(id=key,target=str(row.get("title",row["id"]))[:160],state=state,evidence=evidence,comparisons=claim.get("comparisons",[])))
     return report
 
 

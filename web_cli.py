@@ -54,11 +54,14 @@ def cli(args,run,send,read):
                 raise ValueError("web repair PREFIX @repair.json shot.png requires 1–2 candidates")
             attempts=[]
             for i,files in enumerate(choices,1):
+                if i>1 and files==choices[0]:
+                    attempts[-1]["stalled"]="Duplicate candidate skipped. Change the repair method."
+                    break
                 job=f"{prefix}-try{i}"
                 part=wait("trial",job,dict(files=files,check=spec["check"]))
                 report=part.get("result") or {}
                 attempts.append(dict(job=job,state=part["state"],error=report.get("error"),issues=report.get("issues",[])[:5],
-                                     restored=report.get("restored"),conflicts=report.get("conflicts",[])))
+                                     diagnosis=report.get("diagnosis"),restored=report.get("restored"),conflicts=report.get("conflicts",[])))
                 if part["state"]!="done":break
                 if report.get("ok") and report.get("verified"):
                     download(job,shot,report)

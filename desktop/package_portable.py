@@ -6,7 +6,7 @@ import hashlib
 import re
 
 root = Path("target/release")
-agent = Path("binaries/agent/mcp-agent-v12.25.zip")
+agent = Path("binaries/agent/mcp-agent-v12.26.zip")
 digest = hashlib.sha256(agent.read_bytes()).hexdigest()
 ui, = Path("web/assets").glob("index-*.js")
 archives = {name for chunk in ui.parent.glob("*.js")
@@ -17,9 +17,9 @@ if ui.name.encode() not in (root/"bridge-studio.exe").read_bytes() or digest not
     raise RuntimeError("Rebuild Studio UI and EXE with the current agent checksum before packaging")
 
 preview = "--preview" in sys.argv
-output = Path("release/Bridge-Studio-7.3.1-Portable.zip")
+output = Path("release/Bridge-Studio-7.3.2-Portable.zip")
 if preview:
-    output = output.with_name("Bridge-Studio-7.3.1-Preview.zip")
+    output = output.with_name("Bridge-Studio-7.3.2-Preview.zip")
 with ZipFile(output, "w", ZIP_DEFLATED) as out:
     out.write(root / "bridge-studio.exe", "Bridge Studio/Bridge Studio.exe")
     out.writestr("Bridge Studio/portable.flag", "1")
@@ -28,7 +28,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as out:
     for name in ("PROMPT-PROJECTS.md","PROMPT-AIR-3D.md"):
         out.write("../docs/"+name,"Bridge Studio/"+name)
     if preview:
-        out.writestr("Bridge Studio/PREVIEW.txt", "Тестовая сборка. Распакуйте в новую папку. Закройте другие копии Studio перед запуском. Приложите binaries/agent/mcp-agent-v12.25.zip к чату с агентом. До публикации ссылка из задания недоступна.")
+        out.writestr("Bridge Studio/PREVIEW.txt", "Тестовая сборка. Распакуйте в новую папку. Закройте другие копии Studio перед запуском. Приложите binaries/agent/mcp-agent-v12.26.zip к чату с агентом. До публикации ссылка из задания недоступна.")
     for path in sorted(Path("binaries").rglob("*")):
         if path.is_file():
             assert path.name not in (

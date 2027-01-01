@@ -416,12 +416,23 @@ def dispatch(db, name, q):
                 labels={v["label"] for v in saved.get("comparisons",[])}
                 require(len(labels)==len(saved.get("comparisons",[])), "Comparison labels must be unique")
                 for v in (old or {}).get("comparisons",[]):
+                    replacement=next((x for x in saved.get("comparisons",[]) if x["label"]==v["label"]),None)
+                    if not v["match"] and replacement:
+                        require(v["expected"]==replacement["expected"] and
+                                isinstance(v["expected"],bool)==isinstance(replacement["expected"],bool),
+                                "Unresolved measurement: keep expected value and retest the same label")
                     if not v["match"] and v["label"] not in labels:
                         saved.setdefault("comparisons",[]).append(v)
                 require(len(saved.get("comparisons",[]))<=8,"Resolve previous mismatches or use a different check ID")
                 if saved["state"]=="verified" and any(not v["match"] for v in saved.get("comparisons",[])):
                     saved["state"]="open"
                 if old and old["target"]==saved["target"] and old["state"]==saved["state"]=="open":
+                    def failures(check):
+                        return {x["label"]:(x["expected"],x["actual"],type(x["actual"]) is bool)
+                                for x in check.get("comparisons",[]) if not x["match"]}
+                    if failures(saved) and failures(saved)==failures(old) and "comparisons" in item and any(
+                            x["label"] in labels for x in saved["comparisons"] if not x["match"]):
+                        saved["stalled"]=True
                     prior=old.get("previous") if old["evidence"].strip()==saved["evidence"].strip() else old["evidence"]
                     if prior:saved["previous"]=prior
                 checks[item["id"]]=saved

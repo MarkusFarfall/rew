@@ -317,13 +317,14 @@ dependencies = [
 
 [[package]]
 name = "bridge-studio"
-version = "7.3.1"
+version = "7.3.2"
 dependencies = [
  "rfd",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "webview2-com",
 ]
 
 [[package]]

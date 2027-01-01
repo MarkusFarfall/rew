@@ -1,3 +1,4 @@
+import {preferences} from "./preferences";
 import {DialoguePlanner} from "./DialoguePlanner";
 import { Continuity, type ContinuityReport } from "./Continuity";
 import {
@@ -378,7 +379,7 @@ export default function Dialog({
   works: () => void;
 }) {
   const [details,showDetails]=useState(false)
-  const [enterSend,sendOnEnter]=useState(()=>localStorage.getItem("studio.enterSend")==="yes")
+  const [enterSend,sendOnEnter]=useState(()=>preferences.getItem("studio.enterSend")==="yes")
   const [list, set] = useState<Row[]>(),
     [id, select] = useState(focus),
     [thread, load] = useState<Thread>(),
@@ -1143,7 +1144,7 @@ export default function Dialog({
                           {v === kind && <Check />}
                         </button>
                       ))}
-                      <label><input type="checkbox" checked={enterSend} onChange={e=>{sendOnEnter(e.target.checked);localStorage.setItem("studio.enterSend",e.target.checked?"yes":"no")}}/>Отправлять по Enter</label>
+                      <label><input type="checkbox" checked={enterSend} onChange={e=>{sendOnEnter(e.target.checked);preferences.setItem("studio.enterSend",e.target.checked?"yes":"no")}}/>Отправлять по Enter</label>
                     </div>
                   </>
                 )}

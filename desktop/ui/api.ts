@@ -14,6 +14,19 @@ declare global {
 export function call<T = any>(action: string, fields: object = {}): Promise<T> {
   return window.__TAURI__.core.invoke<T>("studio", {
     query: { action, ...fields },
+  }).then(value=>{
+    // Older journals and agent checkpoints can store a single string instead of a list.
+    if(action==="load" || action==="dialog" || action==="summary"){
+      const data=(value as any)?.data;
+      if(data && typeof data==="object"){
+        for(const key of ["requirements","issues","files","skills"]){
+          if(data[key]!=null && !Array.isArray(data[key]))data[key]=[data[key]];
+        }
+        if(data.plan!=null)data.plan=Array.isArray(data.plan)
+          ? data.plan.filter((x:any)=>typeof x?.text==="string") : [];
+      }
+    }
+    return value;
   });
 }
 export const folders: Record<string, string> = {
