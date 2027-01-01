@@ -723,6 +723,9 @@ def cli(args, path, send, read):
     response = send(q)
     engine=(response.get("data",{}).get("spec") or {}).get("engine")
     import task_review
+    if q["op"] in ("begin","resume","handoff"):
+        from reference_policy import RULE
+        response.setdefault("handoff",{})["reference_policy"]=RULE
     reference_match=task_review.exact_visual(response.get("data",{}).get("task",""))
     if compact:
         data=response.get("data",{})

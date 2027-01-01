@@ -2,7 +2,7 @@
 
 Check diagnosis.category and diagnosis.next on failed jobs. After interruption, read status and file hashes. Preserve conflicts and avoid replaying a write. Use different candidates in web repair. Bind actual measurements to outcome IDs via quality_checks.comparisons with label, expected and actual. Recheck the same observation after changes.
 
-## Local acceptance and repair in 12.27
+## Local acceptance and repair in 12.28
 
 Use web check first. Inspect the actual image, issues, steps and layout. A uniform 64×64 sample of the composited frame is a signal only. For an expected 3D subject crop to the canvas and set meshes:true on a scene step. This requires draw calls, triangles, visible meshes and no missing materials. With the current studio-scene.mjs adapter use targets:["Door","Handle"] on both scene steps and sameTransforms:0 on the second (zero-based index of the first). Wait for the transition to finish. Compare all 16 world matrix components after a fresh draw on the same canvas. The default absolute tolerance is 1e-6. Without targets use at most 80 uniquely named visible objects. Include an interruption and repeated cycles. Check audio failures, keyboard access and small screens separately.
 

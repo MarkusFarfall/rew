@@ -8,7 +8,7 @@ class EvidenceTests(Base):
         upload=Mock()
         def progress(enabled):
             self.prefs(mode="auto",agent_refs=enabled)
-            data=dict(review_frames=["front"],reference_files={"1":str(path)})
+            data=dict(review_frames=["front"],reference_files={"1":str(path)},reference_sources={"1":"user"})
             def allowed():
                 return self.journal.dispatch(dict(op="summary",id="room",run=self.run_id,reference_permission=True))["allowed"]
             mcp.attach_references(data,allowed,upload)
@@ -17,6 +17,30 @@ class EvidenceTests(Base):
         upload.assert_not_called()
         self.assertTrue(progress(True)["checkpoints"]["review"]["pairs"]["front"].endswith(".png"))
         upload.assert_called_once_with(path)
+
+    def test_reference_policy(self):
+        from reference_policy import BLOCKED, check_source
+        page="https://maker.example/catalog"
+        for domain in BLOCKED:
+            with self.subTest(domain=domain), self.assertRaises(ValueError):
+                check_source([page,"https://CDN."+domain.upper()+".:443/image.jpg"])
+        for bad in [None, [], [page], [page,"file:///tmp/img"],
+                    [page,"https://search.example/?url=https%253A%252F%252Fupload.wikimedia.org%252Fimg"],
+                    ["https://images.pexels.com/p",page], [page,"https://pixels.com/",page]]:
+            with self.subTest(source=bad), self.assertRaises(ValueError):
+                check_source(bad)
+        for good in ["user","project",[page,"https://mypixels.com/image.jpg"]]:
+            check_source(good)
+
+    def test_batch_source_check_before_transfer(self):
+        path=str(self.root/"exchange"/self.png("renders/ref.png"))
+        upload=Mock()
+        for sources in [{}, {"1":"user","2":["https://example.org","https://images.unsplash.com/a"]}]:
+            data=dict(review_frames=["a","b"],reference_files={"1":path,"2":path},reference_sources=sources)
+            with self.assertRaises(ValueError):
+                mcp.attach_references(data,lambda: True,upload)
+            self.assertNotIn("reference_sources", data)
+        upload.assert_not_called()
 
     def test_detail(self):
         first,hero,detail=self.renders(3)

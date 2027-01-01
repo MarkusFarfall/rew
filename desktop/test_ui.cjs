@@ -116,7 +116,7 @@ async function check(browser) {
           }))
         };
         case "preview": return {image:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="};
-        case "updates": return {portable:true,state:"current",current:"7.4.0",rollback:"6.9.2"};
+        case "updates": return {portable:true,state:"current",current:"7.4.1",rollback:"6.9.2"};
         case "upgrade": window.rollbackTest=q;throw new Error("Тест остановки отката");
         case "quality_memory":return {tasks:1,calls:3,topics:{"Свет":2}};
         case "nyx_api": {
@@ -234,11 +234,11 @@ async function check(browser) {
   await page.locator(".nt-commit").getByRole("button",{name:"Скопировать задание",exact:true}).click()
   await page.waitForFunction(()=>window.taskSpec?.webProject?.blender&&window.taskSpec.task==="Сделай сайт с моделью из Blender")
   const webText=await page.evaluate(()=>window.copied)
-  const kit="mcp-agent-v12.27.zip"
+  const kit="mcp-agent-v12.28.zip"
   const kitBytes=require("node:fs").readFileSync(path.join(__dirname,"binaries","agent",kit))
   const digest=require("node:crypto").createHash("sha256").update(kitBytes).digest("hex")
-  assert(webText.includes(digest) && webText.includes("studio-v7.4.0/"+kit),"Web prompt release URL and digest")
-  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.27.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
+  assert(webText.includes(digest) && webText.includes("studio-v7.4.1/"+kit),"Web prompt release URL and digest")
+  assert(webText.includes("web overview") && webText.includes("mcp-agent-v12.28.zip") && !webText.includes("PRIVATE_WEB_TEST") && !webText.includes("__STUDIO_WEB_SHA__"))
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   const shots=process.env.STUDIO_WEB_SHOTS
   await page.evaluate(images=>{window.deskTest=true;window.qaShots=images},shots?Object.fromEntries(["snapshot","preview"].map(k=>[k,require("node:fs").readFileSync(path.join(shots,k+".png")).toString("base64")])):null)

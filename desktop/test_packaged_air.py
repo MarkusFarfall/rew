@@ -31,7 +31,7 @@ def run(tmp, fixture, spec):
     for folder in ("node_modules", "public"):
         shutil.copytree(fixture/folder, site/folder)
     shutil.copyfile(HERE/"studio-scene.mjs", site/"studio-scene.mjs")
-    kit = HERE/"binaries/agent/mcp-agent-v12.27.zip"
+    kit = HERE/"binaries/agent/mcp-agent-v12.28.zip"
     env = dict(os.environ, STUDIO_CONFIG=str(cfg), STUDIO_DATA=str(ws), STUDIO_ISOLATED="1",
                STUDIO_AGENT=str(kit), PYTHONUTF8="1", NO_PROXY="127.0.0.1,localhost")
     for key in ("NODE_PATH","PYTHONPATH","BRIDGE_BASE_URL","BRIDGE_TOKEN"):

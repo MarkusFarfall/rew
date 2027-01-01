@@ -41,7 +41,7 @@ Agent-side client for the MCP bridge (Blender + Unity in one namespace).
   review camera @points.json  estimate Blender perspective and verify landmarks locally (NumPy)
   review compare REF RESULT NEW.png [@regions.json]  local paired views and detail crops (Pillow)
   review overlay REF_MASK RESULT_MASK NEW.png  aligned masks, local Pillow
-  file put LOCAL | file get NAME [LOCAL]  bridge 12.27, rerun to resume
+  file put LOCAL | file get NAME [LOCAL]  bridge 12.28, rerun to resume
   batch [--serial | --unity] <JSON | @file | ->  parallel independent reads, serial stops on error
   session assess (read-only criteria, evidence and retry advice, no model call)\n  session resume ID --brief | session handoff [--brief] | session mark @progress.json [--sources FILE... | --no-sources]
   unity pull LOCAL.zip Assets/Dir/File.cs ...  export selected source files via exchange
@@ -280,7 +280,7 @@ class MCPClient:
         self.req_id += 1
         result = self._send({"jsonrpc": "2.0", "id": self.req_id, "method": "initialize", "params": {
             "protocolVersion": PROTO_VERSION, "capabilities": {},
-            "clientInfo": {"name": "bridge-agent", "version": "12.27"}}})
+            "clientInfo": {"name": "bridge-agent", "version": "12.28"}}})
         if not result or "error" in result:
             raise BridgeError(f"initialize {self.backend} failed: {result}")
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -514,7 +514,9 @@ def connect(args: list[str], backend: str = "") -> None:
         Path(pending.name).unlink(missing_ok=True)
     for path in (SESSIONS_PATH, CACHE_PATH):
         path.unlink(missing_ok=True)
+    from reference_policy import RULE
     print("Saved verified connection to .env")
+    print(RULE, file=sys.stderr)
     if not text.strip().startswith("MCP-WEB-V1"):
         show_catalog(url, token, backend)
 
@@ -612,6 +614,8 @@ def read_arguments(value: str):
 def attach_references(progress, allowed, upload):
     """Only explicitly selected local originals can cross the bridge."""
     import exchange
+    from reference_policy import check_source
+    sources = progress.pop("reference_sources", None)
     refs = progress.pop("reference_files", None)
     if not refs:
         return
@@ -622,7 +626,10 @@ def attach_references(progress, allowed, upload):
         return
     frames=progress.get("review_frames",[])
     checked={}
+    if not isinstance(sources,dict) or sources.keys()!=refs.keys():
+        raise ValueError("Provide reference_sources for each reference_files key. See AGENT.md")
     for key, path in refs.items():
+        check_source(sources[key])
         frame=frames[int(key)-1] if key.isdecimal() and 0<int(key)<=len(frames) else key
         file=Path(path)
         if (frame not in frames or file.is_symlink() or not file.is_file()
@@ -841,7 +848,7 @@ def run(cmd: str, args: list[str]) -> None:
                 args=[args[0],json.dumps(progress)]
             if args[0] in ("mark","finish"):
                 progress=read_arguments(args[1])
-                if isinstance(progress,dict) and "reference_files" in progress:
+                if isinstance(progress,dict) and ("reference_files" in progress or "reference_sources" in progress):
                     def allowed():
                         local=load_json(RUN_PATH,{})
                         return work.request(base,token,dict(op="summary",id=local["id"],run=run_id,

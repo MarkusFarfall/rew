@@ -2,13 +2,13 @@
 import sys, shutil, tempfile, time, subprocess, os, json, zipfile, hashlib, base64
 from pathlib import Path
 
-archive=Path(__file__).resolve().parent/"release/Bridge-Studio-7.4.0-Portable.zip"
+archive=Path(__file__).resolve().parent/"release/Bridge-Studio-7.4.1-Portable.zip"
 if "--preview" in sys.argv:
-    archive=archive.with_name("Bridge-Studio-7.4.0-Preview.zip")
+    archive=archive.with_name("Bridge-Studio-7.4.1-Preview.zip")
 with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
     target=Path(tmp).resolve()
     if "--setup" in sys.argv:
-        exe=archive.with_name("Bridge-Studio-7.4.0-Setup.exe")
+        exe=archive.with_name("Bridge-Studio-7.4.1-Setup.exe")
         subprocess.run([r"C:\Program Files\7-Zip\7z.exe","x","-y","-o"+str(target),str(exe)],check=True,stdout=subprocess.DEVNULL)
         root=next(target.rglob("binaries/engine/engine.exe")).parents[2]
         assert not (root/"portable.flag").exists()
@@ -22,8 +22,8 @@ with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
         assert (root/"WEB-PROMPTS-2026.md").read_bytes()==(archive.parents[2]/"docs/WEB-PROMPTS-2026.md").read_bytes()
         assert (root/"PREVIEW.txt").exists()==("--preview" in sys.argv)
     assert not (root/"web-preview.flag").exists()
-    assert sorted(p.name for p in (root/"binaries/agent").iterdir())==["mcp-agent-v12.27.zip"]
-    env={**os.environ,"STUDIO_CONFIG":str(root/"Config"),"STUDIO_DATA":str(root/"Workspace"),"STUDIO_AGENT":str(root/"binaries/agent/mcp-agent-v12.27.zip"),"STUDIO_ISOLATED":"1"}
+    assert sorted(p.name for p in (root/"binaries/agent").iterdir())==["mcp-agent-v12.28.zip"]
+    env={**os.environ,"STUDIO_CONFIG":str(root/"Config"),"STUDIO_DATA":str(root/"Workspace"),"STUDIO_AGENT":str(root/"binaries/agent/mcp-agent-v12.28.zip"),"STUDIO_ISOLATED":"1"}
     env.pop("NODE_PATH",None)
     env.pop("PYTHONPATH",None)
     p=subprocess.Popen([root/"binaries/engine/engine.exe"],cwd=root,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
                 if not r.get("pending"):return r["value"]
                 time.sleep(.25)
             raise AssertionError("timeout")
-        assert ask(action="updates")["current"]=="7.4.0"
+        assert ask(action="updates")["current"]=="7.4.1"
         # Recover a recorded, paid proposal without any API keys in the extracted build.
         import sqlite3
         from contextlib import closing

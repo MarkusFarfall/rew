@@ -11,7 +11,8 @@ async function probe(q){
  ensure(!url.search&&!url.hash&&!/%2e|%2f|%5c|@fs|@id|(^|\/)\./i.test(url.pathname),"public page route required")
  const width=q.width??1280,height=q.height??800,steps=q.steps??[]
  ensure([width,height].every(x=>Number.isInteger(x)&&x>=240&&x<=2400)&&Array.isArray(steps)&&steps.length<=35,"invalid viewport or step count")
- const launch=()=>chromium.launch({channel:"msedge",chromiumSandbox:true,headless:true,timeout:12000})
+ // Only the validated loopback origin is allowed by the routes below.
+ const launch=()=>chromium.launch({channel:"msedge",args:["--no-proxy-server"],chromiumSandbox:true,headless:true,timeout:12000})
  const browser=await launch().catch(e=>{
   if(!/closed|timed out|timeout/i.test(e.message))throw e
   return launch()
