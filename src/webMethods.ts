@@ -1,5 +1,9 @@
 import {intent} from "./webPlan"
 import skills from "./webSkills.json"
+import guides from "./webGuides.json"
+
+const specialists=guides.filter(g=>Object.prototype.hasOwnProperty.call(skills,g.id))
+ .map(g=>({id:g.id,match:new RegExp(g.pattern,"iu")}))
 export type WebTarget={stack:string[],blender:boolean,edit:boolean,input:boolean,build:boolean,environment?:boolean,commands?:boolean}
 export const methods: Record<string,string>=Object.fromEntries(Object.entries(skills).map(([id,v])=>[id,v.tip+" "+v.check]))
 export function recommend(t:WebTarget,task:string){
@@ -8,8 +12,9 @@ export function recommend(t:WebTarget,task:string){
  const fiber=t.stack.includes("@react-three/fiber")||/fiber|r3f/i.test(task)
  const next=t.stack.includes("next")||/next[. ]?js|next\b|некст/i.test(task)
  const vite=t.stack.includes("vite")||/vite|вайт/i.test(task)
- return [t.environment&&"web-npm","web-interface",vite&&"web-vite",next&&"web-next",(next||fiber||t.stack.includes("react")||/react|реакт/i.test(task))&&"web-react",
- /витест|тест|vitest|регресс|test/i.test(task)&&"web-vitest",/webgpu|\btsl\b/i.test(task)&&"web-webgpu",/оптимиз|быстр|медлен|performance|vitals/i.test(task)&&"web-vitals",/клавиат|доступност|accessib|a11y/i.test(task)&&"web-access",/исправ|баг|ошиб|fix|debug|не работ/i.test(task)&&"web-debug",three&&"web-three",fiber&&"web-fiber",t.blender&&"web-glb",/игр|game|уровен|player/i.test(task)&&"web-game",/git|пуш|deploy|опублик/i.test(task)&&"web-release"].filter(Boolean) as string[]
+ const matched=specialists.filter(g=>g.match.test(task)).map(g=>g.id).slice(0,4)
+ return [t.environment&&"web-npm","web-interface",...matched,vite&&"web-vite",next&&"web-next",(next||fiber||t.stack.includes("react")||/react|реакт/i.test(task))&&"web-react",
+ /витест|тест|vitest|регресс|test/i.test(task)&&"web-vitest",/webgpu|\btsl\b/i.test(task)&&"web-webgpu",/оптимиз|быстр|медлен|performance|vitals/i.test(task)&&"web-vitals",/клавиат|доступност|accessib|a11y/i.test(task)&&"web-access",/исправ|баг|ошиб|fix|debug|не работ/i.test(task)&&"web-debug",three&&"web-three",fiber&&"web-fiber",t.blender&&"web-glb",/игр|game|уровен|player/i.test(task)&&"web-game",/git|пуш|deploy|опублик/i.test(task)&&"web-release"].filter(Boolean).slice(0,12) as string[]
 }
 export function webInstructions(t:WebTarget,skills:string[]){
  return [

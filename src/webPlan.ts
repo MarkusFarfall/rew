@@ -1,5 +1,5 @@
 // Shared by local matching, the two planner passes and the handoff.
-export const catalogVersion="web-projects-1"
+export const catalogVersion="web-projects-2"
 export const webGuideLimit=10
 export function intent(raw:string){
   return raw.toLowerCase().replace(/ё/g,"е")

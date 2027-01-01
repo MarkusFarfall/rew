@@ -2,6 +2,7 @@ import projects from "./webProjects.json";
 import {intent,projectMatch,webGuideLimit} from "./webPlan";
 import data from "./library.json";
 import web from "./webGuides.json";
+import webSkills from "./webSkills.json";
 
 function compile<T extends {pattern:string}>(item:T){return {...item,match:new RegExp(item.pattern,"iu")}}
 export const library = [...data.map(item=>compile({...item,reference:"",source:""})),...projects.map(compile),...web.map(compile)];
@@ -14,6 +15,10 @@ export function selectGuides(task:string,engine:string,manual?:string[]) {
   if(engine.startsWith("web")){
     const text=intent(task)
     const chosen=manual??pool.filter(g=>g.match.test(text)&&(!g.id.startsWith("project-")||projectMatch(text))).map(g=>g.id)
+    if(!manual){
+      const priority=(id:string)=>id.startsWith("project-")?0:Object.prototype.hasOwnProperty.call(webSkills,id)?1:2
+      chosen.sort((a,b)=>priority(a)-priority(b))
+    }
     return mergeWeb(engine,chosen)
   }
   if(manual) return pool.filter(p=>manual.includes(p.id)).slice(0,5);

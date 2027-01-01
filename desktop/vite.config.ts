@@ -13,7 +13,7 @@ export default defineConfig({
     transform(code, id) {
       const path=id.replace(/\\/g,"/").split("?")[0];
       if (!/\/src\/(?:prompts\/(?:build|shared)\.ts|tasks\.ts|NewTask\.tsx)$/.test(path)) return;
-      const agent = "mcp-agent-v12.26.zip";
+      const agent = "mcp-agent-v12.27.zip";
       const digest = createHash("sha256").update(readFileSync(resolve(agent))).digest("hex");
       const webDigest = createHash("sha256").update(readFileSync(resolve(agent))).digest("hex");
       return code.replace("__STUDIO_WEB_SHA__",webDigest).replace(/studio-v[\d.]+\/mcp-agent-v[\d.]+\.zip/g, "studio-v7.4.0/"+agent)

@@ -59,7 +59,7 @@ export function WebProject({project:p,set,active}:{active:boolean;project?:Proje
   {p.edit&&framework&&<label><input type="checkbox" checked={p.build} onChange={()=>update({build:!p.build})}/>Разрешить агенту запускать сборку доверенного проекта на ПК</label>}
   <p><ShieldCheck/>Только для доверенного проекта без секретов. Агент увидит исходники и снимки. Доступ выдаётся при копировании задания и сохраняется для продолжения этой задачи.</p>
   </details>}
-  <button onClick={()=>call("open",{group:"agent"}).catch(e=>warn(String(e)))}>Показать mcp-agent-v12.26.zip для вложения</button>
+  <button onClick={()=>call("open",{group:"agent"}).catch(e=>warn(String(e)))}>Показать mcp-agent-v12.27.zip для вложения</button>
   <details><summary>Git · проверить изменения</summary>
    <button onClick={()=>run("Читаю Git",async()=>review(await job("git",{root:p.root})))}>Обновить статус</button>
    {git&&<><code>{git.branch} · {git.head.slice(0,12)}</code><pre>{git.changes.join("\n")||"Нет локальных изменений"}</pre>

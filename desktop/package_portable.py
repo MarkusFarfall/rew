@@ -6,7 +6,7 @@ import hashlib
 import re
 
 root = Path("target/release")
-agent = Path("binaries/agent/mcp-agent-v12.26.zip")
+agent = Path("binaries/agent/mcp-agent-v12.27.zip")
 digest = hashlib.sha256(agent.read_bytes()).hexdigest()
 ui, = Path("web/assets").glob("index-*.js")
 archives = {name for chunk in ui.parent.glob("*.js")
@@ -28,7 +28,7 @@ with ZipFile(output, "w", ZIP_DEFLATED) as out:
     for name in ("PROMPT-PROJECTS.md","PROMPT-AIR-3D.md"):
         out.write("../docs/"+name,"Bridge Studio/"+name)
     if preview:
-        out.writestr("Bridge Studio/PREVIEW.txt", "Тестовая сборка. Распакуйте в новую папку. Закройте другие копии Studio перед запуском. Приложите binaries/agent/mcp-agent-v12.26.zip к чату с агентом. До публикации ссылка из задания недоступна.")
+        out.writestr("Bridge Studio/PREVIEW.txt", "Тестовая сборка. Распакуйте в новую папку. Закройте другие копии Studio перед запуском. Приложите binaries/agent/mcp-agent-v12.27.zip к чату с агентом. До публикации ссылка из задания недоступна.")
     for path in sorted(Path("binaries").rglob("*")):
         if path.is_file():
             assert path.name not in (

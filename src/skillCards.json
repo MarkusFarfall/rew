@@ -964,5 +964,185 @@
     "Check renderer and shader support in the installed Three.js revision. Probe WebGPU availability and keep a usable fallback. Separate texture color spaces from lighting and tone mapping.",
     "Exercise the fallback and resizing. If WebGPU is unavailable mark that path unverified.",
     []
+  ],
+  "web-camera-fit": [
+    "build",
+    "Fit projected world bounds to the unobstructed viewport including depth. Preserve orbit direction and synchronize target, aspect and clipping planes.",
+    "Toggle the sidebar after orbiting. Project every corner and measure margins on both axes.",
+    []
+  ],
+  "web-instancing": [
+    "build",
+    "Group identical geometry and material. Maintain a bidirectional stable ID map, flag changed instance buffers and refresh bounds after movement.",
+    "Pick a boundary instance before and after compaction. Compare IDs, bounds and draw calls.",
+    []
+  ],
+  "web-picking": [
+    "build",
+    "Normalize client coordinates against the live canvas or active subviewport. Filter helper layers and map child hits to the selectable parent.",
+    "Exercise corners after scroll, zoom and pointer capture. Verify dragging never selects a part.",
+    []
+  ],
+  "web-bvh": [
+    "build",
+    "Benchmark a fixed ray set. Preserve source triangle identity, distinguish nearest from all hits and rebuild after topology changes.",
+    "Compare hit positions and face IDs with brute force, including misses. Report construction and query times separately.",
+    []
+  ],
+  "web-ktx2": [
+    "build",
+    "Classify color and data textures before compression. Detect support on the active renderer and resolve transcoder assets under the deployed base path.",
+    "Compare normal detail and logo edges across mip levels. Test missing WASM and report transfer separately from GPU allocation.",
+    []
+  ],
+  "web-lod": [
+    "build",
+    "Align pivots and silhouettes across levels. Derive switch distances from projected size and apply hysteresis near boundaries.",
+    "Traverse each threshold both ways, then jitter around it. Record active level and triangle count.",
+    []
+  ],
+  "web-color-pipeline": [
+    "build",
+    "Trace color inputs, linear lighting and a single output conversion. Keep normal and roughness data unencoded. Lock lighting and exposure.",
+    "Compare a neutral ramp and brand swatches through direct and composed output with effects bypassed.",
+    []
+  ],
+  "web-glass": [
+    "build",
+    "Inspect shell normals and scale before tuning transmission, thickness and attenuation. Isolate opaque printing and control reflected highlights.",
+    "Orbit against light and dark cards. Check label occlusion, edge halos and frame cost.",
+    []
+  ],
+  "web-mixer": [
+    "build",
+    "Assign one animation owner per track. Reverse from the live phase and ignore stale completion events on interrupted actions.",
+    "Reverse at three phases and compare world transforms and listener counts after repeated cycles.",
+    []
+  ],
+  "web-composer": [
+    "build",
+    "Separate bloom contributors while preserving occlusion. Audit pass order, output conversion and target sizing at the active pixel ratio.",
+    "Occlude an emitter, resize twice and bypass bloom. Check label contrast and edge artifacts.",
+    []
+  ],
+  "web-tsl-surface": [
+    "build",
+    "Anchor grain in part-local coordinates. Separate anisotropic scale, distortion, albedo and roughness. Update uniforms without recreating the graph.",
+    "Translate and rotate the object, inspect end grain and report each tested backend and compile failure.",
+    []
+  ],
+  "web-gpu-lifetime": [
+    "verify",
+    "Track ownership across scene nodes, caches and render targets. Cancel stale loads and release exclusively owned resources after detaching listeners.",
+    "Warm up, switch models ten times and chart live resource counts. Reopen a shared asset to detect premature disposal.",
+    []
+  ],
+  "web-r3f-idle": [
+    "build",
+    "Invalidate demand rendering after imperative changes and through damping. Keep frame-rate transforms out of React state and remove subscriptions on unmount.",
+    "Count idle and active frames. Verify wake-up on material change, camera input and tab restoration.",
+    []
+  ],
+  "web-particles": [
+    "build",
+    "Separate simulation time from rendering. Reuse buffers, seed comparisons and profile transparent overdraw before reducing density.",
+    "Track one particle across two frame rates. Pause and resume without accumulating the hidden interval.",
+    []
+  ],
+  "web-lcp": [
+    "inspect",
+    "Identify the real LCP candidate per viewport. Split server wait, discovery delay, transfer and render delay before changing resource priority.",
+    "Compare repeated cold traces with identical throttling and verify one download of the selected image.",
+    []
+  ],
+  "web-inp": [
+    "inspect",
+    "Trace input delay, processing and presentation separately. Prioritize immediate feedback and defer noncritical computation without publishing stale results.",
+    "Replay rapid filter changes and selection on fixed data. Report interaction timings separately from field INP.",
+    []
+  ],
+  "web-cls": [
+    "inspect",
+    "Identify the upstream cause of each shift, then align media dimensions, skeleton geometry and fallback font metrics.",
+    "Throttle assets and block fonts. Compare shift clusters and the primary control position during navigation.",
+    []
+  ],
+  "web-visual-diff": [
+    "verify",
+    "Pin browser, fonts, viewport and fixture data. Wait for a semantic ready signal and capture controlled animation phases. Mask only justified volatile regions.",
+    "Verify stable repeats, inject a button offset in a fixture and confirm the unchanged baseline catches it.",
+    []
+  ],
+  "web-modal-focus": [
+    "build",
+    "Name the dialog, make the background inert and choose initial focus based on consequence. Restore focus even if the opener disappears.",
+    "Cycle Tab in both directions, escape, reopen and remove the opener. Record any untested assistive technology.",
+    []
+  ],
+  "web-fetch-race": [
+    "build",
+    "Scope abort signals to each request. Gate result, error and cleanup writes by current request identity even after body decoding.",
+    "Invert completion order for successes and failures. Clear the query while pending and verify loading state and results.",
+    []
+  ],
+  "web-offline-cache": [
+    "build",
+    "Version caches within the registration scope. Exclude private responses. Keep a working version through installation failure and coordinate activation with open drafts.",
+    "Use two tabs, a warmed offline visit and a failed update fixture. Confirm a valid rollout preserves unsaved work.",
+    []
+  ],
+  "web-view-transition": [
+    "build",
+    "Key shared elements by stable record ID. Ensure unique transition names per state and preserve ordinary navigation without animation support.",
+    "Interrupt with another selection, then go back with reduced motion. Verify URL, focus, scroll and content identity.",
+    []
+  ],
+  "web-waterfall": [
+    "inspect",
+    "Map authorization and data dependencies. Start independent reads together after access checks and isolate optional failures behind local boundaries.",
+    "Compare trace overlap, stall one optional panel and switch test accounts to detect stale cache exposure.",
+    []
+  ],
+  "web-seo-products": [
+    "verify",
+    "Use one source of truth for visible offers and structured data. Decide variant canonicals explicitly. Never fabricate reviews or availability.",
+    "Compare raw HTML, rendered DOM, HTTP status and structured price for available and unavailable variants.",
+    []
+  ],
+  "web-editorial": [
+    "build",
+    "Anchor an editorial grid to the subject and its focal point. Alternate full-bleed and intimate views with a consistent caption rhythm. Recompose the crop on mobile.",
+    "Stress long headlines and portrait images. Check reading order, contrast and primary action visibility.",
+    []
+  ],
+  "web-scroll-story": [
+    "build",
+    "Drive pinned chapters and annotations from one normalized timeline. Refresh geometry after fonts and media settle. Revert owned triggers on teardown and provide static chapters for reduced motion.",
+    "Reverse scroll, reload mid-chapter and resize. Check pin spacing, active caption and cleanup after route re-entry.",
+    []
+  ],
+  "web-flip-grid": [
+    "build",
+    "Capture keyed bounds before the layout change. Commit the final DOM order and animate the inversion. Handle interrupted motion and entering items separately.",
+    "Resort during animation, change column count and verify final focus, hit areas and DOM order.",
+    []
+  ],
+  "web-fluid-type": [
+    "build",
+    "Map typographic roles to bounded relative sizes, line height and readable measure. Check actual Cyrillic glyph coverage and fallback metrics.",
+    "Test narrow columns, text zoom and missing fonts. Inspect diacritics, wrapping and clipped descenders.",
+    []
+  ],
+  "web-surface-depth": [
+    "build",
+    "Separate visual elevation tokens from stacking order. Pair shadow recipes with surface tone and borders, then inspect transformed stacking contexts.",
+    "Nest menu, floating panel and dialog. Test forced colors, clipping and pointer access in both themes.",
+    []
+  ],
+  "web-shared-layout": [
+    "build",
+    "Scope shared layout IDs per gallery. Preserve image aspect ratio and account for scroll offsets. Define an exit path when the originating thumbnail disappears.",
+    "Interrupt open and close in a second gallery. Verify geometry, restored focus and scroll position.",
+    []
   ]
 }

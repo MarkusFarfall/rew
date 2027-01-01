@@ -26,7 +26,7 @@ def test(setup):
         project.write_bytes(b"keep")
         db=work.Journal(ws/"projects.sqlite3")
         db.dispatch(dict(op="begin",id="demo",spec=dict(task="storage check",mode="edit",history=True,save=True),run="a"*32))
-        def verify(offline,agent="12.26"):
+        def verify(offline,agent="12.27"):
             env={**os.environ,"STUDIO_AGENT":str(root/f"binaries/agent/mcp-agent-v{agent}.zip"),"STUDIO_DATA":str(default),"STUDIO_ISOLATED":"1"}
             env["STUDIO_CONFIG"]=str(folder/"QAConfig")
             for name in ("PYTHONPATH","NODE_PATH"):env.pop(name,None)

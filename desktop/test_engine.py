@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as t:
         **os.environ,
         "STUDIO_CONFIG": t + "/config",
         "STUDIO_DATA": t + "/workspace",
-        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.26.zip"),
+        "STUDIO_AGENT": str(root / "binaries/agent/mcp-agent-v12.27.zip"),
         "STUDIO_ISOLATED": "1",
     }
     p = subprocess.Popen(
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory() as t:
         assert not routes["backup"]
         assert not ask("nyx_api",op="configure",backup=False)["backup"]
         assert not ask("signals")["items"]
-        assert len(ask("skills")) == 155
+        assert len(ask("skills")) == 185
         assert ask("skill", name=ask("skills")[0])
         opts = ask("status")["options"]
         opts.update(
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory() as t:
                 sandbox=Path(t)/"workflow"
                 agent=Path(env["STUDIO_AGENT"])
                 if "--babylon" in sys.argv:
-                    agent=agent.with_name("mcp-agent-v12.26.zip")
+                    agent=agent.with_name("mcp-agent-v12.27.zip")
                 with zipfile.ZipFile(agent) as bundle:
                     bundle.extractall(sandbox)
                 def invoke(*args, stdin=None):

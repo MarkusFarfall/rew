@@ -22,8 +22,8 @@ with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
         assert (root/"WEB-PROMPTS-2026.md").read_bytes()==(archive.parents[2]/"docs/WEB-PROMPTS-2026.md").read_bytes()
         assert (root/"PREVIEW.txt").exists()==("--preview" in sys.argv)
     assert not (root/"web-preview.flag").exists()
-    assert sorted(p.name for p in (root/"binaries/agent").iterdir())==["mcp-agent-v12.26.zip"]
-    env={**os.environ,"STUDIO_CONFIG":str(root/"Config"),"STUDIO_DATA":str(root/"Workspace"),"STUDIO_AGENT":str(root/"binaries/agent/mcp-agent-v12.26.zip"),"STUDIO_ISOLATED":"1"}
+    assert sorted(p.name for p in (root/"binaries/agent").iterdir())==["mcp-agent-v12.27.zip"]
+    env={**os.environ,"STUDIO_CONFIG":str(root/"Config"),"STUDIO_DATA":str(root/"Workspace"),"STUDIO_AGENT":str(root/"binaries/agent/mcp-agent-v12.27.zip"),"STUDIO_ISOLATED":"1"}
     env.pop("NODE_PATH",None)
     env.pop("PYTHONPATH",None)
     p=subprocess.Popen([root/"binaries/engine/engine.exe"],cwd=root,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -64,8 +64,8 @@ with tempfile.TemporaryDirectory(prefix="Тест Web ") as tmp:
         assert all(c["ok"] for c in job["checks"]) and len(job["checks"])==2
         print("Packaged executor resume without API or repeated charge OK")
         webskills=[s for s in ask(action="skills") if s.startswith("web-")]
-        assert len(webskills)==15 and "web-npm" in webskills
-        print("15 Web skills OK")
+        assert len(webskills)==45 and "web-npm" in webskills
+        print("45 Web skills OK")
         proj=run(op="three")
         if "STUDIO_TEST_ASSEMBLY" in os.environ:
             project=Path(proj["root"])

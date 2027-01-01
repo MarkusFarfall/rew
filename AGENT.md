@@ -1,4 +1,4 @@
-# Bridge 12.26 · one chat
+# Bridge 12.27 · one chat
 
 Run session assess after an interruption and before finish. Read outcomes, comparisons and stalled IDs. For a repeated mismatch, isolate the cause and change method. Keep the expected value and label fixed when retesting. If the requirement changed, record the change and explicitly report any conflicting earlier measurement. Inspect technical review categories and Web diagnosis.next before retrying. Do not treat a restored file or successful command as proof of the requested result.
 
@@ -112,7 +112,7 @@ After further edits following finish, checkpoint again with session mark before 
 ## Independent acceptance
 Inspect the result before asking for review. For each TASK.outcomes item record a quality_checks entry with id outcome.ID, target, state open|verified|blocked and specific evidence (actual job, observed measurement, and limits). Compare the outcome_report at each mark. A plan, a screenshot filename or a critic verdict cannot verify behavior. Use session block after exhausting independent work if any required item is blocked. For web changes see WEB.md for guarded repair. In Blender inspect technical findings, repair only established problems on a working copy and remeasure. Limit repairs to two attempts per defect. Keep the last known good result and record why you stopped.
 
-## Bridge 12.26 shortcuts
+## Bridge 12.27 shortcuts
 Only run checks relevant to the request and authorized editors. Avoid unneeded loops. Continue useful independent work during review.
 - With history, session recover reads the handoff without changing the run. since_checkpoint summarizes calls, observed files and jobs. They may be incomplete. Inspect unknown outcomes in the editor before repeating. work submit UNIQUE_ID editor.tool @args.json persists a job. Reattach via work result ID or work wait ID, even after resuming the task. Never replay unknown changes. session progress "[code] Implementing ..." distinguishes writing from a pause.
 - outputs --prepare returns task_folders. Prefer renders/TASK_ID and exports/TASK_ID for new work. A pinned editor may require guarded code. On a path mismatch stop that edit and report it. Never disable guards.

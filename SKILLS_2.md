@@ -157,3 +157,33 @@
 | web-vitest | verify |  | Use the project's runner. When appropriate add Vitest as a dev dependency and a finite vitest run script. Isolate clocks and storage and keep fixtures deterministic. |
 | web-access | verify |  | Use semantic controls and accessible names. Keep visible focus, Escape and focus return. Provide reduced motion and alternatives to pointer-only 3D controls. |
 | web-webgpu | build |  | Check renderer and shader support in the installed Three.js revision. Probe WebGPU availability and keep a usable fallback. Separate texture color spaces from lighting and tone mapping. |
+| web-camera-fit | build |  | Fit projected world bounds to the unobstructed viewport including depth. Preserve orbit direction and synchronize target, aspect and clipping planes. |
+| web-instancing | build |  | Group identical geometry and material. Maintain a bidirectional stable ID map, flag changed instance buffers and refresh bounds after movement. |
+| web-picking | build |  | Normalize client coordinates against the live canvas or active subviewport. Filter helper layers and map child hits to the selectable parent. |
+| web-bvh | build |  | Benchmark a fixed ray set. Preserve source triangle identity, distinguish nearest from all hits and rebuild after topology changes. |
+| web-ktx2 | build |  | Classify color and data textures before compression. Detect support on the active renderer and resolve transcoder assets under the deployed base path. |
+| web-lod | build |  | Align pivots and silhouettes across levels. Derive switch distances from projected size and apply hysteresis near boundaries. |
+| web-color-pipeline | build |  | Trace color inputs, linear lighting and a single output conversion. Keep normal and roughness data unencoded. Lock lighting and exposure. |
+| web-glass | build |  | Inspect shell normals and scale before tuning transmission, thickness and attenuation. Isolate opaque printing and control reflected highlights. |
+| web-mixer | build |  | Assign one animation owner per track. Reverse from the live phase and ignore stale completion events on interrupted actions. |
+| web-composer | build |  | Separate bloom contributors while preserving occlusion. Audit pass order, output conversion and target sizing at the active pixel ratio. |
+| web-tsl-surface | build |  | Anchor grain in part-local coordinates. Separate anisotropic scale, distortion, albedo and roughness. Update uniforms without recreating the graph. |
+| web-gpu-lifetime | verify |  | Track ownership across scene nodes, caches and render targets. Cancel stale loads and release exclusively owned resources after detaching listeners. |
+| web-r3f-idle | build |  | Invalidate demand rendering after imperative changes and through damping. Keep frame-rate transforms out of React state and remove subscriptions on unmount. |
+| web-particles | build |  | Separate simulation time from rendering. Reuse buffers, seed comparisons and profile transparent overdraw before reducing density. |
+| web-lcp | inspect |  | Identify the real LCP candidate per viewport. Split server wait, discovery delay, transfer and render delay before changing resource priority. |
+| web-inp | inspect |  | Trace input delay, processing and presentation separately. Prioritize immediate feedback and defer noncritical computation without publishing stale results. |
+| web-cls | inspect |  | Identify the upstream cause of each shift, then align media dimensions, skeleton geometry and fallback font metrics. |
+| web-visual-diff | verify |  | Pin browser, fonts, viewport and fixture data. Wait for a semantic ready signal and capture controlled animation phases. Mask only justified volatile regions. |
+| web-modal-focus | build |  | Name the dialog, make the background inert and choose initial focus based on consequence. Restore focus even if the opener disappears. |
+| web-fetch-race | build |  | Scope abort signals to each request. Gate result, error and cleanup writes by current request identity even after body decoding. |
+| web-offline-cache | build |  | Version caches within the registration scope. Exclude private responses. Keep a working version through installation failure and coordinate activation with open drafts. |
+| web-view-transition | build |  | Key shared elements by stable record ID. Ensure unique transition names per state and preserve ordinary navigation without animation support. |
+| web-waterfall | inspect |  | Map authorization and data dependencies. Start independent reads together after access checks and isolate optional failures behind local boundaries. |
+| web-seo-products | verify |  | Use one source of truth for visible offers and structured data. Decide variant canonicals explicitly. Never fabricate reviews or availability. |
+| web-editorial | build |  | Anchor an editorial grid to the subject and its focal point. Alternate full-bleed and intimate views with a consistent caption rhythm. Recompose the crop on mobile. |
+| web-scroll-story | build |  | Drive pinned chapters and annotations from one normalized timeline. Refresh geometry after fonts and media settle. Revert owned triggers on teardown and provide static chapters for reduced motion. |
+| web-flip-grid | build |  | Capture keyed bounds before the layout change. Commit the final DOM order and animate the inversion. Handle interrupted motion and entering items separately. |
+| web-fluid-type | build |  | Map typographic roles to bounded relative sizes, line height and readable measure. Check actual Cyrillic glyph coverage and fallback metrics. |
+| web-surface-depth | build |  | Separate visual elevation tokens from stacking order. Pair shadow recipes with surface tone and borders, then inspect transformed stacking contexts. |
+| web-shared-layout | build |  | Scope shared layout IDs per gallery. Preserve image aspect ratio and account for scroll offsets. Define an exit path when the originating thumbnail disappears. |

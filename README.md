@@ -6,7 +6,7 @@
 
 [Результаты проверок 7.4.0](docs/QA-7.4.0.md)
 
-**Windows x64 · Studio 7.4.0 · MCP Bridge 12.26**
+**Windows x64 · Studio 7.4.0 · MCP Bridge 12.27**
 
 Если исчезло содержимое окна, откройте меню значка Studio в трее и выберите «Перезагрузить интерфейс без остановки моста». Движок продолжит работу. Несохранённый ввод может потеряться.
 
@@ -14,7 +14,7 @@ Bridge Studio связывает внешний чат с ИИ-агентом и
 
 [Скачать последнюю версию](https://github.com/MarkusFarfall/rew/releases/latest) · [Что вошло в 7.4.0](docs/RELEASE-7.4.0.md) · [Передача проекта ИИ-разработчику](HANDOFF.md) · [Инструкция агенту-исполнителю](AGENT.md)
 
-[23 шаблона для Web](docs/PROMPT-PROJECTS.md) · [Пример задания на сайт с Blender и Three.js](docs/PROMPT-AIR-3D.md)
+[30 новых скиллов и промптов](docs/WEB-PRO-SKILLS.md) · [53 шаблона для Web](docs/PROMPT-PROJECTS.md) · [Пример задания на сайт с Blender и Three.js](docs/PROMPT-AIR-3D.md)
 
 ## С чего начать
 
@@ -45,8 +45,8 @@ Studio не запускает внешнюю модель вместо вас. 
 | --- | --- |
 | [Setup.exe](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/Bridge-Studio-7.4.0-Setup.exe) | Обычная установка Windows. Запускайте Studio через созданный ярлык. |
 | [Portable.zip](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/Bridge-Studio-7.4.0-Portable.zip) | Распакуйте целиком в постоянную доступную для записи папку, например `D:\Tools\Bridge Studio`. Запускайте `Bridge Studio.exe` из неё. |
-| [mcp-agent-v12.26.zip](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/mcp-agent-v12.26.zip) | Клиент для внешнего агента. Уже входит в Studio. Приложите в приватный чат, если среда не может скачать его сама. |
-| [mcp-bridge-kit-v12.26.zip](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/mcp-bridge-kit-v12.26.zip) | Отдельный комплект моста для ручного запуска. Для обычной работы через Studio скачивать его не требуется. |
+| [mcp-agent-v12.27.zip](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/mcp-agent-v12.27.zip) | Клиент для внешнего агента. Уже входит в Studio. Приложите в приватный чат, если среда не может скачать его сама. |
+| [mcp-bridge-kit-v12.27.zip](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/mcp-bridge-kit-v12.27.zip) | Отдельный комплект моста для ручного запуска. Для обычной работы через Studio скачивать его не требуется. |
 
 Контрольные суммы релиза доступны после публикации в [SHA256SUMS-7.4.0.txt](https://github.com/MarkusFarfall/rew/releases/download/studio-v7.4.0/SHA256SUMS-7.4.0.txt). Для обновлений используйте свой тип установки. Не запускайте Portable из временной распаковки браузера или мессенджера.
 

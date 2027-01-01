@@ -88,5 +88,215 @@
     "tip": "Check renderer and shader support in the installed Three.js revision. Probe WebGPU availability and keep a usable fallback. Separate texture color spaces from lighting and tone mapping.",
     "check": "Exercise the fallback and resizing. If WebGPU is unavailable mark that path unverified.",
     "source": "https://threejs.org/examples/webgpu_materials.html"
+  },
+  "web-camera-fit": {
+    "phase": "build",
+    "tip": "Fit projected world bounds to the unobstructed viewport including depth. Preserve orbit direction and synchronize target, aspect and clipping planes.",
+    "check": "Toggle the sidebar after orbiting. Project every corner and measure margins on both axes.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/cameras/PerspectiveCamera.js",
+    "reading": "https://threejs.org/docs/pages/PerspectiveCamera.html"
+  },
+  "web-instancing": {
+    "phase": "build",
+    "tip": "Group identical geometry and material. Maintain a bidirectional stable ID map, flag changed instance buffers and refresh bounds after movement.",
+    "check": "Pick a boundary instance before and after compaction. Compare IDs, bounds and draw calls.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/objects/InstancedMesh.js",
+    "reading": "https://threejs.org/docs/pages/InstancedMesh.html"
+  },
+  "web-picking": {
+    "phase": "build",
+    "tip": "Normalize client coordinates against the live canvas or active subviewport. Filter helper layers and map child hits to the selectable parent.",
+    "check": "Exercise corners after scroll, zoom and pointer capture. Verify dragging never selects a part.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/core/Raycaster.js",
+    "reading": "https://threejs.org/docs/pages/Raycaster.html"
+  },
+  "web-bvh": {
+    "phase": "build",
+    "tip": "Benchmark a fixed ray set. Preserve source triangle identity, distinguish nearest from all hits and rebuild after topology changes.",
+    "check": "Compare hit positions and face IDs with brute force, including misses. Report construction and query times separately.",
+    "source": "https://github.com/gkjohnson/three-mesh-bvh/blob/5ea9ded90ed492a667de5b7dc50bb429c47106c0/README.md",
+    "reading": "https://github.com/gkjohnson/three-mesh-bvh"
+  },
+  "web-ktx2": {
+    "phase": "build",
+    "tip": "Classify color and data textures before compression. Detect support on the active renderer and resolve transcoder assets under the deployed base path.",
+    "check": "Compare normal detail and logo edges across mip levels. Test missing WASM and report transfer separately from GPU allocation.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/examples/jsm/loaders/KTX2Loader.js",
+    "reading": "https://threejs.org/docs/pages/KTX2Loader.html"
+  },
+  "web-lod": {
+    "phase": "build",
+    "tip": "Align pivots and silhouettes across levels. Derive switch distances from projected size and apply hysteresis near boundaries.",
+    "check": "Traverse each threshold both ways, then jitter around it. Record active level and triangle count.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/objects/LOD.js",
+    "reading": "https://threejs.org/docs/pages/LOD.html"
+  },
+  "web-color-pipeline": {
+    "phase": "build",
+    "tip": "Trace color inputs, linear lighting and a single output conversion. Keep normal and roughness data unencoded. Lock lighting and exposure.",
+    "check": "Compare a neutral ramp and brand swatches through direct and composed output with effects bypassed.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/manual/pages/color-management.html",
+    "reading": "https://threejs.org/manual/en/color-management.html"
+  },
+  "web-glass": {
+    "phase": "build",
+    "tip": "Inspect shell normals and scale before tuning transmission, thickness and attenuation. Isolate opaque printing and control reflected highlights.",
+    "check": "Orbit against light and dark cards. Check label occlusion, edge halos and frame cost.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/materials/MeshPhysicalMaterial.js",
+    "reading": "https://threejs.org/docs/pages/MeshPhysicalMaterial.html"
+  },
+  "web-mixer": {
+    "phase": "build",
+    "tip": "Assign one animation owner per track. Reverse from the live phase and ignore stale completion events on interrupted actions.",
+    "check": "Reverse at three phases and compare world transforms and listener counts after repeated cycles.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/src/animation/AnimationMixer.js",
+    "reading": "https://threejs.org/docs/pages/AnimationMixer.html"
+  },
+  "web-composer": {
+    "phase": "build",
+    "tip": "Separate bloom contributors while preserving occlusion. Audit pass order, output conversion and target sizing at the active pixel ratio.",
+    "check": "Occlude an emitter, resize twice and bypass bloom. Check label contrast and edge artifacts.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/examples/jsm/postprocessing/EffectComposer.js",
+    "reading": "https://threejs.org/docs/pages/EffectComposer.html"
+  },
+  "web-tsl-surface": {
+    "phase": "build",
+    "tip": "Anchor grain in part-local coordinates. Separate anisotropic scale, distortion, albedo and roughness. Update uniforms without recreating the graph.",
+    "check": "Translate and rotate the object, inspect end grain and report each tested backend and compile failure.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/examples/webgpu_tsl_wood.html",
+    "reading": "https://github.com/mrdoob/three.js/wiki/Three.js-Shading-Language"
+  },
+  "web-gpu-lifetime": {
+    "phase": "verify",
+    "tip": "Track ownership across scene nodes, caches and render targets. Cancel stale loads and release exclusively owned resources after detaching listeners.",
+    "check": "Warm up, switch models ten times and chart live resource counts. Reopen a shared asset to detect premature disposal.",
+    "source": "https://github.com/mrdoob/three.js/blob/1872dc4af7aaf861eb3018593f325e525f7bcb8b/manual/pages/how-to-dispose-of-objects.html",
+    "reading": "https://threejs.org/manual/en/how-to-dispose-of-objects.html"
+  },
+  "web-r3f-idle": {
+    "phase": "build",
+    "tip": "Invalidate demand rendering after imperative changes and through damping. Keep frame-rate transforms out of React state and remove subscriptions on unmount.",
+    "check": "Count idle and active frames. Verify wake-up on material change, camera input and tab restoration.",
+    "source": "https://github.com/pmndrs/react-three-fiber/blob/d23a8b4b6415ba8df3516a37d379c076c5343e28/docs/advanced/scaling-performance.mdx",
+    "reading": "https://r3f.docs.pmnd.rs/advanced/scaling-performance"
+  },
+  "web-particles": {
+    "phase": "build",
+    "tip": "Separate simulation time from rendering. Reuse buffers, seed comparisons and profile transparent overdraw before reducing density.",
+    "check": "Track one particle across two frame rates. Pause and resume without accumulating the hidden interval.",
+    "source": "https://github.com/cesartevisual/threejs-skills/blob/5cfa51613fe0182dcca3a9369eb87ea51c4918a0/skills/threejs-particles/SKILL.md",
+    "reading": "https://github.com/cesartevisual/threejs-skills"
+  },
+  "web-lcp": {
+    "phase": "inspect",
+    "tip": "Identify the real LCP candidate per viewport. Split server wait, discovery delay, transfer and render delay before changing resource priority.",
+    "check": "Compare repeated cold traces with identical throttling and verify one download of the selected image.",
+    "source": "https://github.com/GoogleChrome/web-vitals/blob/94b3b4bced9d63b4ff6bfb8290bf1f505daa00bb/src/onLCP.ts",
+    "reading": "https://web.dev/articles/optimize-lcp"
+  },
+  "web-inp": {
+    "phase": "inspect",
+    "tip": "Trace input delay, processing and presentation separately. Prioritize immediate feedback and defer noncritical computation without publishing stale results.",
+    "check": "Replay rapid filter changes and selection on fixed data. Report interaction timings separately from field INP.",
+    "source": "https://github.com/GoogleChrome/web-vitals/blob/94b3b4bced9d63b4ff6bfb8290bf1f505daa00bb/src/onINP.ts",
+    "reading": "https://web.dev/articles/optimize-inp"
+  },
+  "web-cls": {
+    "phase": "inspect",
+    "tip": "Identify the upstream cause of each shift, then align media dimensions, skeleton geometry and fallback font metrics.",
+    "check": "Throttle assets and block fonts. Compare shift clusters and the primary control position during navigation.",
+    "source": "https://github.com/GoogleChrome/web-vitals/blob/94b3b4bced9d63b4ff6bfb8290bf1f505daa00bb/src/onCLS.ts",
+    "reading": "https://web.dev/articles/optimize-cls"
+  },
+  "web-visual-diff": {
+    "phase": "verify",
+    "tip": "Pin browser, fonts, viewport and fixture data. Wait for a semantic ready signal and capture controlled animation phases. Mask only justified volatile regions.",
+    "check": "Verify stable repeats, inject a button offset in a fixture and confirm the unchanged baseline catches it.",
+    "source": "https://github.com/microsoft/playwright/blob/7f7e748c226cdec59df8204ec4e5fd0b4bc5b73b/docs/src/test-snapshots-js.md",
+    "reading": "https://playwright.dev/docs/test-snapshots"
+  },
+  "web-modal-focus": {
+    "phase": "build",
+    "tip": "Name the dialog, make the background inert and choose initial focus based on consequence. Restore focus even if the opener disappears.",
+    "check": "Cycle Tab in both directions, escape, reopen and remove the opener. Record any untested assistive technology.",
+    "source": "https://github.com/w3c/aria-practices/blob/cd214bd34a458293874367971d546c7c08c0e5d7/content/patterns/dialog-modal/dialog-modal-pattern.html",
+    "reading": "https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/"
+  },
+  "web-fetch-race": {
+    "phase": "build",
+    "tip": "Scope abort signals to each request. Gate result, error and cleanup writes by current request identity even after body decoding.",
+    "check": "Invert completion order for successes and failures. Clear the query while pending and verify loading state and results.",
+    "source": "https://github.com/mdn/content/blob/7dedd04d31588c45a0b4bf296122ee7cea947592/files/en-us/web/api/abortcontroller/index.md",
+    "reading": "https://developer.mozilla.org/en-US/docs/Web/API/AbortController"
+  },
+  "web-offline-cache": {
+    "phase": "build",
+    "tip": "Version caches within the registration scope. Exclude private responses. Keep a working version through installation failure and coordinate activation with open drafts.",
+    "check": "Use two tabs, a warmed offline visit and a failed update fixture. Confirm a valid rollout preserves unsaved work.",
+    "source": "https://github.com/mdn/content/blob/7dedd04d31588c45a0b4bf296122ee7cea947592/files/en-us/web/api/service_worker_api/using_service_workers/index.md",
+    "reading": "https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers"
+  },
+  "web-view-transition": {
+    "phase": "build",
+    "tip": "Key shared elements by stable record ID. Ensure unique transition names per state and preserve ordinary navigation without animation support.",
+    "check": "Interrupt with another selection, then go back with reduced motion. Verify URL, focus, scroll and content identity.",
+    "source": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/react-view-transitions/SKILL.md",
+    "reading": "https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API"
+  },
+  "web-waterfall": {
+    "phase": "inspect",
+    "tip": "Map authorization and data dependencies. Start independent reads together after access checks and isolate optional failures behind local boundaries.",
+    "check": "Compare trace overlap, stall one optional panel and switch test accounts to detect stale cache exposure.",
+    "source": "https://github.com/vercel-labs/agent-skills/blob/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/react-best-practices/rules/async-parallel.md",
+    "reading": "https://github.com/vercel-labs/agent-skills"
+  },
+  "web-seo-products": {
+    "phase": "verify",
+    "tip": "Use one source of truth for visible offers and structured data. Decide variant canonicals explicitly. Never fabricate reviews or availability.",
+    "check": "Compare raw HTML, rendered DOM, HTTP status and structured price for available and unavailable variants.",
+    "source": "https://github.com/addyosmani/web-quality-skills/blob/afa8da942115f2961fdbfa80807ea0b232ff6c00/skills/seo/SKILL.md",
+    "reading": "https://github.com/addyosmani/web-quality-skills"
+  },
+  "web-editorial": {
+    "phase": "build",
+    "tip": "Anchor an editorial grid to the subject and its focal point. Alternate full-bleed and intimate views with a consistent caption rhythm. Recompose the crop on mobile.",
+    "check": "Stress long headlines and portrait images. Check reading order, contrast and primary action visibility.",
+    "source": "https://github.com/anthropics/skills/blob/719bc4d770751e89b8937629f83a2f87bcdef070/skills/frontend-design/SKILL.md",
+    "reading": "https://github.com/anthropics/skills/tree/main/skills/frontend-design"
+  },
+  "web-scroll-story": {
+    "phase": "build",
+    "tip": "Drive pinned chapters and annotations from one normalized timeline. Refresh geometry after fonts and media settle. Revert owned triggers on teardown and provide static chapters for reduced motion.",
+    "check": "Reverse scroll, reload mid-chapter and resize. Check pin spacing, active caption and cleanup after route re-entry.",
+    "source": "https://github.com/greensock/GSAP/blob/5e6c35ff8eedea12d4f229129def635277d8b0f2/src/ScrollTrigger.js",
+    "reading": "https://github.com/greensock/GSAP"
+  },
+  "web-flip-grid": {
+    "phase": "build",
+    "tip": "Capture keyed bounds before the layout change. Commit the final DOM order and animate the inversion. Handle interrupted motion and entering items separately.",
+    "check": "Resort during animation, change column count and verify final focus, hit areas and DOM order.",
+    "source": "https://github.com/greensock/GSAP/blob/5e6c35ff8eedea12d4f229129def635277d8b0f2/src/Flip.js",
+    "reading": "https://github.com/greensock/GSAP"
+  },
+  "web-fluid-type": {
+    "phase": "build",
+    "tip": "Map typographic roles to bounded relative sizes, line height and readable measure. Check actual Cyrillic glyph coverage and fallback metrics.",
+    "check": "Test narrow columns, text zoom and missing fonts. Inspect diacritics, wrapping and clipped descenders.",
+    "source": "https://github.com/argyleink/open-props/blob/bf862e42689b389c6ad60f1cc93331e073196fb0/src/props.fonts.css",
+    "reading": "https://github.com/argyleink/open-props"
+  },
+  "web-surface-depth": {
+    "phase": "build",
+    "tip": "Separate visual elevation tokens from stacking order. Pair shadow recipes with surface tone and borders, then inspect transformed stacking contexts.",
+    "check": "Nest menu, floating panel and dialog. Test forced colors, clipping and pointer access in both themes.",
+    "source": "https://github.com/argyleink/open-props/blob/bf862e42689b389c6ad60f1cc93331e073196fb0/src/props.shadows.css",
+    "reading": "https://github.com/argyleink/open-props"
+  },
+  "web-shared-layout": {
+    "phase": "build",
+    "tip": "Scope shared layout IDs per gallery. Preserve image aspect ratio and account for scroll offsets. Define an exit path when the originating thumbnail disappears.",
+    "check": "Interrupt open and close in a second gallery. Verify geometry, restored focus and scroll position.",
+    "source": "https://github.com/motiondivision/motion/blob/50300ac431f071ce3cc063a16f4712bcbac0e99f/dev/next/app/layout-id/page.tsx",
+    "reading": "https://github.com/motiondivision/motion"
   }
 }
